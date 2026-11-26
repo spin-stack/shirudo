@@ -1598,7 +1598,7 @@ static int chain_extend_init(struct measured_upatch *set, size_t n)
 		pr_warn("tpm: init ran after the initrd; the register's binding can be told from an initrd one by PCR %u",
 			CHAIN_PHASE_PCR);
 	else if (phase_unmeasured(info.phase_before))
-		pr_warn("tpm: PCR %u holds no phase measurement; systemd measures enter-initrd only for a measured UKI boot, so a verifier cannot pin this binding to the initrd by it",
+		pr_warn("tpm: PCR %u holds no phase measurement; systemd measures enter-initrd only on a measured UKI boot or, from systemd 262, with systemd.tpm2_measured_os=1, so a verifier cannot pin this binding to the initrd by it",
 			CHAIN_PHASE_PCR);
 	return 0;
 }
