@@ -273,7 +273,8 @@ Limits
 ------
 
 - Without a UKI booted through ``systemd-stub``, PCR 11 holds no phase
-  measurement. ``init`` warns, and only PCR 9 can tell an initrd
+  measurement, unless systemd 262 or later boots with
+  ``systemd.tpm2_measured_os=1`` on the kernel command line. ``init`` warns, and only PCR 9 can tell an initrd
   binding from a later one.
 - Measured boot records and does not prevent. A host booted with
   another UKI, or one where the initrd run of ``init`` failed, still
