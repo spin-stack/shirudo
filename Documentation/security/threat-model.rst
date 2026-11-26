@@ -2141,11 +2141,12 @@ R7 The boot window before init
    Before ``init`` attaches ``lsm/bpf`` in the initrd, any process in
    the initrd can load and attach BPF, and what it leaves attached
    stays. The initrd is measured into PCR 9 and, on a measured UKI
-   boot, its phases into PCR 11, and it is in the TCB
-   (:ref:`A6 <tm-a6>`). Without the phase measurements PCR 11 holds no
-   phase, and a verifier tells an initrd binding from a later one by PCR
-   9 alone. A first ``init`` from the root file system runs after every
-   process before it, reads its settings from the root file system's
+   boot or with systemd 262's ``systemd.tpm2_measured_os=1``, its
+   phases into PCR 11, and it is in the TCB (:ref:`A6 <tm-a6>`).
+   Without the phase measurements PCR 11 holds no phase, and a verifier
+   tells an initrd binding from a later one by PCR 9 alone. A first
+   ``init`` from the root file system runs after every process before
+   it, reads its settings from the root file system's
    ``/etc/shirudo/shirudo.conf`` and binds the register after
    ``leave-initrd``. ``--expect-bind-pcr`` with the initrd's values
    rejects such a binding.
