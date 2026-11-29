@@ -308,6 +308,12 @@ unit tests offline with the pinned Rust toolchain.
        the programs of a upatch; a missing probe, a binary without a build
        ID, a relative path, a probe without provider or name, other
        ``usdt`` forms and a program without ``usdt.bpf.h`` are refused.
+   * - ``t3018-tcx-metadata``
+     - Every device-class mask of ``tcx/ingress`` and ``tcx/egress``
+       signs with its direction and parses back, bit 4 fails, an object
+       input keeps it, and ``tc``, ``classifier``, ``action``,
+       ``tc/*``, a tcx section without a direction or a mask and a
+       malformed mask are refused.
    * - ``t3022-plain-bpf-build``
      - ``build --bpf`` writes the header of an unsigned BPF object and
        the object's bytes as they were, and refuses ``--keys-dir``,
@@ -469,6 +475,19 @@ unit tests offline with the pinned Rust toolchain.
        file by its signed path. The file rewritten in place, the
        patterns and the reasons a check cannot run are covered by the
        ``upatch_files`` and ``conditions`` unit cases.
+   * - ``t3121-tcx``
+     - A ``tcx/egress/2`` upatch attaches to the host end of a veth pair
+       whose peer is in another namespace, alone on its egress chain and
+       not on ingress, drops a datagram with DSCP 21 and passes others,
+       names ``tcx/egress/<device>`` as its location, and leaves nothing
+       after unload. Root cannot take the program's descriptor by id
+       (``ObjGet``) or create, detach or replace a tcx link on the
+       device, and the chain stays as it was. Loaded with no device it
+       waits, ``status`` lists a device added later under
+       ``XdpCovered`` as ``not attached`` until ``upatch reconcile``
+       attaches it, and a second pass adds no pin or event. A device
+       that goes away loses its link pin, the program pin stays, and a
+       repeated ``init`` adds no event.
    * - ``t3123-usdt``
      - A live ``usdt`` upatch reads a register, a memory and a constant
        argument at every site of two probes of a host-built target, and
@@ -1724,10 +1743,11 @@ The unit suites in :src:`testing/unit/` cover 50 of the modules in
 ``keepalive``, ``keepalive_quote``, ``kernel_build_id``,
 ``kernel_prereq``, ``kernel_release``, ``keys``, ``log``, ``measured``,
 ``options``,
-``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``tenant``,
-``timefmt``, ``tpm``, ``tree_service``, ``upatch``, ``upatch_decode``,
-``upatch_files``, ``upatch_maps``, ``upatch_pins``, ``upatch_resolve``,
-``upatch_usdt``, ``upatch_verify``, ``usdt`` and ``xdp``, and
+``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``tcx``,
+``tenant``, ``timefmt``, ``tpm``, ``tree_service``, ``upatch``,
+``upatch_decode``, ``upatch_files``, ``upatch_maps``, ``upatch_pins``,
+``upatch_resolve``, ``upatch_usdt``, ``upatch_verify``, ``usdt`` and
+``xdp``, and
 ``overflow`` the arithmetic of
 :src:`include/shirudo/overflow.h`. ``jar`` covers the
 checks of a Java agent's jar in :src:`util/jar.c`: stored and deflated manifests, a

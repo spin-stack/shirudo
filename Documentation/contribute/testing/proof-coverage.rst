@@ -1505,7 +1505,7 @@ upatch format, metadata and writers
        accepted program has a known role and kind, a terminated target
        and map, uprobe fields only on a uprobe, kprobe names only on a
        kprobe multi program, and device classes, set and within the
-       known mask, only on XDP
+       known mask, only on XDP and tcx
    * - ``upatch-prog-count``
      - The program count ``prog_specs_parse()`` takes from the header
      - Tables of 3, 16, 176 and 336 bytes, any count larger than they
@@ -1656,6 +1656,18 @@ upatch format, metadata and writers
        refused. The proof checks every byte the writer emits against the
        expected XDP table and gives that table to the reader. The target
        block parser loops are unreachable.
+   * - ``upatch-writer-tcx``
+     - The tcx entries of ``build_prog_metadata()``
+     - ``tcx/ingress/`` and ``tcx/egress/`` with a first digit of 0, 1, 2,
+       4, 8 or 9 and any 3 bytes behind it; one program, two of both
+       directions that start with 1, one beside an ``xdp/2`` program, and
+       ``tcx/egress``, ``tcx/egress/`` and ``tc``
+     - The kind read back is the section's direction and the device
+       classes its decimal mask; a mask the reader refuses and a section
+       without one are refused, and two programs may share a class. The
+       proof checks every byte the writer emits against the expected table
+       and gives that table to the reader. The target block parser loops
+       are unreachable.
    * - ``upatch-writer-uprobes``
      - The uprobe target block of ``build_prog_metadata()``
      - 22 objects from a table: each uprobe section form at the path
@@ -2623,7 +2635,7 @@ a proof covers.
        :src:`util/kernel_prereq.c`, :src:`util/keyring.c`,
        :src:`util/preflight.c`, :src:`util/runtime_entry.c`,
        :src:`util/seal.c`,
-       :src:`util/tamper.c`, :src:`util/upatch_files.c`,
+       :src:`util/tamper.c`, :src:`util/tcx.c`, :src:`util/upatch_files.c`,
        :src:`util/upatch_maps.c`,
        :src:`util/upatch_pins.c`, :src:`util/upatch_resolve.c`,
        :src:`util/upatch_verify.c`,

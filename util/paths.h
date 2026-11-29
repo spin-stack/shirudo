@@ -50,6 +50,7 @@
 #define RUN_DIR			"/run/shirudo"
 #define BPFFS_DIR		RUN_DIR "/bpffs"
 #define XDP_PROG_PIN_PREFIX	"xdp_prog_"
+#define TCX_PROG_PIN_PREFIX	"tcx_prog_"
 #define LINK_PIN_PREFIX		"link_"
 /* A config upatch's .rodata, which the slot in its base's map holds. */
 #define CONFIG_PIN		"config"
