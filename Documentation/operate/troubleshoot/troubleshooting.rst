@@ -584,7 +584,7 @@ Meaning
    .. code-block:: console
 
       target# shirudo init --check-only
-      Pre-flight checks (13):
+      Pre-flight checks (14):
         OK    the authenticated image settings load
         OK    init runs as root
         OK    the BPF LSM is active
@@ -592,6 +592,7 @@ Meaning
         OK    the kernel has the signed-loader interface
         OK    the kernel has every LSM hook shirudo attaches to
         OK    the kernel checks module signatures or loads none
+        OK    kernel lockdown is not at confidentiality
         OK    the primary certificate exists
         OK    every trusted certificate holds an ML-DSA-87 key
         OK    the kernel can parse every trusted certificate
