@@ -234,8 +234,8 @@ verdict is derived from them.
      - The config PCR, the activation records and the mounted config
        image agree.
    * - ``XdpCovered``
-     - Every device the signed class mask of a loaded XDP upatch selects
-       runs that upatch.
+     - Every device the signed class mask of a loaded XDP or tcx upatch
+       selects runs that upatch. The details below say XDP for both.
 
 The details other than ``OK`` are below, with what each means.
 :doc:`/reference/formats/status-json` lists every detail string.
@@ -294,7 +294,8 @@ The details other than ``OK`` are below, with what each means.
      - ``<n> upatches are missing a link or their archive: <names>``
      - A loaded upatch has fewer link pins than its signed metadata
        implies, so part of it is detached, or its sealed archive is gone
-       or unusable. For XDP that is an ``xdp_prog_<i>`` pin or the link
+       or unusable. For XDP or tcx that is an ``xdp_prog_<i>`` or
+       ``tcx_prog_<i>`` pin or the link
        of another attach program: a device going away is not a missing
        link, but a loaded upatch whose whole pin directory is gone is.
        Handle it as an incident.
@@ -336,7 +337,8 @@ The details other than ``OK`` are below, with what each means.
      - Each device that does not run it, with what it reports: ``no
        native XDP``, ``no multi-buffer XDP``, ``another XDP program
        attached``, generic or offloaded included, which shirudo never
-       attaches, or ``not attached``. ``not classified: <error>`` is a
+       attaches, or ``not attached``, the only reason a tcx upatch gives,
+       as a device's tcx chain holds any number of programs. ``not classified: <error>`` is a
        device whose driver or devlink port could not be read, listed
        under every XDP upatch, since any might select it. A device added
        in the last seconds shows ``not attached`` until ``upatch
