@@ -280,12 +280,12 @@ without the protection.
        the runtime image hands root shirudo's authority.
      - No.
    * - A15
-     - The TPM is a correct TPM 2.0 with RSA-3072 and ECC P-256 support
-       and an endorsement hierarchy without an authorization value.
+     - The TPM is a correct TPM 2.0 with ECC P-256 support and an
+       endorsement hierarchy without an authorization value.
      - The register, the NV writer, the session key and the attestation
        key live in it.
      - Partly. ``init`` requires ECC endorsement-key creation, salted
-       session setup and RSA-3072 NV writer creation.
+       session setup and ECC P-256 NV writer creation.
 
 Assets
 ------
@@ -360,7 +360,7 @@ Assets
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (T5).
    * - NV writer
-     - An RSA-3072 owner-hierarchy primary, recreated from the seed in
+     - An ECDSA P-256 owner-hierarchy primary, recreated from the seed in
        the identity map
      - The private key never leaves the TPM; the seed is not secret
        (T5).
@@ -1111,7 +1111,7 @@ policy cannot be written, because PCR 11 has moved. One recreated under
 a policy over the runtime PCR values has another name, which a verifier
 that pins the binding values rejects (U9).
 
-The NV writer is an RSA-3072 primary key in the owner hierarchy. Its
+The NV writer is an ECDSA P-256 primary key in the owner hierarchy. Its
 private key never leaves the TPM, but the seed it is recreated from is
 not secret, so root can recreate the writer and have the TPM sign. A
 signature alone does not change the register: the TPM must receive the
@@ -1200,9 +1200,34 @@ certificate and the vouched config signers in ``.bpf`` and seals it,
 labels the state, attaches the guards, mounts the runtime image, restores the
 archived upatches and binds the register with exactly one init event.
 The pins and the identity map live under ``/run``, which systemd
-carries across the switch. ``shirudo.service`` then runs ``init`` again
-from the runtime image and adopts the initrd's eventlog record.
-:doc:`/internals/boot-flow` follows the sequence step by step.
+carries across the switch. :doc:`/internals/boot-flow` follows the
+sequence step by step.
+
+Once its run has completed, ``init`` marks ``/run/shirudo/initrd-complete``,
+and ``shirudo-handover.service`` runs ``init`` again from the runtime
+image with the boot's services, after ``sysinit.target``: it checks what
+the initrd left and adopts the initrd's eventlog record. That run
+attaches, enrolls, seals, labels and extends nothing, and a check it
+fails stops no unit, so the boot's services, the first login among
+them, run before its result as they run after a failed one. Its checks
+are userspace checks of state the hooks above already guard; ``shirudo
+status`` makes them again whenever it is asked, every measuring command
+checks the register before it extends it, and a verifier checks the
+register and the PCRs by the TPM's signature (T9), none of which reads
+the handover's result. Until the record is adopted, readers take it from
+``/run/shirudo/eventlog.pending`` beside the eventlog, and the first
+append adopts it.
+
+Without the mark, ``shirudo.service`` runs ``init`` before
+``sysinit.target``. A run the initrd stopped before its config selection
+was pending is finished there, its upatches restored and the register
+bound, before the boot's services start; past that point the selection
+stays pending until a reboot (T12). The mark is sealed state under
+``/run/shirudo``, which only a task with runtime authority creates or
+removes, and ``init`` does not read it: it decides only when the root
+file system runs ``init``. Root that keeps either unit from running, by
+masking it or by mounting over ``/run``, keeps the root file system's
+``init`` from running at all, as it could before the mark (R6, U11).
 
 A kexec would open that window again without closing this boot. It
 hands the machine to a kernel and an initrd of root's choosing with the
@@ -1576,11 +1601,14 @@ in the readable init record.
 
 Every connection recreates the ECC endorsement primary and, while
 enforcement is active, compares its name with the one ``init`` froze.
-That primary salts HMAC and policy sessions. Successful TPM replies,
-including the extension acknowledgments and NV, PCR and clock readbacks,
-are authenticated. A device that forwards the key creation but suppresses
-an extension cannot produce a valid success response or fabricate the
-readback. Session failures are not retried as measurements.
+A process holds one connection, and an open that joins it makes the
+same comparison. That primary salts HMAC and policy sessions; each policy session
+creates it again and compares its name with the connection's.
+Successful TPM replies, including the extension acknowledgments and NV,
+PCR and clock readbacks, are authenticated. A device that forwards the
+key creation but suppresses an extension cannot produce a valid success
+response or fabricate the readback. Session failures are not retried as
+measurements.
 
 Initial enrollment trusts the authenticated initrd and the kernel TPM
 device it opens (A1, A6, A8). An unreadable frozen identity, a missing pin
@@ -1801,11 +1829,11 @@ R9 Classical pieces
    the transport, not the artifacts. Hosts opted into
    ``tls.classical_hosts`` get a classical key exchange, so recorded
    traffic to them may be exposed to a future quantum-capable
-   adversary. The attestation key is ECDSA P-256, because TPMs sign
-   with nothing post-quantum today, the NV writer's authorization is
-   RSA-3072, and credential activation uses the endorsement key's RSA
-   or ECC algorithm. The evidence is therefore classical even though
-   the artifacts it describes are not.
+   adversary. The attestation key and the NV writer are ECDSA P-256,
+   because TPMs sign with nothing post-quantum today, and credential
+   activation uses the endorsement key's RSA or ECC algorithm. The
+   evidence is therefore classical even though the artifacts it
+   describes are not.
 
 R10 Endorsement key trust
    Credential activation ties the attestation key to the endorsement
@@ -2145,7 +2173,8 @@ U7 The shipped timer units run the host binary
       ``shirudo-map-export.service``,
       ``shirudo-bpm-repo-update.service`` and
       ``shirudo-bpm-tree-sync.service``.
-   :Consequence: Only ``shirudo.service`` receives the drop-in that
+   :Consequence: Only ``shirudo.service`` and
+      ``shirudo-handover.service`` receive the drop-in that
       ``shirudo-gen-runtime --unit-output`` generates. The others start
       ``shirudo`` from the root file system, which has no runtime
       authority: it cannot open the identity pin, so the command fails

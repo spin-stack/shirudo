@@ -730,7 +730,7 @@ static int identity_build(struct identity *id)
 		return err;
 	err = nv_writer_create(id->nv_writer_seed, id->nv_writer_public);
 	if (err) {
-		pr_err("init: create TPM RSA-3072 NV writer: %s", strerror(-err));
+		pr_err("init: create TPM P-256 NV writer: %s", strerror(-err));
 		return err;
 	}
 	err = record_ek_name(id);
@@ -944,7 +944,7 @@ static int lsm_check_attached(void)
 	int err;
 
 	err = identity_read(&id);
-	if (err || !(id.nv_writer_public[0] & 0x80) ||
+	if (err || !tpm_writer_public_set(id.nv_writer_public) ||
 	    id.nv_index != NV_INDEX ||
 	    access(TPM_COMMAND_LINK_PIN, F_OK)) {
 		pr_err("init: TPM NV index guard missing or changed; reboot "
@@ -1268,7 +1268,7 @@ static int append_init_event(const struct measured_upatch *set,
 	/* Every set entry is a name, its digest and their keys. */
 	size_t cap = size_add(64 * 1024, size_mul(n, UPATCH_NAME_MAX + 128));
 	char name_hex[HEXLEN(TPM_NAME_LEN)], tree_hex[HEXLEN(32)];
-	char writer_hex[HEXLEN(TPM_NV_RSA_BYTES)];
+	char writer_hex[HEXLEN(TPM_NV_WRITER_BYTES)];
 	char cert_hex[HEXLEN(32)], set_hex[HEXLEN(32)];
 	struct json_emit e = { .cap = cap };
 	char phase_hex[HEXLEN(32)];
@@ -1593,6 +1593,21 @@ static int initrd_enter(void)
 	return 0;
 }
 
+/*
+ * The mark decides only when the root file system runs init again, never
+ * what that run does. One that cannot be written leaves the run before
+ * sysinit.target in place.
+ */
+static void initrd_mark_complete(void)
+{
+	int ret = seal_write_file(INITRD_COMPLETE_PATH, "", 0, 0600);
+
+	if (ret)
+		pr_warn("init: cannot mark %s: %s; the root file system "
+			"runs init again before sysinit.target",
+			INITRD_COMPLETE_PATH, strerror(-ret));
+}
+
 static int init_phase_error(int ret, const char *phase)
 {
 	if (ret)
@@ -1696,6 +1711,8 @@ static int run_init(void)
 		return init_phase_error(ret, "completing authenticated boot");
 
 	pr_info("init: complete (LSM active, writable state sealed)");
+	if (initrd_mode)
+		initrd_mark_complete();
 	return 0;
 }
 

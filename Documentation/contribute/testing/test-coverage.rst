@@ -387,7 +387,8 @@ signed config image.
      - Policy digests, names and attestation structures against values
        computed independently
    * - ``t4002-eventlog-pending``
-     - The initrd's pending record and its adoption
+     - The initrd's pending record, its adoption, and a reader between
+       the adoption's append and its removal of the pending file
    * - ``t4003-register``
      - Register lifecycle before ``init``, binding, ``attest``,
        ``verify``, ``predict`` and ``challenge``, a TPM reset. Runs in
@@ -398,7 +399,9 @@ signed config image.
        and rejection of an incomplete snapshot. Runs in the register VM
    * - ``t4005-tpm-session``
      - Salted HMAC and policy sessions, ECC and RSA credential
-       activation, rejected key pins, forged and replayed extension
+       activation, an open that joins the held connection without a TPM
+       command and one refused for another frozen key name, rejected
+       key pins, forged and replayed extension
        replies, forged NV, PCR, clock and policy-digest readbacks, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
@@ -423,7 +426,10 @@ signed config image.
    * - ``t4101-initrd``
      - The production configuration: ``init`` from the initrd, its
        messages in the journal once, adoption, PCR 11 after the binding,
-       pins under ``/run``, a successful PID 1 pivot in the TPM guest,
+       pins under ``/run``, the sealed ``initrd-complete`` mark and the
+       root file system unit it selects, ``shirudo-handover.service``
+       after ``sysinit.target`` and ``shirudo.service`` before it without
+       the mark, a successful PID 1 pivot in the TPM guest,
        shared propagation and unchanged boot mount tamper counts. A
        task other than PID 1 may share the bpffs again and may not make
        it private, through ``mount(2)``. Sharing a plain directory
