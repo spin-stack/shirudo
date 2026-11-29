@@ -313,14 +313,18 @@ directly (``shirudo-runtime``, installed by the target package as
 ``/usr/libexec/shirudo/shirudo-runtime``). It never runs through a loader:
 only exec of that entry gets shirudo's full role.
 
-The drop-in that ``shirudo-gen-runtime`` wrote for ``shirudo.service``
-starts the same command and also clears an ``EnvironmentFile=`` that an
-earlier drop-in names. To install it:
+``shirudo.service`` runs ``init`` before ``sysinit.target`` when the
+initrd's ``init`` did not complete, ``shirudo-handover.service`` after
+the boot when it did. The drop-in that ``shirudo-gen-runtime`` wrote for
+both starts the same command and also clears an ``EnvironmentFile=``
+that an earlier drop-in names. To install it:
 
 .. code-block:: console
 
    target# install -D -m 0644 runtime-service.conf \
        /etc/systemd/system/shirudo.service.d/runtime.conf
+   target# install -D -m 0644 runtime-service.conf \
+       /etc/systemd/system/shirudo-handover.service.d/runtime.conf
    target# systemctl daemon-reload
 
 A drop-in or override you add keeps every ``ExecStart=`` on the
@@ -330,10 +334,11 @@ it runs the command.
 
 :doc:`/reference/systemd-units` lists the units and their schedules.
 
-The deb and rpm packages enable ``shirudo.service`` and the five timers
-for the next boot. Their message "To enforce now: systemctl start
-shirudo.service" does not apply: the unit runs only when the initrd has
-mounted the runtime image at ``/run/shirudo/runtime``.
+The deb and rpm packages enable ``shirudo.service``,
+``shirudo-handover.service`` and the five timers for the next boot.
+Their message "To enforce now: systemctl start shirudo.service" does not
+apply: the units run only when the initrd has mounted the runtime image
+at ``/run/shirudo/runtime``.
 
 Build the initrd
 ----------------
@@ -642,15 +647,18 @@ Boot and verify
 
    .. code-block:: console
 
-      target# journalctl -b -u shirudo-initrd.service -u shirudo.service
+      target# journalctl -b -u shirudo-initrd.service \
+          -u shirudo.service -u shirudo-handover.service
 
    The initrd run ends with
    ``tpm: register bound in the initrd and extended (index 0x01818E00,
    PCR 9 anchored, <n> upatches in set)`` and
-   ``init: complete (LSM active, writable state sealed)``. The root run
+   ``init: complete (LSM active, writable state sealed)``. The root run,
+   ``shirudo-handover.service`` once the boot's services have started,
    logs ``tpm: register already bound this boot; chain unchanged`` and
-   completes. :doc:`/operate/deploy/initialize` describes both runs and what to
-   do when one fails.
+   completes; ``shirudo.service`` is skipped by its condition.
+   :doc:`/operate/deploy/initialize` describes both runs and what to do
+   when one fails.
 
 Next steps
 ----------
