@@ -194,6 +194,20 @@ static inline bool kind_is_kprobe_multi(__u32 kind)
 	return kind == UPATCH_ATTACH_KPROBE_MULTI || kind == UPATCH_ATTACH_KRETPROBE_MULTI;
 }
 
+static inline bool kind_is_tcx(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_TCX_INGRESS || kind == UPATCH_ATTACH_TCX_EGRESS;
+}
+
+/*
+ * The kinds that attach once per device of their signed classes, each
+ * kept loaded by a program pin of its own while no device runs it.
+ */
+static inline bool kind_on_device(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_XDP || kind_is_tcx(kind);
+}
+
 /*
  * Whether the size bytes at path hold a string that a policy label can
  * name files with: an absolute path of at most UPATCH_POLICY_PATH_LEN_MAX

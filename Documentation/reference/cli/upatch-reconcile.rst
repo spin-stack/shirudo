@@ -8,8 +8,8 @@
 shirudo upatch reconcile
 ========================
 
-Attach each loaded XDP upatch to the devices its signed classes select
-and that it is not attached to yet.
+Attach each loaded XDP and tcx upatch to the devices its signed classes
+select and that it is not attached to yet.
 
 Runs on: target, as root with the runtime binary, after ``init`` has
 finished on the root file system. Requires: the sealed ``.bpf`` keyring.
@@ -25,8 +25,8 @@ Usage
 Description
 -----------
 
-``reconcile`` runs one pass and exits. For every upatch with an XDP
-program pinned under ``/run/shirudo/bpffs/upatches/``, it hashes the
+``reconcile`` runs one pass and exits. For every upatch with an XDP or
+tcx program pinned under ``/run/shirudo/bpffs/upatches/``, it hashes the
 sealed archive, compares the result with the pinned payload, and reads
 the signed device classes from that archive. It then asks each selected
 device what it runs:
@@ -43,6 +43,11 @@ device what it runs:
      - Attaches a link and pins it as the next ``link_<n>``.
    * - Anything else
      - Leaves it. A program already on a device is never replaced.
+
+For a tcx program the question is whether the device's chain in the
+program's direction holds it. A chain holds any number of programs, so
+there is no "anything else": a device whose chain lacks the program gets
+a link at the head of it.
 
 It also removes the pin of a link whose device is gone. A pass that has
 nothing to do does not take the register lock. A selected device that
