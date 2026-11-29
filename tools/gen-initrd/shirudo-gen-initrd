@@ -245,6 +245,8 @@ if [ -n "$kmoddir" ]; then
 fi
 [ "$no_kernel" = 0 ] || args+=(--no-kernel)
 args+=("${conf_args[@]}" "${dracut_args[@]}")
+# exp (#851): the shirudo module and what it depends on, nothing else
+args+=(--modules shirudo)
 out=${output:-$(default_output)}
 [ -z "$output" ] || args+=("$output")
 
