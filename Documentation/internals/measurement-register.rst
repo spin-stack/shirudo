@@ -328,7 +328,11 @@ file system with ``/run``. Every reader treats the pending record
 as part of this boot's log. The root file system's ``init`` appends it to
 the eventlog and removes the pending file, and so does the first append
 that comes earlier. A record already in the eventlog is not appended
-twice.
+twice. A reader takes the pending record first and the eventlog after
+it, and leaves out a pending line the eventlog already holds, so that a
+reader beside an adoption sees each record once: between the append and
+the removal both files hold it, and an eventlog read before the append
+with a pending file read after the removal would hold it in neither.
 
 "This boot" is every line with the running boot ID from the last ``init``
 record on. Replaying those lines from 32 zero bytes must reproduce the

@@ -412,7 +412,8 @@ signed config image.
        public areas of the three keys of evidence, and the refusal of
        every other pairing of name algorithm, cipher and scheme
    * - ``t4002-eventlog-pending``
-     - The initrd's pending record and its adoption
+     - The initrd's pending record, its adoption, and a reader between
+       the adoption's append and its removal of the pending file
    * - ``t4003-register``
      - Register lifecycle before ``init``, binding, ``attest``,
        ``verify``, ``predict`` and ``challenge``, a TPM reset, the note
