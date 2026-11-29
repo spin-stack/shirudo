@@ -19,8 +19,8 @@ struct upatch_pins {
 	__u32	nr_links;
 	__u32	first_link;
 	__u32	last_link;
-	__u32	nr_xdp_progs;
-	__u32	first_xdp_prog;
+	__u32	nr_device_progs;
+	__u32	first_device_prog;
 };
 
 void upatch_pins_note(struct upatch_pins *pins, const char *entry);
@@ -55,13 +55,13 @@ int upatch_each_link(const char *name,
 int upatch_link_pin(char *out, size_t cap, const char *dir, __u32 index);
 
 /* The pin that keeps XDP program index of name loaded: 0 or -ENAMETOOLONG. */
-int upatch_xdp_prog_pin(char *out, size_t cap, const char *name, __u32 index);
+int upatch_device_prog_pin(char *out, size_t cap, const char *name, __u32 index);
 
 /*
  * The fd of XDP program index pinned for name, its id in *id, or -errno;
  * -ESTALE when the pin holds a program that is not XDP.
  */
-int upatch_xdp_prog_open(const char *name, __u32 index, __u32 *id);
+int upatch_device_prog_open(const char *name, __u32 index, __u32 *id);
 
 /*
  * The payload hash a load set on the pin directory of name: 0,
