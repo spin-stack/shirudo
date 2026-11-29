@@ -267,7 +267,7 @@ out:
  * control.
  */
 static int nv_extend_unsalted(struct tpm *t, const __u8 seed[32],
-			      const __u8 public[TPM_NV_RSA_BYTES],
+			      const __u8 public[TPM_NV_WRITER_BYTES],
 			      const __u8 branch_written[32],
 			      const __u8 branch_init[32], const __u8 event[32])
 {
@@ -275,7 +275,7 @@ static int nv_extend_unsalted(struct tpm *t, const __u8 seed[32],
 	TPMT_SYM_DEF sym = { .algorithm = TPM2_ALG_NULL };
 	TPM2B_MAX_NV_BUFFER data = { .size = 32 };
 	TPML_DIGEST branches = { .count = 2 };
-	__u8 signature[TPM_NV_RSA_BYTES];
+	__u8 signature[TPM_NV_WRITER_BYTES];
 	ESYS_TR session = ESYS_TR_NONE;
 	ESYS_TR writer = ESYS_TR_NONE;
 	struct tpm_nv_info info;
@@ -373,7 +373,7 @@ out:
 int main(int argc, char **argv)
 {
 	__u8 branch_written[32], branch_init[32], policy[32], values[64];
-	__u8 public[TPM_NV_RSA_BYTES], seed[32] = { 1 };
+	__u8 public[TPM_NV_WRITER_BYTES], seed[32] = { 1 };
 	__u8 before[32], after[32], event[32] = { 2 };
 	struct tpm *t = NULL, *other = NULL;
 	struct tpm_attestation attestation;

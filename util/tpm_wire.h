@@ -46,21 +46,21 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_NV_POLICY_REF		"shirudo-nv-writer-v1"
 #define TPM_WRITER_ATTRS		0x00040072u
 
-void tpm_writer_public(const __u8 modulus[TPM_NV_RSA_BYTES],
-		       __u8 out[TPM_NV_RSA_PUBLIC_AREA_LEN]);
+void tpm_writer_public(const __u8 modulus[TPM_NV_WRITER_BYTES],
+		       __u8 out[TPM_NV_WRITER_PUBLIC_AREA_LEN]);
 int tpm_nv_extend_cphash(const __u8 name[TPM_NAME_LEN],
 			 const __u8 event[32], __u8 out[32]) __must_check;
 int tpm_writer_auth_hash(const __u8 *nonce, size_t nonce_len,
 			 const __u8 cphash[32], __u8 out[32]) __must_check;
 int tpm_policy_signed(const __u8 prev[32],
-		      const __u8 writer_public[TPM_NV_RSA_BYTES],
+		      const __u8 writer_public[TPM_NV_WRITER_BYTES],
 		      __u8 out[32]) __must_check;
 int tpm_policy_command_code(const __u8 prev[TPM_DIGEST_LEN],
 			    __u32 command_code,
 			    __u8 out[TPM_DIGEST_LEN]) __must_check;
 int tpm_register_policy_final(const __u8 branch_written[32],
 			      const __u8 branch_init[32],
-			      const __u8 writer_public[TPM_NV_RSA_BYTES],
+			      const __u8 writer_public[TPM_NV_WRITER_BYTES],
 			      __u8 policy[32]) __must_check;
 
 /*
@@ -93,7 +93,7 @@ int tpm_policy_or(const __u8 a[TPM_DIGEST_LEN],
  */
 int tpm_register_policy(__u32 pcr_mask,
 			const __u8 *pcr_values, size_t n_values,
-			const __u8 writer_public[TPM_NV_RSA_BYTES],
+			const __u8 writer_public[TPM_NV_WRITER_BYTES],
 			__u8 branch_written[32],
 			__u8 branch_init[32],
 			__u8 policy[32]) __must_check;

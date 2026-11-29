@@ -30,7 +30,7 @@ struct identity {
 	__s32	key_serials[IDENTITY_KEYS_MAX];
 	__u8	runtime_root[32];
 	__u8	nv_writer_seed[32];
-	__u8	nv_writer_public[TPM_NV_RSA_BYTES];
+	__u8	nv_writer_public[TPM_NV_WRITER_BYTES];
 	__u8	ek_name[TPM_NAME_LEN];
 	__s32	dm_verity_ring;
 	__u32	n_dm_verity_keys;
