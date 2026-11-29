@@ -650,6 +650,10 @@ systemd/shirudo-initrd.service: systemd/shirudo-initrd.service.in
 	@printf '  GEN     $@\n'
 	$(Q)sed 's|@bindir@|$(bindir)|g' $< > $@
 
+systemd/shirudo-handover.service: systemd/shirudo-handover.service.in
+	@printf '  GEN     $@\n'
+	$(Q)sed 's|@bindir@|$(bindir)|g' $< > $@
+
 # The periodic map exporter is target-only and uses the same installed binary.
 systemd/shirudo-map-export.service: systemd/shirudo-map-export.service.in
 	@printf '  GEN     $@\n'
@@ -693,6 +697,7 @@ install-common:
 # install-operator.
 install-target: shirudo-target shirudo-runtime install-common systemd/shirudo.service \
 		systemd/shirudo-initrd.service \
+		systemd/shirudo-handover.service \
 		systemd/shirudo-map-export.service \
 		systemd/shirudo-map-export.timer \
 		systemd/shirudo-keepalive.service \
@@ -720,6 +725,7 @@ install-target: shirudo-target shirudo-runtime install-common systemd/shirudo.se
 	$(Q)install -d $(DESTDIR)$(systemdunitdir)
 	$(Q)install -m 0644 systemd/shirudo.service \
 	    systemd/shirudo-initrd.service \
+	    systemd/shirudo-handover.service \
 	    systemd/shirudo-map-export.service \
 	    systemd/shirudo-map-export.timer \
 	    systemd/shirudo-keepalive.service \
@@ -1481,6 +1487,7 @@ clean:
 	$(Q)rm -f $(DEPS) testing/helper/*.d
 	$(Q)rm -f $(BPF_OBJS) $(VMLINUX_H) systemd/shirudo.service \
 	    systemd/shirudo-initrd.service \
+	    systemd/shirudo-handover.service \
 	          systemd/shirudo-map-export.service \
 	          systemd/shirudo-keepalive.service \
 	          systemd/shirudo-bpm-repo-update.service \
