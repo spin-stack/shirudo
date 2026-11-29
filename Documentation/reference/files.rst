@@ -246,6 +246,12 @@ carries ``/run`` from the initrd into the root file system.
      - The initrd's eventlog record. The next append on the root file
        system adopts it into ``/var/lib/shirudo/eventlog`` and removes
        it.
+   * - ``/run/shirudo/initrd-complete``
+     - ``init`` in the initrd, once it has completed
+     - seal, ``0600``
+     - Empty. With it ``shirudo-handover.service`` runs ``init`` in the
+       root file system after the boot; without it ``shirudo.service``
+       runs it before ``sysinit.target``.
    * - ``/run/shirudo/bpffs/``
      - ``init``
      - bpffs
