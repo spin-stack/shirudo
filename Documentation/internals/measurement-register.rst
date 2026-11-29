@@ -126,7 +126,9 @@ and freezes the name of its endorsement key in the identity map.
 
 Every TPM connection creates the standard ECC P-256 endorsement key
 (EK) to transport a secret salt via ECDH to calculate an HMAC session key.
-This salted HMAC session binds communication to the enrolled TPM.
+This salted HMAC session binds communication to the enrolled TPM. A
+process opens one connection: an open while it is held makes the checks
+of a first open and shares it.
 Successful responses contain HMACs that shirudo verifies. The EK is
 loaded only while a session starts: the kernel's resource manager loads
 every object a connection holds before each command and saves and
