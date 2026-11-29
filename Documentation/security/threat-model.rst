@@ -633,9 +633,12 @@ refuses ``BPF_OBJ_GET``, ``BPF_MAP_GET_FD_BY_ID`` and
 ``lsm/file_open`` in the ``bpf2`` object refuses them the opening of any
 non-directory inode in the private bpffs (``ObjGet``). Directories stay
 listable. ``BPF_PROG_GET_FD_BY_ID`` and ``BPF_BTF_GET_FD_BY_ID`` stay
-open for other program types. ``lsm/bpf_prog`` refuses an XDP descriptor
-to a task without runtime authority (``ObjGet``), including acquisition by
-ID, because netlink accepts it outside the ``bpf()`` attach guard. Other
+open for other program types. ``lsm/bpf_prog`` refuses an XDP,
+``sched_cls`` or ``sched_act`` descriptor to a task without runtime
+authority (``ObjGet``), including acquisition by ID, because netlink
+accepts it outside the ``bpf()`` attach guard: rtnetlink an XDP program,
+``cls_bpf`` and ``act_bpf`` a tc one, which would run a signed tc
+program on a device or hook its signer never selected. Other
 shipped types attach nowhere without the commands above or the ioctl
 below (R18).
 
@@ -1959,12 +1962,12 @@ R18 BPF outside the gates
    loaded through ``kern_sys_bpf()``, such as the ``bpf_preload`` module,
    which a signed module can bring in (A4). Classic BPF, for seccomp
    filters and ``SO_ATTACH_FILTER``, does not use ``bpf()``. Program
-   descriptors other than XDP stay open to root, and the attach paths outside
-   ``bpf()`` that take one, socket options and netlink among them,
-   accept only program types those paths support. The operator's build
-   refuses sections of those types except XDP, whose descriptors
-   ``lsm/bpf_prog`` guards; the kernel does not refuse these types in a
-   signed loader.
+   descriptors other than XDP and tc stay open to root, and the attach
+   paths outside ``bpf()`` that take one, socket options and netlink
+   among them, accept only program types those paths support. The
+   operator's build refuses sections of those types except XDP, whose
+   descriptors ``lsm/bpf_prog`` guards; the kernel does not refuse these
+   types in a signed loader.
 
 R19 Raw device and offline writes bypass the seal
    The seal guards file operations. A write to the block device under

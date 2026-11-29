@@ -223,10 +223,11 @@ counter.
        command, or an unknown or malformed command
      - ``EACCES``
    * - ``ObjGet``
-     - pin, map, link or XDP program opened by another executable
+     - pin, map, link, XDP or tc program opened by another executable
      - ``lsm/bpf``: ``BPF_OBJ_GET``, ``BPF_MAP_GET_FD_BY_ID``,
        ``BPF_LINK_GET_FD_BY_ID``; ``lsm/bpf_map``: a read-only
-       descriptor; ``lsm/bpf_prog``: an XDP program descriptor;
+       descriptor; ``lsm/bpf_prog``: an XDP, ``sched_cls`` or
+       ``sched_act`` program descriptor;
        ``lsm/file_open`` in the ``bpf2`` object: a
        non-directory inode in the private bpffs
      - ``EACCES``
