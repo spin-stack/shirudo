@@ -84,7 +84,7 @@ int chain_anchor(const __u8 name[TPM_NAME_LEN],
 		 char *out, size_t cap) __must_check;
 
 struct chain_init_info {
-	__u8		writer_public[TPM_NV_RSA_BYTES];
+	__u8		writer_public[TPM_NV_WRITER_BYTES];
 	bool		reused;		/* written and on record */
 	bool		initrd;		/* bound while the initrd ran */
 	__u32		reset_count;	/* the TPM's, for the record */
