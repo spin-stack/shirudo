@@ -351,10 +351,11 @@ TPM commands
        ``TPM2_Quote`` of the keepalive body.
    * - ``upatch load``, ``upatch unload``
      - One register extension: about 20 commands, among them a new
-       RSA-3072 primary key (the NV writer key), a new attestation key, a
+       P-256 primary key (the NV writer key), a new attestation key, a
        signature, a policy session and ``TPM2_NV_Extend``.
    * - ``init`` in the initrd
-     - Two RSA-3072 primary keys and two attestation keys,
+     - One P-256 NV writer key, whose saved context the first
+       extension loads, two attestation keys,
        ``TPM2_NV_UndefineSpace`` and ``TPM2_NV_DefineSpace`` of the
        register, the first extension, and extensions of PCR 9 and the
        config PCR.

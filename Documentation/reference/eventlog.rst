@@ -199,8 +199,8 @@ Fields of an init record
        (``000b`` and a SHA-256).
    * - ``nv_writer_public``
      - string
-     - The NV writer key's RSA modulus, 384 bytes big-endian, 768 hex
-       digits. The exponent is 65537 and not stored.
+     - The NV writer key's P-256 point, ``x`` then ``y``, each 32
+       bytes big-endian: 128 hex digits.
    * - ``anchor``
      - string
      - ``nvpcr-init:shirudo:0x1818e00:<nv_name>``
@@ -375,7 +375,7 @@ The ``upatch_load`` record of that eventlog, one line:
 
    {"schema":1,"ts":"2026-10-29T16:21:19Z","nv_index":"0x01818E00","alg":"sha256","digest":"d979b373d4e5c59775c06c3bee5fd868d9d033db5403b290b61b512d4a293597","type":"upatch_load","boot_id":"743acb26-a7ee-405d-b45a-600484470644","upatch":{"name":"shirudo-test-basic","payload_sha256":"8aee7072a1a15e4dddc93ad6b253a0e2e70ad6cdf767442aa8a1c1997bc3069f"}}
 
-Its ``init`` record, indented here, with the 768 hex digits of
+Its ``init`` record, indented here, with the 128 hex digits of
 ``nv_writer_public`` shortened:
 
 .. code-block:: json

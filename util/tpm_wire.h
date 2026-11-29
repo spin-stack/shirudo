@@ -46,8 +46,10 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_NV_POLICY_REF		"shirudo-nv-writer-v1"
 #define TPM_WRITER_ATTRS		0x00040072u
 
-void tpm_writer_public(const __u8 modulus[TPM_NV_WRITER_BYTES],
+void tpm_writer_public(const __u8 point[TPM_NV_WRITER_BYTES],
 		       __u8 out[TPM_NV_WRITER_PUBLIC_AREA_LEN]);
+/* No point of the curve is all zero bytes, so those stand for no writer. */
+bool tpm_writer_public_set(const __u8 point[TPM_NV_WRITER_BYTES]);
 int tpm_nv_extend_cphash(const __u8 name[TPM_NAME_LEN],
 			 const __u8 event[32], __u8 out[32]) __must_check;
 int tpm_writer_auth_hash(const __u8 *nonce, size_t nonce_len,

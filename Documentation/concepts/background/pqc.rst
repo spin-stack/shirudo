@@ -205,8 +205,8 @@ What stays classical
 - The TPM keys. The attestation key is ECDSA P-256 with SHA-256, the
   endorsement key shirudo accepts is RSA-2048 or ECC P-256, credential
   activation uses RSA-OAEP or ECDH P-256 with AES-128-CFB and
-  HMAC-SHA256, and the NV writer key, created at each boot, is
-  RSA-3072. TPM evidence and the register's write authorization rest on
+  HMAC-SHA256, and the NV writer key, created at each boot, is ECDSA
+  P-256. TPM evidence and the register's write authorization rest on
   classical assumptions.
 - TLS server authentication. Registries and collectors present WebPKI
   certificates, usually RSA or ECDSA.

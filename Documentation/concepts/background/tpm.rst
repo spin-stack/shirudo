@@ -34,7 +34,7 @@ Table 1 lists the TPM objects shirudo uses.
        key :term:`revocations <revocation>`. Clears at every TPM reset and
        TPM restart.
    * - :term:`NV writer key`
-     - RSA-3072 primary key, owner hierarchy
+     - ECC NIST P-256 primary key, owner hierarchy
      - Authorizes each extension of the register. A new key every
        host boot.
    * - :term:`Attestation key <attestation key>`
@@ -122,10 +122,10 @@ long as the endorsement seed does, and an :term:`operator` can pin it once
 at enrollment.
 The :term:`NV writer key`'s ``unique`` field is 32 random bytes that ``init``
 draws at every host boot, so every boot has its own writer key.
-``init`` freezes those bytes and the resulting public modulus in
+``init`` freezes those bytes and the resulting public point in
 shirudo's :term:`identity map`, a BPF map nothing can change for the rest of
 the boot. Every later command creates the key again from the frozen
-bytes and refuses one whose modulus differs. A ``TPM2_Clear`` replaces
+bytes and refuses one whose point differs. A ``TPM2_Clear`` replaces
 the owner seed, so the key no longer matches and extensions fail
 closed.
 
@@ -363,7 +363,7 @@ hash covering the extension command code, the index's Name and the event
 data. Before it extends, shirudo checks that the live index carries the
 Name and policy ``init`` recorded, that the TPM
 reports the recorded reset count, and that the writer key it creates
-from the frozen bytes has the recorded modulus.
+from the frozen bytes has the recorded point.
 
 The signature alone does not keep other processes out. The bytes the
 writer key derives from are not a secret, so any process that recreates
@@ -555,8 +555,8 @@ these.
 - A TPM restart without a reboot stops shirudo's commands until the
   next reboot, and a resume leaves a pending config activation pending
   until then (Table 2).
-- The algorithms are classical: ECDSA P-256 for the AK, RSA-3072 for
-  the writer key, RSA 2048 or P-256 for the EK. Version 185 of the
+- The algorithms are classical: ECDSA P-256 for the AK and the writer
+  key, RSA 2048 or P-256 for the EK. Version 185 of the
   TPM 2.0 library specification adds ML-DSA and ML-KEM, but shirudo
   does not yet use them. See :doc:`pqc`.
 - An EK is only as trustworthy as its certificate chain or the

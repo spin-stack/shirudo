@@ -96,12 +96,13 @@ on one index in one session.
 NV writer
 ~~~~~~~~~
 
-The writer is an RSA-3072 RSASSA SHA-256 primary key in the owner
+The writer is an ECDSA SHA-256 primary key on NIST P-256 in the owner
 hierarchy with object attributes ``0x00040072``: ``fixedTPM``,
 ``fixedParent``, ``sensitiveDataOrigin``, ``userWithAuth`` and ``sign``.
-``init`` creates it from 32 random bytes in the ``unique`` field, and
-freezes those bytes and the resulting 384-byte modulus in the identity
-map. Each later command recreates the primary from the frozen input,
+``init`` creates it from 32 random bytes in the ``x`` coordinate of the
+``unique`` field, and freezes those bytes and the resulting public
+point, 64 bytes of ``x`` then ``y``, in the identity map. Each later
+command recreates the primary from the frozen input,
 compares the public key with the frozen one, has the TPM sign the
 authorization and flushes the key. ``init`` itself keeps the context the
 TPM saves of the key it created, in its own memory, and loads it for the
@@ -222,7 +223,7 @@ The binding takes these steps:
    longer holds ``phase_before`` either.
 #. Write the ``init`` record: both PCR values, whether the initrd was
    running (``bound_in``), the written name, the anchor and its digest,
-   the register value, the reset count and the writer's public modulus.
+   the register value, the reset count and the writer's public point.
 
 Consequences follow. An index undefined and recreated under the same
 policy cannot be written, because PCRs 9 and 11 have moved. One recreated
@@ -691,8 +692,9 @@ PCR 11 needs a measured UKI boot.
     only the anchor in PCR 9 to tell an initrd binding from a later one.
 
 The evidence is classical.
-    TPMs sign with ECDSA P-256 and the writer is RSA-3072, while the
-    artifacts the evidence describes are signed with ML-DSA-87.
+    TPMs sign with ECDSA P-256, the attestation key and the writer
+    alike, while the artifacts the evidence describes are signed with
+    ML-DSA-87.
 
 Related
 -------

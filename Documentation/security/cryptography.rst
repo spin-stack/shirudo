@@ -234,9 +234,9 @@ TPM
        intermediate in the bundle counts as a trust anchor.
      - ``shirudo attest challenge``
    * - NV writer
-     - RSA-3072, exponent 65537, RSASSA-PKCS1-v1_5 with SHA-256; an
-       owner-hierarchy primary whose unique field is a 32-byte random
-       seed drawn at each boot
+     - ECDSA on NIST P-256 with SHA-256; an owner-hierarchy primary
+       whose unique field's ``x`` is a 32-byte random seed drawn at each
+       boot
      - Signs, inside the TPM, the SHA-256 of the session nonce, a zero
        expiration, the command hash of the exact ``TPM2_NV_Extend`` and
        the policy reference ``shirudo-nv-writer-v1``
