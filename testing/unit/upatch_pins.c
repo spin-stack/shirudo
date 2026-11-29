@@ -72,7 +72,7 @@ static void names_are_parsed_strictly(void)
 		upatch_pins_note(&pins, ignored[i]);
 	EXPECT_FALSE(pins.has_link);
 	EXPECT_UEQ(pins.nr_links, 0);
-	EXPECT_UEQ(pins.nr_xdp_progs, 0);
+	EXPECT_UEQ(pins.nr_device_progs, 0);
 	EXPECT_FALSE(upatch_pins_loaded(&pins));
 }
 
@@ -87,8 +87,8 @@ static void lowest_index_is_kept_in_any_order(void)
 	upatch_pins_note(&pins, "xdp_prog_1");
 	EXPECT_UEQ(pins.nr_links, 3);
 	EXPECT_UEQ(pins.first_link, 2);
-	EXPECT_UEQ(pins.nr_xdp_progs, 2);
-	EXPECT_UEQ(pins.first_xdp_prog, 1);
+	EXPECT_UEQ(pins.nr_device_progs, 2);
+	EXPECT_UEQ(pins.first_device_prog, 1);
 }
 
 static void loaded_needs_the_first_link_or_a_program(void)
@@ -152,11 +152,11 @@ static void xdp_program_pins_have_one_name(void)
 	char pin[PATH_MAX], small[8];
 	size_t len;
 
-	ASSERT_EQ(upatch_xdp_prog_pin(pin, sizeof(pin), "fw", 3), 0);
+	ASSERT_EQ(upatch_device_prog_pin(pin, sizeof(pin), "fw", 3), 0);
 	len = strlen(pin);
 	ASSERT_TRUE(len > strlen("/xdp_prog_3"));
 	EXPECT_STREQ(pin + len - strlen("/xdp_prog_3"), "/xdp_prog_3");
-	EXPECT_EQ(upatch_xdp_prog_pin(small, sizeof(small), "fw", 3),
+	EXPECT_EQ(upatch_device_prog_pin(small, sizeof(small), "fw", 3),
 		  -ENAMETOOLONG);
 }
 
@@ -164,8 +164,8 @@ static void an_unpinned_xdp_program_does_not_open(void)
 {
 	__u32 id = 0;
 
-	EXPECT_TRUE(upatch_xdp_prog_open("shirudo-unit-no-such-upatch", 0,
-					 &id) < 0);
+	EXPECT_TRUE(upatch_device_prog_open("shirudo-unit-no-such-upatch", 0,
+					    &id) < 0);
 	EXPECT_EQ(id, 0);
 }
 

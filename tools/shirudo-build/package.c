@@ -1750,7 +1750,7 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 				goto err_free;
 			}
 			xdp_classes |= (__u32)mask;
-			md->progs[i].xdp.device_classes = cpu_to_le32((__u32)mask);
+			md->progs[i].device.device_classes = cpu_to_le32((__u32)mask);
 			i++;
 			continue;
 		} else if (kind_is_uprobe_single(kind)) {

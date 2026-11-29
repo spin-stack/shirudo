@@ -327,7 +327,7 @@ static void xdp_masks_are_signed_and_bounded(void)
 	for (mask = 1; mask <= 31; mask++) {
 		one_raw_tracepoint(buf, 0);
 		prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
-		prog.xdp.device_classes = cpu_to_le32(mask);
+		prog.device.device_classes = cpu_to_le32(mask);
 		memcpy(buf + sizeof(struct upatch_prog_metadata), &prog, sizeof(prog));
 		if (mask & ~(__u32)UPATCH_XDP_ALL) {
 			EXPECT_TRUE(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs) < 0);
@@ -342,13 +342,13 @@ static void xdp_masks_are_signed_and_bounded(void)
 	for (mask = 0; mask < 7; mask++) {
 		memset(&prog, 0, sizeof(prog));
 		prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
-		prog.xdp.device_classes = cpu_to_le32(UPATCH_XDP_ALL);
+		prog.device.device_classes = cpu_to_le32(UPATCH_XDP_ALL);
 		if (mask == 0)
-			prog.xdp.device_classes = 0;
+			prog.device.device_classes = 0;
 		else if (mask == 1)
-			prog.xdp.device_classes = cpu_to_le32(32);
+			prog.device.device_classes = cpu_to_le32(32);
 		else if (mask == 2)
-			prog.xdp.reserved = cpu_to_le32(1);
+			prog.device.reserved = cpu_to_le32(1);
 		else if (mask == 3)
 			prog.target[0] = 'x';
 		else if (mask == 4)
@@ -376,9 +376,9 @@ static int parse_two_xdp(__u32 first, __u32 second, struct prog_spec **specs)
 	memcpy(buf, &md, sizeof(md));
 	prog.role = cpu_to_le32(UPATCH_PROG_ROLE_ATTACH);
 	prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
-	prog.xdp.device_classes = cpu_to_le32(first);
+	prog.device.device_classes = cpu_to_le32(first);
 	memcpy(buf + sizeof(md), &prog, sizeof(prog));
-	prog.xdp.device_classes = cpu_to_le32(second);
+	prog.device.device_classes = cpu_to_le32(second);
 	memcpy(buf + sizeof(md) + sizeof(prog), &prog, sizeof(prog));
 	return prog_specs_parse(buf, sizeof(buf), 0, 2, specs);
 }
