@@ -267,7 +267,9 @@ and LuaJIT archives.
 
    ``make target`` runs ``make target-deps`` first. It builds OpenSSL
    3.5.9, libcurl 8.18.0 and tpm2-tss 4.2.0 under ``build/target-deps``
-   and stages every archive in ``build/target-deps/lib``.
+   and stages every archive in ``build/target-deps/lib``. tpm2-tss is
+   built with the patches in :src:`patches/tpm2-tss`, applied in order;
+   each one's message says why it is carried.
 
 3. Verify that the result is a static PIE without an interpreter,
    shared dependencies or library search paths:
