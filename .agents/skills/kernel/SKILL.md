@@ -80,7 +80,10 @@ in the kernel's form (`bpf: Treat dentry->d_parent as a trusted
 pointer`), a body that says why, written to go upstream as the kernel's
 `Documentation/process/submitting-patches.rst` asks, the author's
 `Signed-off-by:`, then the diffstat and the diff. An agent never adds a
-`Signed-off-by:`; the person gives it. The file name is
+`Signed-off-by:` to a patch: it certifies the patch to the kernel, and
+the person gives it. The fork's authorization for an agent to sign off
+(AGENTS.md, "Commits") covers this repository's commits, not the
+sign-off inside a carried kernel patch. The file name is
 `NNNN-<subject>.patch`. The number sets the apply order and is the name
 the pages use ("carried patch 0024"): never renumber, leave the gap a
 dropped patch leaves, and give a patch the next number after the
