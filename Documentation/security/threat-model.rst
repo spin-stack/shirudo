@@ -1576,7 +1576,8 @@ in the readable init record.
 
 Every connection recreates the ECC endorsement primary and, while
 enforcement is active, compares its name with the one ``init`` froze.
-That primary salts HMAC and policy sessions; each policy session
+A process holds one connection, and an open that joins it makes the
+same comparison. That primary salts HMAC and policy sessions; each policy session
 creates it again and compares its name with the connection's.
 Successful TPM replies, including the extension acknowledgments and NV,
 PCR and clock readbacks, are authenticated. A device that forwards the
