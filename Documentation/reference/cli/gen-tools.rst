@@ -140,9 +140,10 @@ set. A dynamically linked ``--extra-binary`` is held to the same rules.
 
 It prints the runtime invocation on standard error,
 ``/run/shirudo/runtime/usr/bin/shirudo init``. With
-``--unit-output`` it writes a systemd drop-in for ``shirudo.service``
-that clears ``EnvironmentFile=`` and ``ExecStart=`` and runs the runtime
-binary with ``init``. No drop-in is written for the other units.
+``--unit-output`` it writes a systemd drop-in, for ``shirudo.service``
+and ``shirudo-handover.service`` alike, that clears ``EnvironmentFile=``
+and ``ExecStart=`` and runs the runtime binary with ``init``. No drop-in
+is written for the other units.
 
 ``ldd`` runs the dynamic loader of ``--bootstrap-binary`` on the
 operator host: pass only a trusted binary. Requires Python 3,
