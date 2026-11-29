@@ -134,10 +134,10 @@ static void prof_text(void)
 	for (p = buf; *p; ) {
 		__u64 lo = prof_hex(p, &e), hi = prof_hex(e + 1, &e);
 
-		if (e[1] == 'r' && e[2] == '-' && e[3] == 'x') {
+		if (e[1] == 'r' && e[2] == '-' && e[3] == 'x' &&
+		    hi - lo > prof_tend - prof_tstart) {
 			prof_tstart = lo;
 			prof_tend = hi;
-			return;
 		}
 		while (*p && *p != '\n')
 			p++;
@@ -2267,7 +2267,5 @@ int cmd_init(int argc, const char **argv)
 	if (initrd_mode)
 		initrd_leave();
 	prof_mark("end");
-	prof_tpm_report();
-	prof_dump();
 	return ret ? 1 : 0;
 }
