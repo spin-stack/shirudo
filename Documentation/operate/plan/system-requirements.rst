@@ -357,7 +357,8 @@ Target userspace
        (``systemd-pcrphase`` in older dracut)
      - The dracut module ``90shirudo`` installs and enables
        ``shirudo-initrd.service``. ``shirudo-gen-initrd`` refuses an
-       initrd without ``systemd-pcrphase-initrd.service``.
+       initrd without ``systemd-pcrphase-initrd.service`` or the
+       libraries ``systemd-pcrextend`` loads.
    * - A unified kernel image booted through ``systemd-stub``
      - ``systemd-pcrphase-initrd.service`` measures ``enter-initrd`` into
        PCR 11 only under ``systemd-stub``. The register's write policy
