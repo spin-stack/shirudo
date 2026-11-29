@@ -945,12 +945,12 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 			nr_uprobes++;
 			break;
 		case UPATCH_ATTACH_XDP:
-			spec->device_classes = le32_to_cpu(prog.xdp.device_classes);
+			spec->device_classes = le32_to_cpu(prog.device.device_classes);
 			/* A device runs one native XDP program at a time. */
 			if (!spec->device_classes ||
 			    (spec->device_classes & ~(__u32)UPATCH_XDP_ALL) ||
 			    (spec->device_classes & xdp_classes) ||
-			    prog.xdp.reserved ||
+			    prog.device.reserved ||
 			    memcmp(prog.target, empty.target, sizeof(prog.target)) ||
 			    memcmp(prog.map, empty.map, sizeof(prog.map)))
 				goto out;
