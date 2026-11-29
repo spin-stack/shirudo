@@ -93,7 +93,7 @@ test_tcx_success 'a marked datagram is dropped on egress and others pass' '
 	[ "$("$H" query tcxa egress | wc -l)" = 1 ] &&
 	[ -z "$("$H" query tcxa ingress)" ] &&
 	! arrives 0x54 && arrives 0 && arrives 0x50 &&
-	"$SHIRUDO_BIN" upatch list | grep "$NAME" | grep -q "tcx/egress/tcxa" &&
+	"$SHIRUDO_BIN" status | grep "$NAME" | grep -q "tcx/egress/tcxa" &&
 	unload &&
 	[ -z "$("$H" query tcxa egress)" ] && [ ! -e "$B/$NAME" ] &&
 	arrives 0x54
@@ -109,7 +109,7 @@ test_tcx_success 'the program is root'"'"'s neither to take nor to move' '
 test_tcx_success 'a device that appears after load is attached by reconcile, once' '
 	load &&
 	[ -e "$B/$NAME/tcx_prog_0" ] && [ ! -e "$B/$NAME/link_0" ] &&
-	"$SHIRUDO_BIN" upatch list | grep "$NAME" | grep -q "tcx (waiting for a device)" &&
+	"$SHIRUDO_BIN" status | grep "$NAME" | grep -q "tcx (waiting for a device)" &&
 	add_pair &&
 	"$SHIRUDO_BIN" status | grep -q "XdpCovered *WARN .*$NAME on tcxa (not attached)" &&
 	"$SHIRUDO_BIN" upatch reconcile &&
