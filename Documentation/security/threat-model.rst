@@ -1576,11 +1576,13 @@ in the readable init record.
 
 Every connection recreates the ECC endorsement primary and, while
 enforcement is active, compares its name with the one ``init`` froze.
-That primary salts HMAC and policy sessions. Successful TPM replies,
-including the extension acknowledgments and NV, PCR and clock readbacks,
-are authenticated. A device that forwards the key creation but suppresses
-an extension cannot produce a valid success response or fabricate the
-readback. Session failures are not retried as measurements.
+That primary salts HMAC and policy sessions; each policy session
+creates it again and compares its name with the connection's.
+Successful TPM replies, including the extension acknowledgments and NV,
+PCR and clock readbacks, are authenticated. A device that forwards the
+key creation but suppresses an extension cannot produce a valid success
+response or fabricate the readback. Session failures are not retried as
+measurements.
 
 Initial enrollment trusts the authenticated initrd and the kernel TPM
 device it opens (A1, A6, A8). An unreadable frozen identity, a missing pin
