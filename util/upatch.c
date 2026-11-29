@@ -957,6 +957,17 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 			xdp_classes |= spec->device_classes;
 			spec->kind = kind;
 			continue;
+		case UPATCH_ATTACH_TCX_INGRESS:
+		case UPATCH_ATTACH_TCX_EGRESS:
+			spec->device_classes = le32_to_cpu(prog.device.device_classes);
+			if (!spec->device_classes ||
+			    (spec->device_classes & ~(__u32)UPATCH_XDP_ALL) ||
+			    prog.device.reserved ||
+			    memcmp(prog.target, empty.target, sizeof(prog.target)) ||
+			    memcmp(prog.map, empty.map, sizeof(prog.map)))
+				goto out;
+			spec->kind = kind;
+			continue;
 		case UPATCH_ATTACH_KPROBE_MULTI:
 		case UPATCH_ATTACH_KRETPROBE_MULTI:
 			spec->kind = kind;

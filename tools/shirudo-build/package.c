@@ -678,6 +678,26 @@ static bool unsupported_socket_filter_section(const char *sec)
 		       str_has_prefix(sec, "socket_filter/"));
 }
 
+/* A tc program attaches only through tcx, and only with a device mask. */
+static bool unsupported_tc_section(const char *sec)
+{
+	const char *mask;
+
+	if (!sec)
+		return false;
+	if (sec[0] == '?')
+		sec++;
+	mask = str_after_prefix(sec, "tcx/ingress/");
+	if (!mask)
+		mask = str_after_prefix(sec, "tcx/egress/");
+	if (mask && *mask)
+		return false;
+	return strcmp(sec, "tc") == 0 || strcmp(sec, "classifier") == 0 ||
+	       strcmp(sec, "action") == 0 || str_has_prefix(sec, "tc/") ||
+	       str_has_prefix(sec, "tcx") || str_has_prefix(sec, "classifier/") ||
+	       str_has_prefix(sec, "action/");
+}
+
 static bool unsupported_cgroup_skb_section(const char *sec)
 {
 	if (!sec)
@@ -773,6 +793,16 @@ static __u32 attach_kind_from_section(const char *sec,
 	if (n && sec[n]) {
 		*target = sec + n;
 		return UPATCH_ATTACH_XDP;
+	}
+	n = str_has_prefix(sec, "tcx/ingress/");
+	if (n && sec[n]) {
+		*target = sec + n;
+		return UPATCH_ATTACH_TCX_INGRESS;
+	}
+	n = str_has_prefix(sec, "tcx/egress/");
+	if (n && sec[n]) {
+		*target = sec + n;
+		return UPATCH_ATTACH_TCX_EGRESS;
 	}
 	return UPATCH_ATTACH_RAW_TRACEPOINT;
 }
@@ -1696,6 +1726,12 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 			err = -EOPNOTSUPP;
 			goto err_free;
 		}
+		if (unsupported_tc_section(sec)) {
+			pr_err("unsupported tc section '%s'; use tcx/ingress/<decimal-mask> or tcx/egress/<decimal-mask>",
+			       sec);
+			err = -EOPNOTSUPP;
+			goto err_free;
+		}
 		if (unsupported_cgroup_skb_section(sec)) {
 			pr_err("unsupported cgroup_skb section '%s'; use cgroup_skb/ingress or cgroup_skb/egress",
 			       sec);
@@ -1711,7 +1747,7 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 		kind = attach_kind_from_section(sec, &target);
 		if (kind == UPATCH_ATTACH_RAW_TRACEPOINT &&
 		    !default_attach_section(sec)) {
-			pr_err("unsupported section '%s'; supported are fentry, fexit, fmod_ret, lsm, tp_btf, kprobe, kretprobe, kprobe.multi, kretprobe.multi, uprobe[.s], uretprobe[.s], uprobe.multi[.s], uretprobe.multi[.s], cgroup_skb, netfilter and xdp/<mask>",
+			pr_err("unsupported section '%s'; supported are fentry, fexit, fmod_ret, lsm, tp_btf, kprobe, kretprobe, kprobe.multi, kretprobe.multi, uprobe[.s], uretprobe[.s], uprobe.multi[.s], uretprobe.multi[.s], cgroup_skb, netfilter, xdp/<mask>, tcx/ingress/<mask> and tcx/egress/<mask>",
 			       sec);
 			err = -EOPNOTSUPP;
 			goto err_free;
@@ -1738,6 +1774,20 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 				goto err_free;
 			}
 			xdp_classes |= (__u32)mask;
+			md->progs[i].device.device_classes = cpu_to_le32((__u32)mask);
+			i++;
+			continue;
+		} else if (kind_is_tcx(kind)) {
+			__u64 mask;
+
+			err = parse_u64(target, strlen(target), UPATCH_XDP_ALL,
+					&mask);
+			if (err || !mask || (mask & ~(__u64)UPATCH_XDP_ALL)) {
+				pr_err("invalid tcx device class mask in section '%s'; use tcx/ingress/<decimal-mask> or tcx/egress/<decimal-mask>, a sum of 1, 2, 8 and 16",
+				       sec);
+				err = -EINVAL;
+				goto err_free;
+			}
 			md->progs[i].device.device_classes = cpu_to_le32((__u32)mask);
 			i++;
 			continue;
@@ -1891,6 +1941,10 @@ static int set_target_attach_types(struct bpf_object *obj)
 			type = BPF_CGROUP_INET_INGRESS;
 		else if (strcmp(sec, "cgroup_skb/egress") == 0)
 			type = BPF_CGROUP_INET_EGRESS;
+		else if (str_has_prefix(sec, "tcx/ingress/"))
+			type = BPF_TCX_INGRESS;
+		else if (str_has_prefix(sec, "tcx/egress/"))
+			type = BPF_TCX_EGRESS;
 		else if (str_has_prefix(sec, "xdp/")) {
 			type = BPF_XDP;
 			if (bpf_program__set_flags(p, bpf_program__flags(p) |
@@ -1912,47 +1966,55 @@ static int set_target_attach_types(struct bpf_object *obj)
 	return 0;
 }
 
-static int register_target_attach_types(int handler_ids[3])
-{
-	handler_ids[0] = libbpf_register_prog_handler("cgroup_skb/ingress",
-						      BPF_PROG_TYPE_CGROUP_SKB,
-						      BPF_CGROUP_INET_INGRESS,
-						      NULL);
-	if (handler_ids[0] < 0)
-		return handler_ids[0];
+/*
+ * libbpf knows cgroup_skb and tcx only by their exact names, and xdp/ as
+ * devmap and cpumap: the sections the target attaches by a signed site
+ * or device mask are given their program types here.
+ */
+static const struct target_section {
+	const char		*sec;
+	enum bpf_prog_type	prog_type;
+	enum bpf_attach_type	attach_type;
+} target_sections[] = {
+	{ "cgroup_skb/ingress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_INGRESS },
+	{ "cgroup_skb/egress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_EGRESS },
+	{ "xdp/", BPF_PROG_TYPE_XDP, BPF_XDP },
+	{ "tcx/ingress/", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_INGRESS },
+	{ "tcx/egress/", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_EGRESS },
+};
 
-	handler_ids[1] = libbpf_register_prog_handler("cgroup_skb/egress",
-						      BPF_PROG_TYPE_CGROUP_SKB,
-						      BPF_CGROUP_INET_EGRESS,
-						      NULL);
-	if (handler_ids[1] < 0) {
-		libbpf_unregister_prog_handler(handler_ids[0]);
-		handler_ids[0] = -1;
-		return handler_ids[1];
+#define NR_TARGET_SECTIONS	ARRAY_SIZE(target_sections)
+
+static void unregister_target_attach_types(int *handler_ids)
+{
+	size_t i;
+
+	for (i = NR_TARGET_SECTIONS; i-- > 0;) {
+		if (handler_ids[i] >= 0)
+			libbpf_unregister_prog_handler(handler_ids[i]);
+		handler_ids[i] = -1;
 	}
-	handler_ids[2] = libbpf_register_prog_handler("xdp/", BPF_PROG_TYPE_XDP,
-						      BPF_XDP, NULL);
-	if (handler_ids[2] < 0) {
-		libbpf_unregister_prog_handler(handler_ids[1]);
-		libbpf_unregister_prog_handler(handler_ids[0]);
-		handler_ids[1] = -1;
-		handler_ids[0] = -1;
-		return handler_ids[2];
-	}
-	return 0;
 }
 
-static void unregister_target_attach_types(int handler_ids[3])
+static int register_target_attach_types(int *handler_ids)
 {
-	if (handler_ids[2] >= 0)
-		libbpf_unregister_prog_handler(handler_ids[2]);
-	if (handler_ids[1] >= 0)
-		libbpf_unregister_prog_handler(handler_ids[1]);
-	if (handler_ids[0] >= 0)
-		libbpf_unregister_prog_handler(handler_ids[0]);
-	handler_ids[0] = -1;
-	handler_ids[1] = -1;
-	handler_ids[2] = -1;
+	size_t i;
+	int ret;
+
+	for (i = 0; i < NR_TARGET_SECTIONS; i++)
+		handler_ids[i] = -1;
+	for (i = 0; i < NR_TARGET_SECTIONS; i++) {
+		ret = libbpf_register_prog_handler(target_sections[i].sec,
+						   target_sections[i].prog_type,
+						   target_sections[i].attach_type,
+						   NULL);
+		if (ret < 0) {
+			unregister_target_attach_types(handler_ids);
+			return ret;
+		}
+		handler_ids[i] = ret;
+	}
+	return 0;
 }
 
 /* Header, loader, signature and data, in the order the header names them. */
@@ -2220,7 +2282,7 @@ int build_package_load(const char *bpf_o, const char *src_path,
 	__u32 label_len = 0, policy_map_idx = 0, socket_policy_map_idx = 0;
 	struct upatch_policy_label_header *label_blob = NULL;
 	struct bpf_map *map, *task_map, *sock_map;
-	int handler_ids[3] = { -1, -1, -1 };
+	int handler_ids[NR_TARGET_SECTIONS];
 	struct bpf_object *obj;
 	__u32 map_idx = 0;
 	int err;

@@ -661,7 +661,7 @@ or shorter, and "lengths 0 to 6" every input of each of those lengths.
        program has a known role and kind, a terminated target and map,
        uprobe fields only on a uprobe, kprobe names only on a kprobe
        multi program, and device classes, set and within the known
-       mask, only on XDP
+       mask, only on XDP and tcx
    * - ``upatch-prog-count``
      - The program count ``prog_specs_parse()`` takes from the header
      - Tables of 3, 16, 176 and 336 bytes, any count larger than they
@@ -798,6 +798,18 @@ or shorter, and "lengths 0 to 6" every input of each of those lengths.
        refused. The writer's fixed structural fields are asserted and
        stored again as equal constants before the reader runs; target
        block parser loops are unreachable
+   * - ``upatch-writer-tcx``
+     - The tcx entries of ``build_prog_metadata()``
+     - ``tcx/ingress/`` and ``tcx/egress/`` with a first digit of 0, 1, 2,
+       4, 8 or 9 and any 3 bytes behind it; one program, two of both
+       directions that start with 1, one beside an ``xdp/2`` program, and
+       ``tcx/egress``, ``tcx/egress/`` and ``tc``
+     - The kind read back is the section's direction and the device
+       classes its decimal mask; a mask the reader refuses and a section
+       without one are refused, and two programs may share a class. The
+       writer's fixed structural fields are asserted and stored again as
+       equal constants before the reader runs; target block parser loops
+       are unreachable
    * - ``upatch-writer-uprobes``
      - The uprobe target block of ``build_prog_metadata()``
      - 22 objects from a table: each uprobe section form at the path
@@ -1625,7 +1637,7 @@ a proof covers.
        :src:`util/integrity.c`, :src:`util/java_agent.c`,
        :src:`util/kernel_prereq.c`, :src:`util/keyring.c`,
        :src:`util/preflight.c`, :src:`util/seal.c`,
-       :src:`util/tamper.c`, :src:`util/upatch_maps.c`,
+       :src:`util/tamper.c`, :src:`util/tcx.c`, :src:`util/upatch_maps.c`,
        :src:`util/upatch_pins.c`, :src:`util/upatch_resolve.c`,
        :src:`util/upatch_verify.c`
      - Mostly calls into the kernel, which CBMC has no body for: files,
