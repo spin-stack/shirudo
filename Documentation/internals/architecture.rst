@@ -136,11 +136,13 @@ map, the task, device and config-root maps and the tamper counters.
 the root file system.
 
 The systemd units run the commands. ``shirudo-initrd.service`` runs
-``shirudo init`` in the initrd. ``shirudo.service`` runs it again in the
-root file system through a drop-in that starts the binary from the
-runtime image. Timers start ``shirudo bpm repo update`` and ``shirudo bpm
-upgrade``, ``shirudo bpm tree sync``, the status keepalive and the map
-export. A udev rule for every new network device, and a timer after
+``shirudo init`` in the initrd. ``shirudo-handover.service`` runs it
+again in the root file system after the boot, or ``shirudo.service``
+before ``sysinit.target`` when the initrd's run did not complete, each
+through a drop-in that starts the binary from the runtime image. Timers
+start ``shirudo bpm repo update`` and ``shirudo bpm upgrade``,
+``shirudo bpm tree sync``, the status keepalive and the map export. A
+udev rule for every new network device, and a timer after
 boot, start ``shirudo upatch reconcile``, which attaches XDP upatches to
 the devices that match.
 
