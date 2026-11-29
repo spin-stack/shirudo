@@ -13,15 +13,25 @@ H=helper/test-tpm-wire
 Z=0000000000000000000000000000000000000000000000000000000000000000
 
 py() { python3 -c "$1"; }
-PUB=$(py 'import struct; print((struct.pack(">HHIHHHHHIH", 1, 11, 0x40072, 0, 16, 20, 11, 3072, 65537, 384) + bytes.fromhex("80" + "00"*382 + "01")).hex())')
-MODULUS=$(py 'print("80" + "00"*382 + "01")')
 
-test_expect_success 'the writer public area fixes RSA-3072, RSASSA and SHA-256' '
-	[ "$(./$H writer-public "$MODULUS")" = "$PUB" ] &&
-	zero=$(py "print(\"00\"*384)") &&
-	even=$(py "print(\"80\" + \"00\"*383)") &&
-	[ "$(./$H writer-public "$zero")" = "$(printf "%s" "$PUB" | cut -c1-48)$zero" ] &&
-	[ "$(./$H writer-public "$even")" = "$(printf "%s" "$PUB" | cut -c1-48)$even" ] &&
+# The writer's TPMT_PUBLIC for a point given as x || y in hex: ECC,
+# SHA-256, the writer's attributes, no policy, no protector, ECDSA with
+# SHA-256, NIST P-256 and no KDF, then x and y as TPM2Bs.
+area() {
+	python3 -c 'import struct, sys
+p = bytes.fromhex(sys.argv[1])
+head = struct.pack(">HHIHHHHHHH", 0x23, 11, 0x40072, 0, 0x10, 0x18, 11, 3, 0x10, 32)
+print((head + p[:32] + struct.pack(">H", 32) + p[32:]).hex())' "$1"
+}
+POINT=$(py 'print("80" + "00"*62 + "01")')
+PUB=$(area "$POINT")
+
+test_expect_success 'the writer public area fixes P-256, ECDSA and SHA-256' '
+	[ "$(./$H writer-public "$POINT")" = "$PUB" ] &&
+	zero=$(py "print(\"00\"*64)") &&
+	even=$(py "print(\"80\" + \"00\"*63)") &&
+	[ "$(./$H writer-public "$zero")" = "$(area "$zero")" ] &&
+	[ "$(./$H writer-public "$even")" = "$(area "$even")" ] &&
 	! ./$H writer-public 00 &&
 	! ./$H writer-public "$PUB"
 '
@@ -46,7 +56,7 @@ test_expect_success 'PolicyOR starts from zero and folds both branches' '
 test_expect_success 'PolicySigned binds the writer Name and policy reference' '
 	p=$(py "print(\"12\"*32)") &&
 	want=$(py "import hashlib; name=bytes.fromhex(\"000b\")+hashlib.sha256(bytes.fromhex(\"$PUB\")).digest(); d=hashlib.sha256(bytes.fromhex(\"$p\")+bytes.fromhex(\"00000160\")+name).digest(); print(hashlib.sha256(d+b\"shirudo-nv-writer-v1\").hexdigest())") &&
-	[ "$(./$H policy-signed $p $MODULUS)" = "$want" ]
+	[ "$(./$H policy-signed $p $POINT)" = "$want" ]
 '
 
 test_expect_success 'PolicyCommandCode folds the authorized command as a u32' '
@@ -66,13 +76,13 @@ digest = hashlib.sha256(digest + bytes.fromhex(\"00000160\") + name).digest()
 digest = hashlib.sha256(digest + b\"shirudo-nv-writer-v1\").digest()
 print(hashlib.sha256(digest + bytes.fromhex(\"0000016c00000136\")).hexdigest())
 ") &&
-	[ "$(./$H register-final $a $b $MODULUS)" = "$want" ] &&
+	[ "$(./$H register-final $a $b $POINT)" = "$want" ] &&
 	[ "$(./$H or $a $b)" != "$want" ]
 '
 
 test_expect_success 'register policy = OR(written, init) -> Signed -> NV_Extend' '
 	v9=$(py "print(\"cd\"*32)") && v11=$(py "print(\"ef\"*32)") &&
-	out=$(./$H register-policy 0xa00 $v9 $v11 $MODULUS) &&
+	out=$(./$H register-policy 0xa00 $v9 $v11 $POINT) &&
 	want=$(py "
 import hashlib
 def h(data):

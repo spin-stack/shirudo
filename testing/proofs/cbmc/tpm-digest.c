@@ -76,7 +76,8 @@ static __u8 *digest(void)
 static void policies(void)
 {
 	__u8 *a = digest(), *b = digest(), *name = any_bytes(TPM_NAME_LEN);
-	__u8 *prev = digest(), *out = digest(), *pub = any_bytes(384);
+	__u8 *pub = any_bytes(TPM_NV_WRITER_BYTES);
+	__u8 *prev = digest(), *out = digest();
 	__u32 cc, index, attrs, hierarchy, mask;
 	__u16 data_size;
 	size_t n_values;

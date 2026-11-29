@@ -730,7 +730,7 @@ static int identity_build(struct identity *id)
 		return err;
 	err = nv_writer_create(id->nv_writer_seed, id->nv_writer_public);
 	if (err) {
-		pr_err("init: create TPM RSA-3072 NV writer: %s", strerror(-err));
+		pr_err("init: create TPM P-256 NV writer: %s", strerror(-err));
 		return err;
 	}
 	err = record_ek_name(id);
@@ -944,7 +944,7 @@ static int lsm_check_attached(void)
 	int err;
 
 	err = identity_read(&id);
-	if (err || !(id.nv_writer_public[0] & 0x80) ||
+	if (err || !tpm_writer_public_set(id.nv_writer_public) ||
 	    id.nv_index != NV_INDEX ||
 	    access(TPM_COMMAND_LINK_PIN, F_OK)) {
 		pr_err("init: TPM NV index guard missing or changed; reboot "

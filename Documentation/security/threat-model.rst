@@ -280,12 +280,12 @@ without the protection.
        the runtime image hands root shirudo's authority.
      - No.
    * - A15
-     - The TPM is a correct TPM 2.0 with RSA-3072 and ECC P-256 support
-       and an endorsement hierarchy without an authorization value.
+     - The TPM is a correct TPM 2.0 with ECC P-256 support and an
+       endorsement hierarchy without an authorization value.
      - The register, the NV writer, the session key and the attestation
        key live in it.
      - Partly. ``init`` requires ECC endorsement-key creation, salted
-       session setup and RSA-3072 NV writer creation.
+       session setup and ECC P-256 NV writer creation.
 
 Assets
 ------
@@ -360,7 +360,7 @@ Assets
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (T5).
    * - NV writer
-     - An RSA-3072 owner-hierarchy primary, recreated from the seed in
+     - An ECDSA P-256 owner-hierarchy primary, recreated from the seed in
        the identity map; ``init`` loads the TPM's saved context of the
        one it created, which it keeps in memory
      - The private key never leaves the TPM; the seed is not secret
@@ -1112,7 +1112,7 @@ policy cannot be written, because PCR 11 has moved. One recreated under
 a policy over the runtime PCR values has another name, which a verifier
 that pins the binding values rejects (U9).
 
-The NV writer is an RSA-3072 primary key in the owner hierarchy. Its
+The NV writer is an ECDSA P-256 primary key in the owner hierarchy. Its
 private key never leaves the TPM, but the seed it is recreated from is
 not secret, so root can recreate the writer and have the TPM sign. A
 signature alone does not change the register: the TPM must receive the
@@ -1805,11 +1805,11 @@ R9 Classical pieces
    the transport, not the artifacts. Hosts opted into
    ``tls.classical_hosts`` get a classical key exchange, so recorded
    traffic to them may be exposed to a future quantum-capable
-   adversary. The attestation key is ECDSA P-256, because TPMs sign
-   with nothing post-quantum today, the NV writer's authorization is
-   RSA-3072, and credential activation uses the endorsement key's RSA
-   or ECC algorithm. The evidence is therefore classical even though
-   the artifacts it describes are not.
+   adversary. The attestation key and the NV writer are ECDSA P-256,
+   because TPMs sign with nothing post-quantum today, and credential
+   activation uses the endorsement key's RSA or ECC algorithm. The
+   evidence is therefore classical even though the artifacts it
+   describes are not.
 
 R10 Endorsement key trust
    Credential activation ties the attestation key to the endorsement
