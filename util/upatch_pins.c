@@ -50,9 +50,9 @@ void upatch_pins_note(struct upatch_pins *pins, const char *entry)
 			pins->last_link = index;
 		pins->nr_links++;
 	} else if (pin_index(entry, XDP_PROG_PIN_PREFIX, &index)) {
-		if (!pins->nr_xdp_progs || index < pins->first_xdp_prog)
-			pins->first_xdp_prog = index;
-		pins->nr_xdp_progs++;
+		if (!pins->nr_device_progs || index < pins->first_device_prog)
+			pins->first_device_prog = index;
+		pins->nr_device_progs++;
 	}
 }
 
@@ -65,7 +65,7 @@ void upatch_pins_note(struct upatch_pins *pins, const char *entry)
 bool upatch_pins_loaded(const struct upatch_pins *pins)
 {
 	return pins->has_link || (pins->nr_links && !pins->first_link) ||
-	       pins->nr_xdp_progs;
+	       pins->nr_device_progs;
 }
 
 bool upatch_pins_complete(const struct upatch_pins *pins, __u32 nr_attach)
@@ -156,7 +156,7 @@ int upatch_link_pin(char *out, size_t cap, const char *dir, __u32 index)
 	       -ENAMETOOLONG : 0;
 }
 
-int upatch_xdp_prog_pin(char *out, size_t cap, const char *name, __u32 index)
+int upatch_device_prog_pin(char *out, size_t cap, const char *name, __u32 index)
 {
 	char entry[32];
 
@@ -166,14 +166,14 @@ int upatch_xdp_prog_pin(char *out, size_t cap, const char *name, __u32 index)
 	return 0;
 }
 
-int upatch_xdp_prog_open(const char *name, __u32 index, __u32 *id)
+int upatch_device_prog_open(const char *name, __u32 index, __u32 *id)
 {
 	struct bpf_prog_info info = {};
 	__u32 len = sizeof(info);
 	char pin[PATH_MAX];
 	int fd, ret;
 
-	if (upatch_xdp_prog_pin(pin, sizeof(pin), name, index))
+	if (upatch_device_prog_pin(pin, sizeof(pin), name, index))
 		return -ENAMETOOLONG;
 	fd = bpf_obj_get(pin);
 	if (fd < 0)
