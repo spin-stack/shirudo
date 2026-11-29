@@ -818,6 +818,7 @@ TEST_HELPERS := $(VERITY_TEST_HELPERS) \
 		testing/helper/test-bpm-source \
                 testing/helper/test-bpf-load \
                 testing/helper/test-bpf-cmd \
+                testing/helper/test-cgroup-device \
                 testing/helper/test-exec-fail \
                 testing/helper/test-exec-shared \
                 testing/helper/test-xfs-attrmulti \
@@ -956,6 +957,10 @@ testing/helper/test-bpf-load: testing/helper/test-bpf-load.c
 	$(Q)$(CC) $(CFLAGS) -o $@ $^
 
 testing/helper/test-bpf-cmd: testing/helper/test-bpf-cmd.c
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) -o $@ $^
+
+testing/helper/test-cgroup-device: testing/helper/test-cgroup-device.c
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $^
 
