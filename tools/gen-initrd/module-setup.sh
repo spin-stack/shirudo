@@ -48,10 +48,11 @@ check() {
 }
 
 # The phase measurements come from dracut's systemd-pcrextend module,
-# called systemd-pcrphase before dracut 103; tpm2-tss rides along when
-# its own check lets it, otherwise the drivers below are what the TPM
-# needs. A module whose check fails outright is left out, and the
-# generator's check of the result says what is missing.
+# called systemd-pcrphase before dracut 103, with the libraries config()
+# below has it load; tpm2-tss rides along when its own check lets it,
+# otherwise the drivers below are what the TPM needs. A module whose
+# check fails outright is left out, and the generator's check of the
+# result says what is missing.
 depends() {
 	local deps="systemd systemd-initrd" m rc
 
@@ -61,6 +62,18 @@ depends() {
 		[[ $rc == 0 || $rc == 255 ]] && deps+=" $m"
 	done
 	echo "$deps"
+}
+
+# systemd-pcrextend loads tpm2-tss and libcrypto with dlopen() and names
+# them in its .note.dlopen, as the "tpm" and "libcrypto" features.
+# dracut installs a dlopen dependency only for a feature a module asks
+# for, and none of dracut's systemd modules asks for these two: its
+# tpm2-tss module installs the libraries by name, and only where
+# tpm2-tools is installed. Without them systemd-pcrphase-initrd.service,
+# which runs systemd-pcrextend --graceful, measures no phase into PCR 11
+# and still succeeds.
+config() {
+	add_dlopen_features+=" libsystemd-shared-*.so:tpm,libcrypto "
 }
 
 installkernel() {
