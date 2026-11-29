@@ -52,7 +52,7 @@ the link, which ``struct bpf_link_info`` reports:
   case, rate-limited, and counts neither.
 
 A detector built on these kinds can therefore miss the event it looks
-for, and a count it keeps is a lower bound. ``lsm``, ``xdp``,
+for, and a count it keeps is a lower bound. ``lsm``, ``xdp``, ``tcx``,
 ``cgroup_skb`` and ``netfilter`` programs are never skipped.
 
 ``shirudo status`` shows, in its ``MISSED`` column and ``missed_runs``,
@@ -95,9 +95,9 @@ kernel calls afterwards, such as ``socket_post_create`` or
 The current task in a softirq
 -----------------------------
 
-``cgroup_skb`` ingress, ``netfilter`` and the socket hooks the network
-stack calls on receive run in a softirq, on top of whatever task the CPU
-was running. There ``bpf_get_current_pid_tgid()``,
+``cgroup_skb`` ingress, ``tcx/ingress``, ``netfilter`` and the socket
+hooks the network stack calls on receive run in a softirq, on top of
+whatever task the CPU was running. There ``bpf_get_current_pid_tgid()``,
 ``bpf_get_current_task_btf()``, ``bpf_get_current_comm()`` and
 ``bpf_get_current_cgroup_id()`` describe that task, not the packet.
 Attribute a packet by its socket, with ``bpf_skb_cgroup_id()`` or
@@ -125,6 +125,30 @@ What an xdp program does not see
   MTU the rest of a frame is in fragments and ``ctx->data_end`` stops at the
   first one. Read past it with ``bpf_xdp_load_bytes()``, and take the frame's
   length from ``bpf_xdp_get_buff_len()``.
+
+What a tcx program does not see
+-------------------------------
+
+``tcx/ingress`` and ``tcx/egress`` run on one device's receive or
+transmit path:
+
+- It sees only the devices it is attached to, in its direction, and a
+  device with no program passes everything. Traffic between two
+  addresses of the host goes over loopback, which no mask selects.
+- On egress the current task is the sender only for a packet that task
+  sent and the kernel transmitted at once: a packet a qdisc held, a TCP
+  retransmit, an ACK or a forwarded packet runs on whatever task or
+  softirq the CPU was running. Attribute it by ``skb->sk``, with
+  ``bpf_get_socket_uid()``, ``bpf_skb_cgroup_id()`` or socket storage,
+  not by ``bpf_get_current_uid_gid()``.
+- With GSO the program sees a large packet once, before the device or
+  the stack splits it, so a rewrite of a header applies to every segment.
+- On egress it sees the packet after netfilter, so a mark or a DSCP an
+  nftables rule sets is there to read, and a later program on the chain
+  or the qdisc can still change it.
+- Programs later on the chain do not run for a packet it drops or
+  redirects, and one attached later with ``BPF_F_BEFORE`` runs before
+  it.
 
 RCU pointers in sleepable programs
 ----------------------------------
