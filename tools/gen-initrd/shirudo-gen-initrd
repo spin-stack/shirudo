@@ -247,6 +247,13 @@ fi
 args+=("${conf_args[@]}" "${dracut_args[@]}")
 # exp (#851): the shirudo module and what it depends on, nothing else
 args+=(--modules shirudo)
+# exp (#851): the initrd's coldplug replays the block devices alone
+coldplug=usr/lib/systemd/system/systemd-udev-trigger.service.d
+mkdir -p "$tmp/include/$coldplug"
+printf '%s\n' '[Service]' 'ExecStart=' \
+	'ExecStart=-udevadm trigger --type=devices --action=add --subsystem-match=block' \
+	>"$tmp/include/$coldplug/10-coldplug.conf"
+args+=(--include "$tmp/include" /)
 out=${output:-$(default_output)}
 [ -z "$output" ] || args+=("$output")
 
