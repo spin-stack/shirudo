@@ -16,7 +16,7 @@
 /* The writer modulus as the identity map holds it, from a trusted reader. */
 static int public_matches_init(const char *hex)
 {
-	__u8 expected[TPM_NV_RSA_BYTES];
+	__u8 expected[TPM_NV_WRITER_BYTES];
 	struct eventlog_init rec;
 
 	if (strlen(hex) != 2 * sizeof(expected) ||
