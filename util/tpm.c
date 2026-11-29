@@ -239,15 +239,6 @@ int tpm_open_quiet(struct tpm **out)
 	return open_tpm(out, true);
 }
 
-static void writer_forget(struct tpm *t)
-{
-	if (!t->writer_saved)
-		return;
-	memzero_explicit(t->writer_saved, sizeof(*t->writer_saved));
-	Esys_Free(t->writer_saved);
-	t->writer_saved = NULL;
-}
-
 void tpm_close(struct tpm *t)
 {
 	if (!t)
@@ -257,7 +248,6 @@ void tpm_close(struct tpm *t)
 			return;
 		held.tpm = NULL;
 	}
-	writer_forget(t);
 	if (t->esys) {
 		if (t->session != ESYS_TR_NONE)
 			Esys_FlushContext(t->esys, t->session);
@@ -852,34 +842,6 @@ int tpm_writer_load(struct tpm *t,
 	return tpm_writer_primary(t, seed, expected_public, public, key);
 }
 
-/*
- * init's first extension of the register needs the writer
- * nv_writer_create() made. The context the TPM saves restores the same
- * object until the TPM resets, and stays in this process's memory;
- * without it the key is created again.
- */
-static void writer_keep(struct tpm *t, ESYS_TR key,
-			const __u8 public[TPM_NV_WRITER_BYTES])
-{
-	writer_forget(t);
-	if (Esys_ContextSave(t->esys, key, &t->writer_saved) == TSS2_RC_SUCCESS)
-		memcpy(t->writer_saved_public, public, TPM_NV_WRITER_BYTES);
-}
-
-static int writer_load(struct tpm *t, ESYS_TR *key)
-{
-	__u8 public[TPM_NV_WRITER_BYTES];
-
-	if (t->writer_saved &&
-	    !memcmp(t->writer_saved_public, t->writer_public, TPM_NV_WRITER_BYTES)) {
-		if (Esys_ContextLoad(t->esys, t->writer_saved, key) == TSS2_RC_SUCCESS)
-			return 0;
-		writer_forget(t);
-	}
-	return tpm_writer_primary(t, t->writer_seed, t->writer_public, public,
-				  key);
-}
-
 int tpm_writer_create(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
 		      __u8 public[TPM_NV_WRITER_BYTES])
@@ -888,8 +850,6 @@ int tpm_writer_create(struct tpm *t,
 	int err;
 
 	err = tpm_writer_primary(t, seed, NULL, public, &key);
-	if (!err)
-		writer_keep(t, key, public);
 	session_flush(t, key);
 	return err;
 }
@@ -986,7 +946,7 @@ static int policy_writer_signed(struct tpm *t, ESYS_TR session,
 	err = tpm_writer_prepare(t, session, nv.name, event, &authorization);
 	if (err)
 		return err;
-	err = writer_load(t, &key);
+	err = tpm_writer_load(t, t->writer_seed, t->writer_public, &key);
 	if (err)
 		return err;
 	err = tpm_writer_sign(t, key, authorization.digest, signature);

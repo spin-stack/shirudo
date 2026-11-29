@@ -104,11 +104,8 @@ hierarchy with object attributes ``0x00040072``: ``fixedTPM``,
 point, 64 bytes of ``x`` then ``y``, in the identity map. Each later
 command recreates the primary from the frozen input,
 compares the public key with the frozen one, has the TPM sign the
-authorization and flushes the key. ``init`` itself keeps the context the
-TPM saves of the key it created, in its own memory, and loads it for the
-register's first extension rather than creating the key again. The
-private key never leaves the TPM, and nothing is kept in a persistent
-handle or a file.
+authorization and flushes the key. The private key never leaves the TPM,
+and nothing is kept in a persistent handle or a file.
 
 The input is not secret. Any process can recreate the same key and have
 the TPM sign. What protects the register is ``lsm/tpm_command``: the
