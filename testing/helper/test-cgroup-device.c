@@ -202,14 +202,23 @@ static int enforce(const char *cgroup, const struct shape *s)
 	if (cg < 0)
 		return report(-1, "");
 	prog = prog_load(s);
-	if (prog < 0)
-		return report(-1, "");
-	if (prog_attach(BPF_PROG_ATTACH, cg, prog, BPF_CGROUP_DEVICE) < 0)
-		return report(-1, "");
+	if (prog < 0) {
+		report(-1, "");
+		goto out_cg;
+	}
+	if (prog_attach(BPF_PROG_ATTACH, cg, prog, BPF_CGROUP_DEVICE) < 0) {
+		report(-1, "");
+		goto out_prog;
+	}
 	err = open_in(cgroup);
 	if (prog_attach(BPF_PROG_DETACH, cg, prog, BPF_CGROUP_DEVICE) < 0)
-		return report(-1, "");
-	printf("errno=%d\n", -err);
+		report(-1, "");
+	else
+		printf("errno=%d\n", -err);
+out_prog:
+	close(prog);
+out_cg:
+	close(cg);
 	return 0;
 }
 
@@ -222,9 +231,14 @@ static int attach_as(const char *cgroup, __u32 type)
 	if (cg < 0)
 		return report(-1, "");
 	prog = prog_load(shape_of("allow"));
-	if (prog < 0)
-		return report(-1, "");
-	return report(prog_attach(BPF_PROG_ATTACH, cg, prog, type), "ok");
+	if (prog < 0) {
+		report(-1, "");
+	} else {
+		report(prog_attach(BPF_PROG_ATTACH, cg, prog, type), "ok");
+		close(prog);
+	}
+	close(cg);
+	return 0;
 }
 
 static int load(const struct shape *s)
