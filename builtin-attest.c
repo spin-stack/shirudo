@@ -444,7 +444,7 @@ struct predict {
 	size_t		n_events;
 	__u8		bind[2][32];
 	bool		have_bind[2];
-	__u8		writer_public[TPM_NV_RSA_BYTES];
+	__u8		writer_public[TPM_NV_WRITER_BYTES];
 	bool		have_writer;
 	bool		json;
 };
