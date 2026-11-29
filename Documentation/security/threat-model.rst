@@ -361,7 +361,8 @@ Assets
      - Its write policy and ``lsm/tpm_command`` (T5).
    * - NV writer
      - An RSA-3072 owner-hierarchy primary, recreated from the seed in
-       the identity map
+       the identity map; ``init`` loads the TPM's saved context of the
+       one it created, which it keeps in memory
      - The private key never leaves the TPM; the seed is not secret
        (T5).
    * - Attestation key
