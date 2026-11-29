@@ -89,20 +89,33 @@ static void check_root(struct preflight_result *r)
 		     (__u32)geteuid());
 }
 
+/* The text of a securityfs file as a string in buf, or a negative errno. */
+static ssize_t read_securityfs(const char *path, char *buf, size_t size)
+{
+	ssize_t n;
+	int fd;
+
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -errno;
+	n = read(fd, buf, size - 1);
+	if (n < 0)
+		n = -errno;
+	close(fd);
+	if (n >= 0 && span_to_str(buf, size, buf, (size_t)n))
+		return -EINVAL;
+	return n;
+}
+
 static bool lsm_lists_bpf(void)
 {
 	char buf[1024 + 1];
 	const char *name;
 	size_t len;
 	ssize_t n;
-	int fd;
 
-	fd = open("/sys/kernel/security/lsm", O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0 || span_to_str(buf, sizeof(buf), buf, (size_t)n))
+	n = read_securityfs("/sys/kernel/security/lsm", buf, sizeof(buf));
+	if (n <= 0)
 		return false;
 	for_each_token(name, len, buf, (size_t)n, ",\n") {
 		if (span_equals(name, len, "bpf"))
