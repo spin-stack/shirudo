@@ -30,7 +30,8 @@
 #define PCR_READ_MAX		ARRAY_SIZE(((TPML_DIGEST *)NULL)->digests)
 
 /* Reads without an authorization handle require an audit session for HMACs. */
-static int session_start(struct tpm *t, TPM2_SE type, ESYS_TR *session)
+static int session_start(struct tpm *t, ESYS_TR salt, TPM2_SE type,
+			 ESYS_TR *session)
 {
 	TPMT_SYM_DEF sym = { .algorithm = TPM2_ALG_NULL };
 	TPMA_SESSION attrs = TPMA_SESSION_CONTINUESESSION;
@@ -38,7 +39,7 @@ static int session_start(struct tpm *t, TPM2_SE type, ESYS_TR *session)
 
 	if (type == TPM2_SE_HMAC)
 		attrs |= TPMA_SESSION_AUDIT;
-	ret = Esys_StartAuthSession(t->esys, t->session_key.handle, ESYS_TR_NONE,
+	ret = Esys_StartAuthSession(t->esys, salt, ESYS_TR_NONE,
 				    ESYS_TR_NONE, ESYS_TR_NONE, ESYS_TR_NONE,
 				    NULL, type, &sym, TPM2_ALG_SHA256, session);
 	if (ret == TSS2_RC_SUCCESS)
@@ -54,9 +55,32 @@ static int session_start(struct tpm *t, TPM2_SE type, ESYS_TR *session)
 	return 0;
 }
 
+/*
+ * The endorsement key salts every session, and is loaded only while one
+ * starts: the kernel's resource manager loads each object a connection
+ * holds before every command and saves and flushes it after. Its
+ * template recreates the same key, whose name must be expected if given.
+ */
+static int salt_key_create(struct tpm *t, const __u8 *expected,
+			   struct tpm_key *salt)
+{
+	int ret;
+
+	ret = tpm_ek_create(t, false, salt);
+	if (ret)
+		return ret;
+	if (salt->name_len == TPM_NAME_LEN &&
+	    (!expected || !memcmp(salt->name, expected, TPM_NAME_LEN)))
+		return 0;
+	pr_err("tpm: not the TPM init bound (session key name differs)");
+	tpm_key_flush(t, salt);
+	return -EACCES;
+}
+
 static int session_setup(struct tpm *t, bool active)
 {
 	struct identity id = {};
+	struct tpm_key salt;
 	int ret;
 
 	if (active) {
@@ -70,15 +94,13 @@ static int session_setup(struct tpm *t, bool active)
 			return -EACCES;
 		}
 	}
-	ret = tpm_ek_create(t, false, &t->session_key);
+	ret = salt_key_create(t, active ? id.ek_name : NULL, &salt);
 	if (ret)
 		return ret;
-	if (t->session_key.name_len != TPM_NAME_LEN ||
-	    (active && memcmp(t->session_key.name, id.ek_name, TPM_NAME_LEN))) {
-		pr_err("tpm: not the TPM init bound (session key name differs)");
-		return -EACCES;
-	}
-	return session_start(t, TPM2_SE_HMAC, &t->session);
+	memcpy(t->ek_name, salt.name, TPM_NAME_LEN);
+	ret = session_start(t, salt.handle, TPM2_SE_HMAC, &t->session);
+	tpm_key_flush(t, &salt);
+	return ret;
 }
 
 /*
@@ -138,7 +160,6 @@ static int open_tpm(struct tpm **out, bool quiet)
 	if (!t)
 		return -ENOMEM;
 	t->session = ESYS_TR_NONE;
-	t->session_key.handle = ESYS_TR_NONE;
 	ret = Tss2_TctiLdr_Initialize(tcti, &t->tcti);
 	if (ret != TSS2_RC_SUCCESS) {
 		if (!quiet)
@@ -181,7 +202,6 @@ void tpm_close(struct tpm *t)
 	if (t->esys) {
 		if (t->session != ESYS_TR_NONE)
 			Esys_FlushContext(t->esys, t->session);
-		tpm_key_flush(t, &t->session_key);
 		Esys_Finalize(&t->esys);
 	}
 	if (t->tcti)
@@ -191,7 +211,7 @@ void tpm_close(struct tpm *t)
 
 void tpm_ek_name(struct tpm *t, __u8 out[TPM_NAME_LEN])
 {
-	memcpy(out, t->session_key.name, TPM_NAME_LEN);
+	memcpy(out, t->ek_name, TPM_NAME_LEN);
 }
 
 int tpm_nv_set_writer(struct tpm *t,
@@ -617,7 +637,15 @@ int tpm_nv_read(struct tpm *t, __u32 index, __u8 out[32])
 
 int tpm_policy_session_start(struct tpm *t, ESYS_TR *session)
 {
-	return session_start(t, TPM2_SE_POLICY, session);
+	struct tpm_key salt;
+	int ret;
+
+	ret = salt_key_create(t, t->ek_name, &salt);
+	if (ret)
+		return ret;
+	ret = session_start(t, salt.handle, TPM2_SE_POLICY, session);
+	tpm_key_flush(t, &salt);
+	return ret;
 }
 
 static void session_flush(struct tpm *t, ESYS_TR session)
@@ -775,9 +803,9 @@ int tpm_writer_create(struct tpm *t,
 	return err;
 }
 
-static int tpm_writer_sign(struct tpm *t, ESYS_TR key,
-			   const __u8 hash[TPM_DIGEST_LEN],
-			   __u8 out[TPM_NV_RSA_BYTES])
+int tpm_writer_sign(struct tpm *t, ESYS_TR key,
+		    const __u8 hash[TPM_DIGEST_LEN],
+		    __u8 out[TPM_NV_RSA_BYTES])
 {
 	TPMT_TK_HASHCHECK validation = {
 		.tag = TPM2_ST_HASHCHECK,
