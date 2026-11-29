@@ -415,6 +415,9 @@ Pre-flight checks
      - The kernel BTF has no ``__module_address``, so the kernel loads no
        modules, or has ``mod_verify_sig``, which only
        ``CONFIG_MODULE_SIG`` builds.
+   * - ``kernel_lockdown``
+     - ``/sys/kernel/security/lockdown`` does not mark
+       ``[confidentiality]``, or the kernel has no lockdown LSM.
    * - ``cert_on_disk``
      - The primary certificate exists, is a regular file and is not
        empty.
@@ -444,13 +447,14 @@ Run the checks as root on a target:
      OK    signed_loader_kernel_abi
      OK    kernel_lsm_hooks
      OK    module_signatures
+     OK    kernel_lockdown
      OK    cert_on_disk
      OK    cert_algorithm
      OK    cert_kernel_support
      OK    kernel_keyring
      OK    embedded_loader
      OK    tpm2_reachable: TCTI from the config: device:/dev/tpmrm0
-   12 of 12 passed
+   13 of 13 passed
 
 A failed check prints ``FAIL`` and its reason, and the command exits 1
 after ``init: pre-flight failed, <failed> of <total> checks``.
