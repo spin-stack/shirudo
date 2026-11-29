@@ -97,7 +97,7 @@ table lists every key.
        sits in the same TPM. You record both names when you enroll the
        target, as :doc:`/operate/run/attest` describes.
    * - NV writer key
-     - The TPM. Init creates an RSA-3072 key from a random seed at every
+     - The TPM. Init creates an ECDSA P-256 key from a random seed at every
        boot and freezes its public key in the kernel.
      - Extensions of the measurement register. The init record carries
        its public key as ``nv_writer_public``.

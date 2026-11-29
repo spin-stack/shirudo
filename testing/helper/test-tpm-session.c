@@ -275,7 +275,7 @@ static int nv_extend_unsalted(struct tpm *t, const __u8 seed[32],
 	TPMT_SYM_DEF sym = { .algorithm = TPM2_ALG_NULL };
 	TPM2B_MAX_NV_BUFFER data = { .size = 32 };
 	TPML_DIGEST branches = { .count = 2 };
-	__u8 signature[TPM_NV_WRITER_BYTES];
+	__u8 signature[TPM_NV_WRITER_SIG_BYTES];
 	ESYS_TR session = ESYS_TR_NONE;
 	ESYS_TR writer = ESYS_TR_NONE;
 	struct tpm_nv_info info;
