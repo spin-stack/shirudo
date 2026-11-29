@@ -57,6 +57,7 @@ static struct {
 	size_t response_len;
 	enum fault_mode mode;
 	__u32 command;
+	__u32 sent;
 	bool selected;
 	bool hit;
 } proxy;
@@ -124,6 +125,7 @@ static TSS2_RC transmit(TSS2_TCTI_CONTEXT *context, size_t size,
 		return TSS2_TCTI_RC_BAD_VALUE;
 	code = ((__u32)command[6] << 24) | ((__u32)command[7] << 16) |
 	       ((__u32)command[8] << 8) | command[9];
+	proxy.sent++;
 	proxy.selected = code == proxy.command;
 	if (proxy.selected && proxy.mode == FORGE)
 		return forge_success(command, size);
@@ -174,6 +176,7 @@ static void intercept(struct tpm *t, __u32 command, enum fault_mode mode)
 	proxy.receive = TSS2_TCTI_RECEIVE(t->tcti);
 	proxy.command = command;
 	proxy.mode = mode;
+	proxy.sent = 0;
 	proxy.selected = false;
 	proxy.hit = false;
 	TSS2_TCTI_TRANSMIT(t->tcti) = transmit;
@@ -224,6 +227,37 @@ out:
 	Esys_Free(secret);
 	Esys_Free(blob);
 	tpm_key_flush(t, &ek);
+	return ret;
+}
+
+/*
+ * An open while t is held sends no TPM command and returns t, unless it
+ * fails a first open's checks; t lasts until its last close.
+ */
+static int shared_open_cases(struct tpm *t)
+{
+	struct tpm *joined = NULL, *refused = NULL;
+	int saved = enforcing;
+	__u8 pcr[32];
+	int ret = 1;
+
+	intercept(t, 0, CAPTURE);
+	CHECK(!tpm_open(&joined) && joined == t);
+	CHECK(!proxy.sent);
+	restore();
+	enforcing = 1;
+	identity.session_key_name[2] ^= 1;
+	CHECK(tpm_open(&refused) == -EACCES && !refused);
+	identity.session_key_name[2] ^= 1;
+	tpm_close(joined);
+	joined = NULL;
+	CHECK(!tpm_pcr_read(t, 9, pcr));
+	puts("an open joins the held connection, after the checks of a first one");
+	ret = 0;
+out:
+	restore();
+	enforcing = saved;
+	tpm_close(joined);
 	return ret;
 }
 
@@ -518,6 +552,7 @@ int main(int argc, char **argv)
 	CHECK(!getenv("TSS2_LOGFILE"));
 	tpm_session_key_name(t, identity.session_key_name);
 	CHECK(identity.session_key_name[1] == TPM2_ALG_SHA256);
+	CHECK(!shared_open_cases(t));
 	tpm_close(t);
 	t = NULL;
 	enforcing = 1;

@@ -423,7 +423,9 @@ signed config image.
        and rejection of an incomplete snapshot. Runs in the register VM
    * - ``t4005-tpm-session``
      - Salted HMAC and policy sessions, P-384 and RSA credential
-       activation, rejected key pins, forged and replayed extension
+       activation, an open that joins the held connection without a TPM
+       command and one refused for another frozen key name, rejected
+       key pins, forged and replayed extension
        replies, forged NV, PCR, clock and policy-digest readbacks, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment

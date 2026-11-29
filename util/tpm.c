@@ -79,25 +79,30 @@ static int salt_key_create(struct tpm *t, const __u8 *expected,
 	return -EACCES;
 }
 
-static int session_setup(struct tpm *t, bool active)
+static int frozen_session_key_name(__u8 out[TPM_NAME_LEN])
 {
 	struct identity id = {};
+	int ret;
+
+	ret = identity_read(&id);
+	if (ret) {
+		pr_err("tpm: frozen identity unreadable: %s", strerror(-ret));
+		return ret;
+	}
+	if (id.session_key_name[0] || id.session_key_name[1] != TPM2_ALG_SHA256) {
+		pr_err("tpm: no frozen session key; trusted reboot required");
+		return -EACCES;
+	}
+	memcpy(out, id.session_key_name, TPM_NAME_LEN);
+	return 0;
+}
+
+static int session_setup(struct tpm *t, const __u8 *frozen)
+{
 	struct tpm_key salt;
 	int ret;
 
-	if (active) {
-		ret = identity_read(&id);
-		if (ret) {
-			pr_err("tpm: frozen identity unreadable: %s", strerror(-ret));
-			return ret;
-		}
-		if (id.session_key_name[0] ||
-		    id.session_key_name[1] != TPM2_ALG_SHA256) {
-			pr_err("tpm: no frozen session key; trusted reboot required");
-			return -EACCES;
-		}
-	}
-	ret = salt_key_create(t, active ? id.session_key_name : NULL, &salt);
+	ret = salt_key_create(t, frozen, &salt);
 	if (ret)
 		return ret;
 	memcpy(t->session_key_name, salt.name, TPM_NAME_LEN);
@@ -130,9 +135,37 @@ int tpm_tcti(char *buf, size_t size)
 	return n < 0 ? (int)n : 0;
 }
 
+/*
+ * The connection every open of this process shares. One of its own would
+ * cost another session key and session, and the resource manager's
+ * context traffic around them.
+ */
+static struct {
+	struct tpm	*tpm;
+	size_t		users;
+	char		tcti[TPM_TCTI_MAX];
+} held;
+
+static int join_tpm(const char *tcti, const __u8 *frozen, struct tpm **out)
+{
+	if (strcmp(tcti, held.tcti)) {
+		pr_err("tpm: this process holds the TPM through %s, not %s",
+		       held.tcti, tcti);
+		return -EBUSY;
+	}
+	if (frozen && memcmp(held.tpm->session_key_name, frozen, TPM_NAME_LEN)) {
+		pr_err("tpm: not the TPM init bound (session key name differs)");
+		return -EACCES;
+	}
+	held.users++;
+	*out = held.tpm;
+	return 0;
+}
+
 /* libtss2 debug logs can expose session keys, even during bootstrap. */
 static int open_tpm(struct tpm **out, bool quiet)
 {
+	__u8 frozen[TPM_NAME_LEN];
 	char tcti[TPM_TCTI_MAX];
 	int active, err;
 	struct tpm *t;
@@ -158,6 +191,13 @@ static int open_tpm(struct tpm **out, bool quiet)
 			       TPM_TCTI_MAX - 1);
 		return err;
 	}
+	if (active) {
+		err = frozen_session_key_name(frozen);
+		if (err)
+			return err;
+	}
+	if (held.tpm)
+		return join_tpm(tcti, active ? frozen : NULL, out);
 
 	t = xcalloc(1, sizeof(*t));
 	if (!t)
@@ -179,11 +219,14 @@ static int open_tpm(struct tpm **out, bool quiet)
 		xfree(t, sizeof(*t));
 		return -EIO;
 	}
-	err = session_setup(t, active);
+	err = session_setup(t, active ? frozen : NULL);
 	if (err) {
 		tpm_close(t);
 		return err;
 	}
+	memcpy(held.tcti, tcti, sizeof(tcti));
+	held.tpm = t;
+	held.users = 1;
 	*out = t;
 	return 0;
 }
@@ -202,6 +245,11 @@ void tpm_close(struct tpm *t)
 {
 	if (!t)
 		return;
+	if (t == held.tpm) {
+		if (--held.users)
+			return;
+		held.tpm = NULL;
+	}
 	if (t->esys) {
 		if (t->session != ESYS_TR_NONE)
 			Esys_FlushContext(t->esys, t->session);
