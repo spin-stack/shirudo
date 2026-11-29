@@ -101,6 +101,7 @@ static int cmd_help(int argc, const char **argv)
 }
 
 void prof_mark(const char *what);
+void prof_start(void);
 
 int main(int argc, const char **argv)
 {
@@ -112,6 +113,7 @@ int main(int argc, const char **argv)
 
 	harden_stdio();
 	log_init();
+	prof_start();
 	prof_mark("main_entry");
 	if (harden_self())
 		return 1;
