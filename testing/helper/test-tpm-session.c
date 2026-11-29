@@ -58,6 +58,7 @@ static struct {
 	enum fault_mode mode;
 	__u32 command;
 	__u32 sent;
+	__u32 matched;
 	bool selected;
 	bool hit;
 } proxy;
@@ -127,6 +128,7 @@ static TSS2_RC transmit(TSS2_TCTI_CONTEXT *context, size_t size,
 	       ((__u32)command[8] << 8) | command[9];
 	proxy.sent++;
 	proxy.selected = code == proxy.command;
+	proxy.matched += proxy.selected;
 	if (proxy.selected && proxy.mode == FORGE)
 		return forge_success(command, size);
 	if (proxy.selected && proxy.mode == REPLAY)
@@ -177,6 +179,7 @@ static void intercept(struct tpm *t, __u32 command, enum fault_mode mode)
 	proxy.command = command;
 	proxy.mode = mode;
 	proxy.sent = 0;
+	proxy.matched = 0;
 	proxy.selected = false;
 	proxy.hit = false;
 	TSS2_TCTI_TRANSMIT(t->tcti) = transmit;
@@ -576,8 +579,12 @@ int main(int argc, char **argv)
 	CHECK(!tpm_nv_info(t, TEST_INDEX, &info) && !info.defined);
 	CHECK(!tpm_nv_define(t, TEST_INDEX, policy, NULL, 0));
 	defined = true;
+	/* The policy session's salt key is the one primary it creates. */
+	intercept(t, TPM2_CC_CreatePrimary, CAPTURE);
 	CHECK(!tpm_nv_extend_first(t, TEST_INDEX, CHAIN_PCR_MASK,
 				   branch_written, branch_init, event));
+	CHECK(proxy.matched == 1);
+	restore();
 	CHECK(!tpm_nv_read(t, TEST_INDEX, before));
 	CHECK(!tpm_ak_create(t, &ak));
 	CHECK(!tpm_nv_certify(t, &ak, TEST_INDEX, event, sizeof(event), &attestation));
