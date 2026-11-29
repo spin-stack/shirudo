@@ -112,7 +112,8 @@ default_output()
 }
 
 # The initrd holds the binary at the root's path, the certificate, the
-# unit and its enablement; lsinitrd lists the archive's members.
+# unit and its enablement, and the libraries systemd-pcrextend loads to
+# measure the boot phases; lsinitrd lists the archive's members.
 check_initrd()
 {
 	local img=$1 listing missing=0 want
@@ -128,6 +129,13 @@ check_initrd()
 		    "etc/initrd-release"; do
 		if ! grep -q -- "$want" <<<"$listing"; then
 			say "missing from $img: $want"
+			missing=1
+		fi
+	done
+	for want in libtss2-esys libtss2-mu libtss2-rc libtss2-tcti-device \
+		    libcrypto; do
+		if ! grep -q -- "/$want\.so" <<<"$listing"; then
+			say "missing from $img: $want, which systemd-pcrextend loads to measure the boot phases"
 			missing=1
 		fi
 	done

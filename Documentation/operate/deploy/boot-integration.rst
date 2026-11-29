@@ -409,7 +409,8 @@ Build the initrd
 
    The check fails unless the archive holds the binary, the certificate,
    the bootstrap file, the unit and its enablement,
-   ``systemd-pcrphase-initrd.service`` and ``/etc/initrd-release``.
+   ``systemd-pcrphase-initrd.service``, ``/etc/initrd-release`` and the
+   tpm2-tss and libcrypto libraries that ``systemd-pcrextend`` loads.
 
 The generator also says that the kernel command line lacks
 ``bpf.keyring_unsealed=1`` and ``dm_verity.keyring_unsealed=1`` when the
