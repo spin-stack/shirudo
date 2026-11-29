@@ -323,7 +323,10 @@ part of the eventlog does not already hold, then removes the pending
 file. Any other append adopts a pending record first. Every reader
 takes the pending record only from a ``/run/shirudo`` that carries the
 seal label, and only when the file carries it too: a ``/run`` of root's
-making, in a mount namespace of its own, cannot carry it.
+making, in a mount namespace of its own, cannot carry it. A reader reads
+the pending record before the eventlog and leaves out each pending line
+this boot's part of the eventlog already holds, as adoption does, so a
+reader that runs while a record is adopted sees it once.
 
 Size limits
 -----------
