@@ -126,9 +126,9 @@ ML-DSA-87, as ``shirudo-gen-image`` does, before it stages a file.
 
 It prints the runtime invocation on standard error, for example
 ``/run/shirudo/runtime/usr/bin/shirudo init`` for a static binary. With
-``--unit-output`` it writes a systemd drop-in for ``shirudo.service``
-that clears ``EnvironmentFile=`` and ``ExecStart=`` and runs the runtime
-binary with ``init``. No drop-in is written for the other units.
+``--unit-output`` it writes a systemd drop-in, for ``shirudo.service``
+and ``shirudo-handover.service`` alike, that clears ``EnvironmentFile=``
+and ``ExecStart=`` and runs the runtime binary with ``init``. No drop-in is written for the other units.
 
 ``ldd`` runs the inputs' dynamic loader on the operator host: pass only
 trusted binaries. Requires ``readelf``, ``ldd`` and ``llvm-strip``.
