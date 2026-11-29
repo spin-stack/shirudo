@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/resource.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -62,6 +64,117 @@
 #include "util/upatch_pins.h"
 #include "util/upatch_resolve.h"
 #include "util/upatch_verify.h"
+
+/* exp/809-profile: spans of init, never shipped. */
+extern unsigned long long prof_tpm_ns, prof_tpm_n;
+struct prof_tpm_cc { __u32 cc; unsigned long long n, ns; };
+extern struct prof_tpm_cc prof_tpm_ccs[64];
+static int prof_fd = -2;
+
+static double prof_ms(clockid_t c)
+{
+	struct timespec ts;
+
+	clock_gettime(c, &ts);
+	return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+}
+
+void prof_mark(const char *what);
+void prof_mark(const char *what)
+{
+	struct rusage ru;
+	char buf[256];
+	int n;
+
+	if (prof_fd == -2) {
+		prof_fd = open("/sys/kernel/tracing/trace_marker",
+			       O_WRONLY | O_CLOEXEC);
+		if (prof_fd < 0 && !mount("tracefs", "/sys/kernel/tracing",
+					  "tracefs", 0, NULL))
+			prof_fd = open("/sys/kernel/tracing/trace_marker",
+				       O_WRONLY | O_CLOEXEC);
+	}
+	getrusage(RUSAGE_SELF, &ru);
+	n = strsprintf(buf, sizeof(buf),
+		     "shirudo-prof %s mono=%.3f cpu=%.3f utime=%.3f stime=%.3f tpm=%.3f tpm_n=%llu",
+		     what, prof_ms(CLOCK_MONOTONIC),
+		     prof_ms(CLOCK_PROCESS_CPUTIME_ID),
+		     ru.ru_utime.tv_sec * 1e3 + ru.ru_utime.tv_usec / 1e3,
+		     ru.ru_stime.tv_sec * 1e3 + ru.ru_stime.tv_usec / 1e3,
+		     prof_tpm_ns / 1e6, prof_tpm_n);
+	if (n > 0 && prof_fd >= 0 && write(prof_fd, buf, n) < 0)
+		prof_fd = -1;
+	pr_info("%s", buf);
+}
+
+static void prof_tpm_report(void)
+{
+	size_t i;
+
+	for (i = 0; i < 64 && prof_tpm_ccs[i].n; i++)
+		pr_info("shirudo-prof tpm cc=0x%08x n=%llu ms=%.3f",
+			prof_tpm_ccs[i].cc, prof_tpm_ccs[i].n,
+			prof_tpm_ccs[i].ns / 1e6);
+}
+
+#define PROF_LOG_SIZE 4096
+
+static void prof_bpf_prepare(struct bpf_object *obj)
+{
+	struct bpf_program *prog;
+
+	bpf_object__for_each_program(prog, obj) {
+		char *log = xcalloc(1, PROF_LOG_SIZE);
+
+		if (!log)
+			continue;
+		bpf_program__set_log_level(prog, 4);
+		bpf_program__set_log_buf(prog, log, PROF_LOG_SIZE);
+	}
+}
+
+static unsigned long prof_num_after(const char *log, size_t len,
+				    const char *key)
+{
+	size_t i, k = strlen(key);
+	unsigned long v = 0;
+
+	for (i = 0; i + k <= len; i++) {
+		if (memcmp(log + i, key, k))
+			continue;
+		for (i += k; i < len && log[i] >= '0' && log[i] <= '9'; i++)
+			v = v * 10 + (log[i] - '0');
+		return v;
+	}
+	return 0;
+}
+
+static void prof_bpf_report(struct bpf_object *obj, const char *what)
+{
+	unsigned long long total_us = 0, total_insns = 0;
+	struct bpf_program *prog;
+	size_t len;
+	int n = 0;
+
+	bpf_object__for_each_program(prog, obj) {
+		const char *log = bpf_program__log_buf(prog, &len);
+		unsigned long us, insns;
+
+		if (!log)
+			continue;
+		len = strlen(log);
+		us = prof_num_after(log, len, "verification time ");
+		insns = prof_num_after(log, len, "processed ");
+		total_us += us;
+		total_insns += insns;
+		n++;
+		pr_info("shirudo-prof verifier %s %s us=%lu insns=%lu autoload=%d",
+			what, bpf_program__name(prog), us, insns,
+			bpf_program__autoload(prog));
+	}
+	pr_info("shirudo-prof verifier %s total progs=%d us=%llu insns=%llu",
+		what, n, total_us, total_insns);
+}
 
 static void print_preflight(const struct preflight_result *r)
 {
@@ -501,15 +614,20 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		pr_err("embedded seal blob missing");
 		return -ENOENT;
 	}
+	prof_mark("seal_start");
 	obj = bpf_object__open_mem(blob->data, blob->size, NULL);
 	err = libbpf_get_error(obj);
 	if (err) {
 		pr_err("seal: bpf_object__open_mem: %d", err);
 		return err;
 	}
+	prof_mark("seal_open");
 	err = share_policy_maps(policy, obj);
+	prof_bpf_prepare(obj);
 	if (!err)
 		err = bpf_object__load(obj);
+	prof_mark("seal_load");
+	prof_bpf_report(obj, "seal");
 	if (!err) {
 		struct bpf_map *scratch;
 
@@ -527,6 +645,7 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		err = attach_guard_group(obj, shirudo_image_seal_guards,
 					 ARRAY_SIZE(shirudo_image_seal_guards),
 					 image_links);
+	prof_mark("seal_attach");
 	if (err) {
 		bpf_object__close(obj);
 		return err;
@@ -722,18 +841,23 @@ static int identity_build(struct identity *id)
 	id->nv_index = NV_INDEX;
 	id->config_pcr = shirudo_image_config_pcr();
 
+	prof_mark("id_devices");
 	err = bpf_anchor(id);
 	if (err)
 		return err;
+	prof_mark("id_bpf_anchor");
 	err = dm_verity_anchor(id);
 	if (err)
 		return err;
+	prof_mark("id_dm_verity_anchor");
 	err = nv_writer_create(id->nv_writer_seed, id->nv_writer_public);
+	prof_mark("id_nv_writer");
 	if (err) {
 		pr_err("init: create TPM P-256 NV writer: %s", strerror(-err));
 		return err;
 	}
 	err = record_ek_name(id);
+	prof_mark("id_ek_name");
 	if (err) {
 		pr_err("init: record the endorsement key name: %s (tpm_error)",
 		       strerror(-err));
@@ -819,6 +943,7 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 		err = attach_guard_group(obj, shirudo_image_observer_guards,
 					 IMAGE_OBSERVER_HOOK_COUNT,
 					 links->image_observers);
+	prof_mark("attach_observers");
 	if (err)
 		return err;
 
@@ -836,6 +961,7 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 	 */
 	err = attach_gates(gates, early_gates, ARRAY_SIZE(early_gates),
 			   links->gates);
+	prof_mark("attach_early_gates");
 	if (err)
 		return err;
 	/*
@@ -843,6 +969,7 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 	 * enforcement goes live.
 	 */
 	err = attach_mount_guards(obj, links->mounts);
+	prof_mark("attach_mount_guards");
 	if (err)
 		return err;
 
@@ -851,8 +978,10 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 	if (err)
 		return err;
 
-	return attach_gates(gates, bpf_gates, ARRAY_SIZE(bpf_gates),
-			    links->gates);
+	err = attach_gates(gates, bpf_gates, ARRAY_SIZE(bpf_gates),
+			   links->gates);
+	prof_mark("attach_bpf_gates");
+	return err;
 }
 
 static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
@@ -860,7 +989,10 @@ static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 	struct identity id = {};
 	int err;
 
+	prof_bpf_prepare(obj);
 	err = bpf_object__load(obj);
+	prof_mark("bpf2_load");
+	prof_bpf_report(obj, "bpf2");
 	if (err) {
 		pr_err("bpf_object__load: %d", err);
 		return err;
@@ -869,6 +1001,7 @@ static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 	if (err)
 		return err;
 	err = identity_publish(obj, &id);
+	prof_mark("id_publish");
 	if (err)
 		return err;
 	return attach_guards(obj, links);
@@ -996,12 +1129,14 @@ static int init_lsm(void)
 		return -ENOENT;
 	}
 
+	prof_mark("lsm_start");
 	obj = bpf_object__open_mem(blob->data, blob->size, NULL);
 	err = libbpf_get_error(obj);
 	if (err) {
 		pr_err("bpf_object__open_mem: %d", err);
 		return err;
 	}
+	prof_mark("bpf2_open");
 
 	err = lsm_attach(obj, &links);
 	if (!err)
@@ -1009,6 +1144,7 @@ static int init_lsm(void)
 			blob->name);
 	lsm_links_release(&links, err != 0);
 	bpf_object__close(obj);
+	prof_mark("lsm_release");
 	return err;
 }
 
@@ -1627,26 +1763,32 @@ static int run_init(void)
 	ret = enforcement_active();
 	if (ret < 0)
 		return init_phase_error(ret, "reading the enforcement state");
+	prof_mark("enforcement_active");
 	bootstrap = ret == 0;
 	ret = init_bpffs();
 	if (ret)
 		return init_phase_error(ret, "private bpffs setup");
+	prof_mark("bpffs");
 	/* Labelled before anyone else can make it, as RUN_DIR is. */
 	ret = java_agent_dir_prepare();
 	if (ret)
 		return init_phase_error(ret, "Java agent directory setup");
+	prof_mark("java_dir");
 
 	ret = init_keyring();
 	if (ret)
 		return init_phase_error(ret, "BPF keyring initialization");
+	prof_mark("keyring");
 	ret = image_boot_keys_close();
 	if (ret)
 		return init_phase_error(ret, "closing the boot key image");
+	prof_mark("boot_keys_close");
 
 	/* Seal writable state before the hooks attach, then adopt the initrd log. */
 	ret = seal_label_tree(bootstrap);
 	if (ret)
 		return init_phase_error(ret, "sealing persistent state");
+	prof_mark("seal_label_1");
 	if (bootstrap) {
 		char src[PATH_MAX];
 
@@ -1659,24 +1801,30 @@ static int run_init(void)
 	ret = eventlog_adopt_pending();
 	if (ret)
 		return init_phase_error(ret, "adopting the pending eventlog");
+	prof_mark("eventlog_adopt");
 
 	ret = init_lsm();
 	if (ret)
 		return init_phase_error(ret, "loading enforcement");
+	prof_mark("init_lsm");
 
 	ret = seal_label_tree(bootstrap);
 	if (ret)
 		return init_phase_error(ret, "sealing initialized state");
+	prof_mark("seal_label_2");
 	ret = image_runtime_mount();
 	if (ret)
 		return init_phase_error(ret, "mounting the authenticated runtime");
+	prof_mark("runtime_mount");
 	ret = image_boot();
 	if (ret)
 		return init_phase_error(ret, "loading authenticated boot settings");
+	prof_mark("image_boot");
 	ret = keys_load(RUNTIME_DIR "/keys",
 			KEYS_REVOKED_DIR, true, &enrolled);
 	if (ret)
 		return init_phase_error(ret, "loading trusted keys");
+	prof_mark("keys_load");
 
 	/*
 	 * The record is the eventlog's, which root can hide behind a mount;
@@ -1690,7 +1838,9 @@ static int run_init(void)
 		return ret;
 	}
 	recorded = ret == 0 || chain_bound();
+	prof_mark("eventlog_boot_init");
 	ret = boot_restore(recorded, &set, &n);
+	prof_mark("boot_restore");
 	if (ret) {
 		pr_err("init: boot-restore failed; further changes "
 		       "and attestation remain blocked");
@@ -1699,6 +1849,7 @@ static int run_init(void)
 	}
 
 	ret = chain_extend_init(set, n);
+	prof_mark("chain_extend");
 	xfree(set, n * sizeof(*set));
 	if (ret) {
 		pr_err("init: incomplete: LSM active and upatches loaded, but "
@@ -1709,6 +1860,7 @@ static int run_init(void)
 	ret = image_boot_complete();
 	if (ret)
 		return init_phase_error(ret, "completing authenticated boot");
+	prof_mark("boot_complete");
 
 	pr_info("init: complete (LSM active, writable state sealed)");
 	if (initrd_mode)
@@ -1723,6 +1875,7 @@ int cmd_init(int argc, const char **argv)
 	struct opt_parser p;
 	int opt, ret;
 
+	prof_mark("main");
 	OPT_INIT(&p, "init", init_opts, &init_help, argc, argv, 1);
 	for (opt = opt_next(&p); opt != OPT_END; opt = opt_next(&p)) {
 		switch (opt) {
@@ -1744,6 +1897,7 @@ int cmd_init(int argc, const char **argv)
 
 	initrd_mode = in_initrd();
 	ret = image_bootstrap_load();
+	prof_mark("bootstrap_load");
 	if (ret < 0) {
 		pr_err("init: authenticated image settings: %s", strerror(-ret));
 		return 1;
@@ -1753,6 +1907,7 @@ int cmd_init(int argc, const char **argv)
 		return EXIT_USAGE;
 	}
 	preflight_run(&res);
+	prof_mark("preflight");
 	if (json) {
 		if (print_preflight_json(&res))
 			return 1;
@@ -1771,9 +1926,12 @@ int cmd_init(int argc, const char **argv)
 
 	if (initrd_mode && initrd_enter())
 		return 1;
+	prof_mark("initrd_enter");
 	ret = run_init();
 	image_leave();
 	if (initrd_mode)
 		initrd_leave();
+	prof_mark("end");
+	prof_tpm_report();
 	return ret ? 1 : 0;
 }

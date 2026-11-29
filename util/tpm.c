@@ -6,6 +6,7 @@
  */
 
 #include <errno.h>
+#include <time.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -158,6 +159,75 @@ static int join_tpm(const char *tcti, const __u8 *frozen, struct tpm **out)
 	return 0;
 }
 
+/* exp/809-profile: time every TPM command this process sends. */
+unsigned long long prof_tpm_ns, prof_tpm_n;
+struct prof_tpm_cc { __u32 cc; unsigned long long n, ns; } prof_tpm_ccs[64];
+static TSS2_TCTI_TRANSMIT_FCN prof_tx;
+static TSS2_TCTI_RECEIVE_FCN prof_rx;
+static __u32 prof_cc;
+
+static unsigned long long prof_now(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000000000ull + ts.tv_nsec;
+}
+
+static void prof_account(unsigned long long d)
+{
+	size_t i;
+
+	prof_tpm_ns += d;
+	for (i = 0; i < 64; i++) {
+		if (prof_tpm_ccs[i].cc == prof_cc || !prof_tpm_ccs[i].n) {
+			prof_tpm_ccs[i].cc = prof_cc;
+			prof_tpm_ccs[i].ns += d;
+			return;
+		}
+	}
+}
+
+static TSS2_RC prof_transmit(TSS2_TCTI_CONTEXT *c, size_t size,
+			     const __u8 *cmd)
+{
+	unsigned long long t = prof_now();
+	TSS2_RC rc;
+	size_t i;
+
+	prof_cc = size >= 10 ? ((__u32)cmd[6] << 24 | (__u32)cmd[7] << 16 |
+				(__u32)cmd[8] << 8 | cmd[9]) : 0;
+	for (i = 0; i < 64; i++) {
+		if (prof_tpm_ccs[i].cc == prof_cc || !prof_tpm_ccs[i].n) {
+			prof_tpm_ccs[i].cc = prof_cc;
+			prof_tpm_ccs[i].n++;
+			break;
+		}
+	}
+	prof_tpm_n++;
+	rc = prof_tx(c, size, cmd);
+	prof_account(prof_now() - t);
+	return rc;
+}
+
+static TSS2_RC prof_receive(TSS2_TCTI_CONTEXT *c, size_t *size,
+			    __u8 *resp, __s32 timeout)
+{
+	unsigned long long t = prof_now();
+	TSS2_RC rc = prof_rx(c, size, resp, timeout);
+
+	prof_account(prof_now() - t);
+	return rc;
+}
+
+static void prof_wrap(TSS2_TCTI_CONTEXT *c)
+{
+	prof_tx = TSS2_TCTI_TRANSMIT(c);
+	prof_rx = TSS2_TCTI_RECEIVE(c);
+	TSS2_TCTI_TRANSMIT(c) = prof_transmit;
+	TSS2_TCTI_RECEIVE(c) = prof_receive;
+}
+
 /* libtss2 debug logs can expose session keys, even during bootstrap. */
 static int open_tpm(struct tpm **out, bool quiet)
 {
@@ -207,6 +277,7 @@ static int open_tpm(struct tpm **out, bool quiet)
 		xfree(t, sizeof(*t));
 		return -EIO;
 	}
+	prof_wrap(t->tcti);
 	ret = Esys_Initialize(&t->esys, t->tcti, NULL);
 	if (ret != TSS2_RC_SUCCESS) {
 		if (!quiet)
