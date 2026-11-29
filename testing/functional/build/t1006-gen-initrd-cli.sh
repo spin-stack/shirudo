@@ -3,8 +3,9 @@
 # Copyright (c) 2026 Authors of shirudo
 #
 # t1006 -- the initrd generator and the installer: the parts that need
-# neither root nor dracut, which is their option handling, the plan
-# the installer prints for --dry-run and the parameter they agree on.
+# neither root nor dracut, which is their option handling, the check of
+# an initrd's members, the plan the installer prints for --dry-run and
+# the parameter they agree on.
 
 cd "$(dirname "$0")/../.."
 . ./test-lib.sh
@@ -25,6 +26,31 @@ test_expect_success 'the generator refuses an unknown option' '
 
 test_expect_success 'the generator check refuses a missing initrd' '
 	! bash $G --check "$W/none.img" >/dev/null 2>&1
+'
+
+# lsinitrd stands in for dracut's: it lists what the check looks for.
+mkdir "$W/bin"
+printf '#!/bin/sh\ncat "%s"\n' "$W/listing" >"$W/bin/lsinitrd"
+chmod +x "$W/bin/lsinitrd"
+printf 'an archive\n' >"$W/initrd.img"
+printf '%s\n' usr/bin/shirudo etc/shirudo/keys/cert.der \
+	etc/shirudo/shirudo.conf usr/lib/systemd/system/shirudo-initrd.service \
+	etc/systemd/system/initrd.target.wants/shirudo-initrd.service \
+	usr/lib/systemd/system/systemd-pcrphase-initrd.service \
+	etc/initrd-release >"$W/listing"
+test_expect_success 'the generator check refuses an initrd without the TPM libraries systemd-pcrextend loads' '
+	! PATH="$W/bin:$PATH" bash $G --check "$W/initrd.img" >"$W/out" 2>&1 &&
+	grep -q "missing from $W/initrd.img: libtss2-esys, which systemd-pcrextend loads" "$W/out" &&
+	grep -q "missing from $W/initrd.img: libcrypto," "$W/out"
+'
+
+test_expect_success 'the generator check passes an initrd with them' '
+	for l in libtss2-esys.so.0 libtss2-mu.so.0 libtss2-rc.so.0 \
+		libtss2-tcti-device.so.0 libcrypto.so.3; do
+		printf "usr/lib/x86_64-linux-gnu/%s\n" "$l" >>"$W/listing"
+	done &&
+	PATH="$W/bin:$PATH" bash $G --check "$W/initrd.img" >"$W/out" 2>&1 &&
+	grep -q "holds shirudo, the certificate and shirudo-initrd.service" "$W/out"
 '
 
 if [ "$(id -u)" != 0 ]; then
