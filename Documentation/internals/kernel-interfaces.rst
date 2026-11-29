@@ -81,7 +81,9 @@ generic netlink family and refuses a device that reports
 never compares a program's multi-buffer flag with the device's. The
 ``lsm/bpf_prog`` guard refuses XDP
 descriptors to unauthorized callers, including ``BPF_PROG_GET_FD_BY_ID``,
-because netlink accepts these descriptors outside ``bpf()``.
+because netlink accepts these descriptors outside ``bpf()``. It refuses
+``sched_cls`` and ``sched_act`` descriptors for the same reason:
+``cls_bpf`` and ``act_bpf`` take them in a tc netlink request.
 
 Signing ABI check
 -----------------
