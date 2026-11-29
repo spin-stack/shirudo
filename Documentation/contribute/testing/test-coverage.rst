@@ -947,6 +947,12 @@ unit tests offline with the pinned Rust toolchain.
        ships them, with no drop-in, start the runtime image's binary: no
        run of the timer and reconcile services is refused the identity
        pin or counts as ``ObjGet``
+   * - ``t6162-cgroup-device``
+     - Unsigned cgroup device filters of runc's shape and constant ones
+       load, attach to a cgroup and decide its opens; a device program
+       with a call, a map load, a stack read, the context pointer in
+       its verdict, a jump back or CO-RE records is refused and counted
+       as ``LoadNotLoader``; a device program attaches as no other type
 
 ``bpm`` (7)
 ~~~~~~~~~~~
