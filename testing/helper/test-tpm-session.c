@@ -791,8 +791,12 @@ int main(int argc, char **argv)
 	CHECK(!tpm_nv_info(t, TEST_INDEX, &info) && !info.defined);
 	CHECK(!tpm_nv_define(t, TEST_INDEX, policy, NULL, 0));
 	defined = true;
+	/* The policy session's salt key is the one primary it creates. */
+	intercept(t, TPM2_CC_CreatePrimary, CAPTURE);
 	CHECK(!tpm_nv_extend_first(t, TEST_INDEX, unwritten, CHAIN_PCR_MASK,
 				   branch_written, branch_init, event));
+	CHECK(proxy.transmitted == 1);
+	restore();
 	CHECK(!tpm_nv_read(t, TEST_INDEX, before));
 	CHECK(!tpm_ak_create(t, &ak));
 	CHECK(!tpm_nv_certify(t, &ak, TEST_INDEX, event, sizeof(event), &attestation));
