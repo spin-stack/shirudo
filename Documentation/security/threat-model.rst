@@ -566,6 +566,24 @@ the keyring does not hold fails in the kernel's signature check, before
 ``lsm/bpf_prog_load``, with the kernel's own error such as ``ENOKEY`` or
 ``EKEYREJECTED``. Those refusals move no counter.
 
+One unsigned program passes both hooks: a cgroup device filter, which
+container runtimes and systemd build at run time and no operator signs.
+``lsm/bpf_prog_load`` reads its instructions, the kernel's copy, before
+the verifier runs, and admits it only in the forms those filters use:
+loads of the context through ``r1``, ALU, forward jumps and the exit,
+with no call, no 64-bit immediate, no stack and no read of ``r1`` where it
+may still be the context pointer, and no BTF, CO-RE records,
+``fd_array``, program flags or token (``LoadNotLoader`` otherwise). The
+program type alone would bring the base helpers, ``bpf_probe_read_kernel()``
+among them, and the common kfuncs, ``bpf_rdonly_cast()`` among them,
+which read kernel memory; without a call or an immediate it reaches no
+helper, kfunc, map or symbol, and its verdict depends on the device and
+the access alone. ``lsm/bpf`` lets ``BPF_PROG_ATTACH`` and
+``BPF_PROG_DETACH`` through for ``BPF_CGROUP_DEVICE`` only, for which the
+kernel takes a program of that type alone, and shirudo signs none, so
+no signed program moves. Such a filter only narrows what a cgroup may
+open (R25).
+
 The gates cover ``bpf()`` from userspace. In-kernel BPF users, classic
 BPF and programs loaded before ``init`` are outside them (R18, R7), and
 any loader the key ever signed passes (R16).
@@ -579,8 +597,9 @@ any loader the key ever signed passes (R16).
    keyring
 :Counters: ``LoadNotLoader``, ``LoadUnsigned``, ``LoadUnverified``,
    ``LoadKeyringKind``, ``LoadKeyring``, ``MapCreate``, ``MapWrite``
-:Tests: ``t6102``, ``t6103``, ``t6104``, ``t6107``, ``t6108``, ``t6138``
-:Residual: R7, R16, R18
+:Tests: ``t6102``, ``t6103``, ``t6104``, ``t6107``, ``t6108``, ``t6138``,
+   ``t6160``
+:Residual: R7, R16, R18, R25
 
 .. _tm-t2:
 
@@ -596,8 +615,9 @@ references, or to take one of its own that outlives them.
 
 ``lsm/bpf`` refuses to every userspace caller, shirudo included, the
 commands that detach or replace a link or a program:
-``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``, ``BPF_PROG_ATTACH``,
-``BPF_PROG_DETACH``, ``BPF_BTF_LOAD``, the map deletions, and every
+``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``, ``BPF_PROG_ATTACH`` and
+``BPF_PROG_DETACH`` of any attach type but ``BPF_CGROUP_DEVICE`` (T1),
+``BPF_BTF_LOAD``, the map deletions, and every
 command it does not classify, including commands a newer kernel adds
 (``BpfCommand``). It leaves ``BPF_LINK_CREATE``,
 ``BPF_RAW_TRACEPOINT_OPEN`` and ``BPF_OBJ_PIN`` to tasks with runtime
@@ -2067,6 +2087,17 @@ R24 A Java agent reaches only the JVMs its options reach
    the applications that start with it, not a boundary against root,
    which only a BPF upatch is. Detection: a JVM's ``-javaagent``
    arguments, ``jcmd <pid> VM.command_line``; none from shirudo.
+
+R25 Root decides which devices a cgroup opens
+   Root, or a privileged container, which holds ``CAP_BPF`` and
+   ``CAP_NET_ADMIN`` in the initial user namespace, can load a cgroup
+   device filter and attach it to any cgroup, shirudo's units' among
+   them, or detach another's. A filter refuses; it cannot grant what
+   the kernel's other checks refuse, read memory or leave a trace, so
+   the effect is a denial of service, such as refusing ``/dev/tpmrm0`` to
+   ``shirudo``, or a container or unit left without its device rules,
+   which is root against that container. Detection: ``bpftool cgroup
+   tree``; none from shirudo.
 
 Threats to resolve
 ------------------

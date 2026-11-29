@@ -712,6 +712,12 @@ signed config image.
        renamed or opened, and the second mount is not unmounted,
        remounted or mounted over; each refusal is counted, and nothing
        reaches the namespace of ``init``
+   * - ``t6160-cgroup-device``
+     - Unsigned cgroup device filters of runc's shape and constant ones
+       load, attach to a cgroup and decide its opens; a device program
+       with a call, a map load, a stack read, the context pointer in
+       its verdict, a jump back or CO-RE records is refused and counted
+       as ``LoadNotLoader``; a device program attaches as no other type
 
 ``bpm`` (7)
 ~~~~~~~~~~~
