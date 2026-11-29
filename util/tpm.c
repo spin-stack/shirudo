@@ -273,7 +273,7 @@ void tpm_ek_name(struct tpm *t, __u8 out[TPM_NAME_LEN])
 
 int tpm_nv_set_writer(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      const __u8 public[TPM_NV_RSA_BYTES])
+		      const __u8 public[TPM_NV_WRITER_BYTES])
 {
 	if (!t || !seed || !public || !(public[0] & 0x80)) {
 		pr_err("tpm: NV writer identity is required");
@@ -630,11 +630,11 @@ int tpm_writer_prepare(struct tpm *t, ESYS_TR session,
  */
 static int tpm_writer_primary(struct tpm *t,
 			      const __u8 seed[TPM_DIGEST_LEN],
-			      const __u8 expected[TPM_NV_RSA_BYTES],
-			      __u8 public[TPM_NV_RSA_BYTES],
+			      const __u8 expected[TPM_NV_WRITER_BYTES],
+			      __u8 public[TPM_NV_WRITER_BYTES],
 			      ESYS_TR *key)
 {
-	__u8 public_area[TPM_NV_RSA_PUBLIC_AREA_LEN];
+	__u8 public_area[TPM_NV_WRITER_PUBLIC_AREA_LEN];
 	__u8 computed[TPM_NAME_LEN];
 	TPML_PCR_SELECTION creation_pcr = {};
 	TPM2B_SENSITIVE_CREATE sensitive = {};
@@ -689,12 +689,12 @@ static int tpm_writer_primary(struct tpm *t,
 	    p->parameters.rsaDetail.scheme.details.rsassa.hashAlg != TPM2_ALG_SHA256 ||
 	    p->parameters.rsaDetail.keyBits != 3072 ||
 	    p->parameters.rsaDetail.exponent != 65537 ||
-	    p->unique.rsa.size != TPM_NV_RSA_BYTES) {
+	    p->unique.rsa.size != TPM_NV_WRITER_BYTES) {
 		err = -EPROTO;
 		goto out;
 	}
-	memcpy(public, p->unique.rsa.buffer, TPM_NV_RSA_BYTES);
-	if (expected && memcmp(public, expected, TPM_NV_RSA_BYTES)) {
+	memcpy(public, p->unique.rsa.buffer, TPM_NV_WRITER_BYTES);
+	if (expected && memcmp(public, expected, TPM_NV_WRITER_BYTES)) {
 		err = -EKEYREJECTED;
 		goto out;
 	}
@@ -722,10 +722,10 @@ cleanup:
 
 int tpm_writer_load(struct tpm *t,
 		    const __u8 seed[TPM_DIGEST_LEN],
-		    const __u8 expected_public[TPM_NV_RSA_BYTES],
+		    const __u8 expected_public[TPM_NV_WRITER_BYTES],
 		    ESYS_TR *key)
 {
-	__u8 public[TPM_NV_RSA_BYTES];
+	__u8 public[TPM_NV_WRITER_BYTES];
 
 	return tpm_writer_primary(t, seed, expected_public, public, key);
 }
@@ -738,19 +738,19 @@ int tpm_writer_load(struct tpm *t,
  * again.
  */
 static void writer_keep(struct tpm *t, ESYS_TR key,
-			const __u8 public[TPM_NV_RSA_BYTES])
+			const __u8 public[TPM_NV_WRITER_BYTES])
 {
 	writer_forget(t);
 	if (Esys_ContextSave(t->esys, key, &t->writer_saved) == TSS2_RC_SUCCESS)
-		memcpy(t->writer_saved_public, public, TPM_NV_RSA_BYTES);
+		memcpy(t->writer_saved_public, public, TPM_NV_WRITER_BYTES);
 }
 
 static int writer_load(struct tpm *t, ESYS_TR *key)
 {
-	__u8 public[TPM_NV_RSA_BYTES];
+	__u8 public[TPM_NV_WRITER_BYTES];
 
 	if (t->writer_saved &&
-	    !memcmp(t->writer_saved_public, t->writer_public, TPM_NV_RSA_BYTES)) {
+	    !memcmp(t->writer_saved_public, t->writer_public, TPM_NV_WRITER_BYTES)) {
 		if (Esys_ContextLoad(t->esys, t->writer_saved, key) == TSS2_RC_SUCCESS)
 			return 0;
 		writer_forget(t);
@@ -761,7 +761,7 @@ static int writer_load(struct tpm *t, ESYS_TR *key)
 
 int tpm_writer_create(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      __u8 public[TPM_NV_RSA_BYTES])
+		      __u8 public[TPM_NV_WRITER_BYTES])
 {
 	ESYS_TR key = ESYS_TR_NONE;
 	int err;
@@ -775,7 +775,7 @@ int tpm_writer_create(struct tpm *t,
 
 int tpm_writer_sign(struct tpm *t, ESYS_TR key,
 		    const __u8 hash[TPM_DIGEST_LEN],
-		    __u8 out[TPM_NV_RSA_BYTES])
+		    __u8 out[TPM_NV_WRITER_BYTES])
 {
 	TPMT_TK_HASHCHECK validation = {
 		.tag = TPM2_ST_HASHCHECK,
@@ -798,11 +798,11 @@ int tpm_writer_sign(struct tpm *t, ESYS_TR key,
 		err = -EACCES;
 	} else if (!signature || signature->sigAlg != TPM2_ALG_RSASSA ||
 		   signature->signature.rsassa.hash != TPM2_ALG_SHA256 ||
-		   signature->signature.rsassa.sig.size != TPM_NV_RSA_BYTES) {
+		   signature->signature.rsassa.sig.size != TPM_NV_WRITER_BYTES) {
 		err = -EPROTO;
 	} else {
 		memcpy(out, signature->signature.rsassa.sig.buffer,
-		       TPM_NV_RSA_BYTES);
+		       TPM_NV_WRITER_BYTES);
 	}
 	Esys_Free(signature);
 	return err;
@@ -810,7 +810,7 @@ int tpm_writer_sign(struct tpm *t, ESYS_TR key,
 
 TSS2_RC tpm_writer_authorize(struct tpm *t, ESYS_TR key, ESYS_TR session,
 			     const struct tpm_writer_authorization *authorization,
-			     const __u8 signature[TPM_NV_RSA_BYTES])
+			     const __u8 signature[TPM_NV_WRITER_BYTES])
 {
 	TPM2B_NONCE ref = { .size = sizeof(TPM_NV_POLICY_REF) - 1 };
 	TPMT_SIGNATURE sig = { .sigAlg = TPM2_ALG_RSASSA };
@@ -819,8 +819,8 @@ TSS2_RC tpm_writer_authorize(struct tpm *t, ESYS_TR key, ESYS_TR session,
 	TSS2_RC ret;
 
 	sig.signature.rsassa.hash = TPM2_ALG_SHA256;
-	sig.signature.rsassa.sig.size = TPM_NV_RSA_BYTES;
-	memcpy(sig.signature.rsassa.sig.buffer, signature, TPM_NV_RSA_BYTES);
+	sig.signature.rsassa.sig.size = TPM_NV_WRITER_BYTES;
+	memcpy(sig.signature.rsassa.sig.buffer, signature, TPM_NV_WRITER_BYTES);
 	memcpy(ref.buffer, TPM_NV_POLICY_REF, ref.size);
 	ret = Esys_PolicySigned(t->esys, key, session, ESYS_TR_NONE,
 				ESYS_TR_NONE, ESYS_TR_NONE, &authorization->nonce,
@@ -834,7 +834,7 @@ static int policy_writer_signed(struct tpm *t, ESYS_TR session,
 				__u32 index, const __u8 event[32])
 {
 	struct tpm_writer_authorization authorization = {};
-	__u8 signature[TPM_NV_RSA_BYTES] = {};
+	__u8 signature[TPM_NV_WRITER_BYTES] = {};
 	ESYS_TR key = ESYS_TR_NONE;
 	struct tpm_nv_info nv;
 	TSS2_RC ret;

@@ -1268,7 +1268,7 @@ static int append_init_event(const struct measured_upatch *set,
 	/* Every set entry is a name, its digest and their keys. */
 	size_t cap = size_add(64 * 1024, size_mul(n, UPATCH_NAME_MAX + 128));
 	char name_hex[HEXLEN(TPM_NAME_LEN)], tree_hex[HEXLEN(32)];
-	char writer_hex[HEXLEN(TPM_NV_RSA_BYTES)];
+	char writer_hex[HEXLEN(TPM_NV_WRITER_BYTES)];
 	char cert_hex[HEXLEN(32)], set_hex[HEXLEN(32)];
 	struct json_emit e = { .cap = cap };
 	char phase_hex[HEXLEN(32)];
