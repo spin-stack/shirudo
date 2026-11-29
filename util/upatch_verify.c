@@ -195,7 +195,7 @@ static int xdp_upatch_complete(const char *name, const struct prog_spec *specs,
 		if (specs[i].kind != UPATCH_ATTACH_XDP)
 			continue;
 		nr_xdp++;
-		if (upatch_xdp_prog_pin(pin, sizeof(pin), name, i))
+		if (upatch_device_prog_pin(pin, sizeof(pin), name, i))
 			return -ENAMETOOLONG;
 		if (stat(pin, &st))
 			return errno == ENOENT ? 0 : -errno;
@@ -282,13 +282,14 @@ int upatch_archive_specs(const char *name,
 	return ret;
 }
 
-int upatch_xdp_each_uncovered(const char *name, const struct prog_spec *specs,
-			      __u32 nr_progs, const struct xdp_device *devices,
-			      size_t count,
-			      int (*cb)(int prog_fd, const struct prog_spec *spec,
-					const struct xdp_device *dev,
-					__u32 attached, void *ctx),
-			      void *ctx)
+int upatch_device_each_uncovered(const char *name,
+				 const struct prog_spec *specs, __u32 nr_progs,
+				 const struct xdp_device *devices, size_t count,
+				 int (*cb)(int prog_fd,
+					   const struct prog_spec *spec,
+					   const struct xdp_device *dev,
+					   __u32 attached, void *ctx),
+				 void *ctx)
 {
 	__u32 i;
 
@@ -299,7 +300,7 @@ int upatch_xdp_each_uncovered(const char *name, const struct prog_spec *specs,
 
 		if (specs[i].kind != UPATCH_ATTACH_XDP)
 			continue;
-		fd = upatch_xdp_prog_open(name, i, &prog_id);
+		fd = upatch_device_prog_open(name, i, &prog_id);
 		if (fd < 0)
 			return fd;
 		for (j = 0; j < count; j++) {
@@ -460,7 +461,7 @@ static bool runs_program_of(const char *name, const struct prog_spec *specs,
 	for (i = 0; attached && i < nr_progs; i++) {
 		if (specs[i].kind != UPATCH_ATTACH_XDP)
 			continue;
-		fd = upatch_xdp_prog_open(name, i, &id);
+		fd = upatch_device_prog_open(name, i, &id);
 		if (fd < 0)
 			continue;
 		close(fd);
@@ -518,8 +519,8 @@ static int check_coverage(struct checks_walk *w, const char *name,
 	if (!w->devices_ok)
 		return 0;
 	w->name = name;
-	ret = upatch_xdp_each_uncovered(name, specs, nr_progs, w->devices,
-					w->count, note_uncovered, w);
+	ret = upatch_device_each_uncovered(name, specs, nr_progs, w->devices,
+					   w->count, note_uncovered, w);
 	if (!ret)
 		ret = note_unclassified(w, name, specs, nr_progs);
 	if (ret < 0) {
@@ -549,7 +550,7 @@ static int check_one(const char *name, void *ctx)
 		note_err(&w->c->check_err, ret);
 		note_err(&w->c->coverage_err, ret);
 	}
-	if (ret || !pins.nr_xdp_progs)
+	if (ret || !pins.nr_device_progs)
 		return note_links_unverified(w, name);
 	ret = upatch_archive_verify(name, payload, &u);
 	if (ret == -ESTALE) {

@@ -69,13 +69,14 @@ int upatch_archive_specs(const char *name,
  * nothing. A non-zero return of cb ends the walk with that value, and a
  * program pin that cannot be opened ends it with its -errno.
  */
-int upatch_xdp_each_uncovered(const char *name, const struct prog_spec *specs,
-			      __u32 nr_progs, const struct xdp_device *devices,
-			      size_t count,
-			      int (*cb)(int prog_fd, const struct prog_spec *spec,
-					const struct xdp_device *dev,
-					__u32 attached, void *ctx),
-			      void *ctx);
+int upatch_device_each_uncovered(const char *name,
+				 const struct prog_spec *specs, __u32 nr_progs,
+				 const struct xdp_device *devices, size_t count,
+				 int (*cb)(int prog_fd,
+					   const struct prog_spec *spec,
+					   const struct xdp_device *dev,
+					   __u32 attached, void *ctx),
+				 void *ctx);
 
 struct measured_set;
 
