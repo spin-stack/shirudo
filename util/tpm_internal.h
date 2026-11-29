@@ -9,7 +9,7 @@
 #include "tpm.h"
 
 struct tpm {
-	struct tpm_key		session_key;
+	__u8			session_key_name[TPM_NAME_LEN];
 	TSS2_TCTI_CONTEXT	*tcti;
 	ESYS_CONTEXT		*esys;
 	ESYS_TR			session;
@@ -35,6 +35,9 @@ int tpm_writer_prepare(struct tpm *t, ESYS_TR session,
 		       const __u8 name[TPM_NAME_LEN],
 		       const __u8 event[TPM_DIGEST_LEN],
 		       struct tpm_writer_authorization *authorization);
+int tpm_writer_sign(struct tpm *t, ESYS_TR key,
+		    const __u8 hash[TPM_DIGEST_LEN],
+		    __u8 out[TPM_NV_RSA_BYTES]);
 TSS2_RC tpm_writer_authorize(struct tpm *t, ESYS_TR key, ESYS_TR session,
 			     const struct tpm_writer_authorization *authorization,
 			     const __u8 signature[TPM_NV_RSA_BYTES]);
