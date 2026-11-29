@@ -254,6 +254,8 @@ printf '%s\n' '[Service]' 'ExecStart=' \
 	'ExecStart=-udevadm trigger --type=devices --action=add --subsystem-match=block' \
 	>"$tmp/include/$coldplug/10-coldplug.conf"
 args+=(--include "$tmp/include" /)
+# exp (#851): the archive uncompressed
+args+=(--no-compress)
 out=${output:-$(default_output)}
 [ -z "$output" ] || args+=("$output")
 
