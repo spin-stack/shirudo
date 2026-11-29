@@ -111,6 +111,8 @@ Pre-flight checks
      - The kernel has every LSM hook the embedded programs attach to.
    * - ``module_signatures``
      - The kernel checks module signatures, or loads no modules.
+   * - ``kernel_lockdown``
+     - Kernel lockdown is not in confidentiality mode.
    * - ``cert_on_disk``
      - The primary certificate exists: ``/etc/shirudo/keys/cert.der`` in
        the initrd, ``/run/shirudo/runtime/keys/cert.der`` with an active
@@ -203,7 +205,7 @@ Run the pre-flight checks on a target:
 .. code-block:: console
 
    target# shirudo init --check-only
-   Pre-flight checks (13):
+   Pre-flight checks (14):
      OK    the authenticated image settings load
      OK    init runs as root
      OK    the BPF LSM is active
@@ -211,6 +213,7 @@ Run the pre-flight checks on a target:
      OK    the kernel has the signed-loader interface
      OK    the kernel has every LSM hook shirudo attaches to
      OK    the kernel checks module signatures or loads none
+     OK    kernel lockdown is not at confidentiality
      OK    the primary certificate exists
      OK    every trusted certificate holds an ML-DSA-87 key
      OK    the kernel can parse every trusted certificate

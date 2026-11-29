@@ -591,6 +591,14 @@ function only the option builds, ``__module_address`` for
 Without ``CONFIG_MODULE_SIG``, ``module_sig_check()`` is a stub that
 asks no LSM about an unsigned module.
 
+The pre-flight check ``kernel_lockdown`` reads
+``/sys/kernel/security/lockdown``, which marks the active level in
+brackets, as in ``none integrity [confidentiality]``, and refuses
+confidentiality: in that mode the kernel withholds
+``bpf_probe_read_kernel()``, which every ``BPF_CORE_READ()`` of the
+embedded programs compiles to, and the verifier rejects them. A kernel
+without the lockdown LSM has no such file and passes.
+
 The test kernel configuration sets these options and the
 additional options the test fixtures and VM need.
 

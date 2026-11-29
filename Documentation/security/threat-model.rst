@@ -190,10 +190,10 @@ without the protection.
        kernel whose BTF shows modules (``__module_address``) without
        ``mod_verify_sig``, which only ``CONFIG_MODULE_SIG`` builds.
        Which keys the kernel trusts for modules is not checked.
-       Lockdown in confidentiality mode would withhold
-       ``bpf_probe_read_kernel()`` from shirudo's own programs and stop
-       ``init``. This is a reading of the kernel source and is not
-       tested.
+       Lockdown in confidentiality mode withholds
+       ``bpf_probe_read_kernel()`` from shirudo's own programs and
+       stops ``init`` at the first one it loads; the pre-flight check
+       ``kernel_lockdown`` refuses that mode.
    * - A5
      - 32-bit compatibility is off: ``CONFIG_COMPAT=n``, and on x86-64
        also ``CONFIG_IA32_EMULATION=n`` and ``CONFIG_X86_X32_ABI=n``.

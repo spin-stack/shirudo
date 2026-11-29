@@ -54,6 +54,7 @@ static const char *const check_text[PRE__MAX] = {
 	[PRE_SIGNED_LOADER_ABI]	= "the kernel has the signed-loader interface",
 	[PRE_LSM_HOOKS]		= "the kernel has every LSM hook shirudo attaches to",
 	[PRE_MODULE_SIG]	= "the kernel checks module signatures or loads none",
+	[PRE_LOCKDOWN]		= "kernel lockdown is not at confidentiality",
 	[PRE_CERT_ON_DISK]	= "the primary certificate exists",
 	[PRE_CERT_ALGORITHM]	= "every trusted certificate holds an ML-DSA-87 key",
 	[PRE_CERT_KERNEL_ALGO]	= "the kernel can parse every trusted certificate",
@@ -292,6 +293,40 @@ static void check_module_signatures(struct preflight_result *r,
 		     "signatures (needs CONFIG_MODULE_SIG=y, or CONFIG_MODULES=n)");
 }
 
+#define LOCKDOWN_PATH	"/sys/kernel/security/lockdown"
+
+/*
+ * Lockdown at confidentiality withholds bpf_probe_read_kernel(), which
+ * every BPF_CORE_READ() of the embedded programs compiles to, so init
+ * would stop at the first program it loads. A kernel without the
+ * lockdown LSM has no file to read and locks nothing down.
+ */
+static void check_lockdown(struct preflight_result *r)
+{
+	struct preflight_check *c =
+		next_slot(r, PRE_LOCKDOWN, "kernel_lockdown");
+	char buf[128 + 1];
+	ssize_t n;
+	int level;
+
+	n = read_securityfs(LOCKDOWN_PATH, buf, sizeof(buf));
+	if (n == -ENOENT) {
+		pass(c);
+		return;
+	}
+	if (n < 0) {
+		fail(r, c, LOCKDOWN_PATH ": %s", strerror((int)-n));
+		return;
+	}
+	level = kernel_prereq_lockdown(buf, (size_t)n);
+	if (level == LOCKDOWN_LEVEL_CONFIDENTIALITY)
+		fail(r, c, "lockdown is at confidentiality, which withholds bpf_probe_read_kernel() from shirudo's programs (needs lockdown at integrity or none)");
+	else if (level < 0)
+		fail(r, c, LOCKDOWN_PATH " marks no lockdown level shirudo knows");
+	else
+		pass(c);
+}
+
 /* A BTF that cannot be read fails the check that needs it. */
 static void check_kernel_options(struct preflight_result *r)
 {
@@ -496,6 +531,7 @@ void preflight_run(struct preflight_result *out, int settings_err)
 	check_signed_loader_abi(out);
 	check_lsm_hooks(out);
 	check_kernel_options(out);
+	check_lockdown(out);
 	check_cert(out);
 	check_trusted_set(out);
 	check_keyring(out);
