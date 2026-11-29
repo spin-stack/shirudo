@@ -73,6 +73,7 @@
 #include "util/upatch_resolve.h"
 #include "util/upatch_verify.h"
 #include "util/upatch_table.h"
+#include "util/tcx.h"
 #include "util/version.h"
 #include "util/xdp.h"
 
@@ -1294,6 +1295,9 @@ static const char *attach_kind_name(__u32 kind)
 		return "uprobe";
 	case UPATCH_ATTACH_URETPROBE:
 		return "uretprobe";
+	case UPATCH_ATTACH_TCX_INGRESS:
+	case UPATCH_ATTACH_TCX_EGRESS:
+		return tcx_kind_name(kind);
 	default:
 		return "unknown";
 	}
@@ -1559,6 +1563,10 @@ static int link_matches_spec(int link_fd,
 			return -EXDEV;
 		/* The caller's namespace was checked before the devices were read. */
 		return 0;
+	case UPATCH_ATTACH_TCX_INGRESS:
+	case UPATCH_ATTACH_TCX_EGRESS:
+		return tcx_link_matches(&info, ifindex,
+					tcx_attach_type(spec->kind)) ? 0 : -EXDEV;
 	case UPATCH_ATTACH_CGROUP_SKB_INGRESS:
 	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
 		return -EXDEV;
@@ -1729,20 +1737,29 @@ static int prog_pin_path(char *pin, size_t sz, const char *dir,
 	return upatch_link_pin(pin, sz, dir, attach_idx);
 }
 
+/* What the journal calls a per-device kind. */
+static const char *device_kind_label(__u32 kind)
+{
+	return kind_is_tcx(kind) ? tcx_kind_name(kind) : "XDP";
+}
+
 /*
  * Links exist only per device, so with none attached the pin is what keeps
  * the program loaded, and its index is what ties it to its signed classes.
  */
-static int pin_xdp_prog(int prog_fd, const char *name, __u32 index)
+static int pin_device_prog(int prog_fd, const char *name,
+			   const struct prog_spec *spec, __u32 index)
 {
 	char pin[PATH_MAX];
 	int ret;
 
-	if (upatch_device_prog_pin(pin, sizeof(pin), name, index))
+	if (upatch_device_prog_pin(pin, sizeof(pin), name,
+				   upatch_device_prog_prefix(spec->kind), index))
 		return -ENAMETOOLONG;
 	ret = obj_repin(prog_fd, pin);
 	if (ret)
-		pr_err("upatch: cannot pin XDP program %s: %s",
+		pr_err("upatch: cannot pin %s program %s: %s",
+		       device_kind_label(spec->kind),
 		       pin, strerror(-ret));
 	return ret;
 }
@@ -1793,10 +1810,48 @@ static int xdp_attach_one(int prog_fd, const struct prog_spec *spec,
 	return ret;
 }
 
-static int attach_xdp_devices(int prog_fd, const struct prog_spec *spec,
-			      const struct xdp_device *devices, size_t count,
-			      const char *dir, __u32 *pinned)
+/*
+ * 0 with the link pinned at pin, XDP_ERR_LINK_SCOPE or a negative errno.
+ * BPF_F_BEFORE with no relative program puts it at the head of the chain,
+ * before anything attached there already or later without that flag.
+ */
+static int tcx_attach_one(int prog_fd, const struct prog_spec *spec,
+			  const struct xdp_device *dev, const char *pin)
 {
+	LIBBPF_OPTS(bpf_link_create_opts, opts, .flags = BPF_F_BEFORE);
+	int fd, ret;
+
+	ret = xdp_device_verify(dev);
+	if (ret)
+		return ret;
+	fd = bpf_link_create(prog_fd, (int)dev->ifindex,
+			     tcx_attach_type(spec->kind), &opts);
+	if (fd < 0)
+		return fd;
+	ret = link_matches_spec(fd, spec, dev->ifindex);
+	if (ret == -EXDEV)
+		ret = XDP_ERR_LINK_SCOPE;
+	if (!ret)
+		ret = xdp_device_verify(dev);
+	if (!ret)
+		ret = obj_pin(fd, pin);
+	close(fd);
+	return ret;
+}
+
+static int device_attach_one(int prog_fd, const struct prog_spec *spec,
+			     const struct xdp_device *dev, const char *pin)
+{
+	if (kind_is_tcx(spec->kind))
+		return tcx_attach_one(prog_fd, spec, dev, pin);
+	return xdp_attach_one(prog_fd, spec, dev, pin);
+}
+
+static int attach_devices(int prog_fd, const struct prog_spec *spec,
+			  const struct xdp_device *devices, size_t count,
+			  const char *dir, __u32 *pinned)
+{
+	const char *label = kind_is_tcx(spec->kind) ? "tcx" : "xdp";
 	__u32 attached = 0;
 	size_t i;
 
@@ -1811,31 +1866,31 @@ static int attach_xdp_devices(int prog_fd, const struct prog_spec *spec,
 			return -EOVERFLOW;
 		if (upatch_link_pin(pin, sizeof(pin), dir, *pinned))
 			return -ENAMETOOLONG;
-		ret = xdp_attach_one(prog_fd, spec, dev, pin);
+		ret = device_attach_one(prog_fd, spec, dev, pin);
 		if (ret == XDP_ERR_NO_NATIVE) {
 			pr_warn("xdp: skipping %s (ifindex %u, class %u): native XDP unsupported",
 				dev->name, dev->ifindex, xdp_device_class(dev));
 			continue;
 		}
 		if (xdp_attach_skippable(ret, dev)) {
-			pr_warn("xdp: skipping %s (ifindex %u): %s",
+			pr_warn("%s: skipping %s (ifindex %u): %s", label,
 				dev->name, dev->ifindex,
 				xdp_attach_strerror(ret));
 			continue;
 		}
 		if (ret) {
-			pr_err("xdp: cannot attach to %s (ifindex %u): %s",
+			pr_err("%s: cannot attach to %s (ifindex %u): %s", label,
 			       dev->name, dev->ifindex, xdp_attach_strerror(ret));
 			return ret;
 		}
 		(*pinned)++;
 		attached++;
-		pr_info("xdp: attached %s (ifindex %u, class %u) at %s",
+		pr_info("%s: attached %s (ifindex %u, class %u) at %s", label,
 			dev->name, dev->ifindex, xdp_device_class(dev), pin);
 	}
 	if (!attached)
-		pr_info("xdp: no attachable interface matches signed class mask %u yet",
-			spec->device_classes);
+		pr_info("%s: no attachable interface matches signed class mask %u yet",
+			label, spec->device_classes);
 	return 0;
 }
 
@@ -1856,7 +1911,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	char pin[PATH_MAX + 32];
 	__u32 pinned_links = 0;
 	size_t nr_devices = 0;
-	bool has_xdp = false;
+	bool has_device = false;
 	bool *made = NULL;
 	int test_fd = -1;
 	int ret;
@@ -1868,8 +1923,8 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	if (upatch_pin_path(dir, sizeof(dir), name, NULL))
 		return -ENAMETOOLONG;
 	for (i = 0; i < nr_progs; i++)
-		if (specs[i].kind == UPATCH_ATTACH_XDP)
-			has_xdp = true;
+		if (kind_on_device(specs[i].kind))
+			has_device = true;
 
 	ret = mkdir_if_absent(BPFFS_UPATCHES_DIR, 0700, NULL);
 	if (ret) {
@@ -1883,7 +1938,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	made = xcalloc(nr_progs, sizeof(*made));
 	if (!made)
 		return -ENOMEM;
-	if (has_xdp) {
+	if (has_device) {
 		ret = netns_initial();
 		if (!ret)
 			ret = xdp_devices_read(&devices, &nr_devices);
@@ -1953,18 +2008,18 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 			continue;
 		}
 		attach_seen++;
-		if (spec->kind == UPATCH_ATTACH_XDP) {
-			ret = pin_xdp_prog(inner_fd, name, i);
+		if (kind_on_device(spec->kind)) {
+			ret = pin_device_prog(inner_fd, name, spec, i);
 			if (ret)
 				goto out;
 			made[i] = true;
-			ret = attach_xdp_devices(inner_fd, spec, devices, nr_devices,
-						 dir, &pinned_links);
+			ret = attach_devices(inner_fd, spec, devices, nr_devices,
+					     dir, &pinned_links);
 			if (ret)
 				goto out;
 			continue;
 		}
-		if (has_xdp) {
+		if (has_device) {
 			if (pinned_links == UINT32_MAX) {
 				ret = -EOVERFLOW;
 				goto out;
@@ -2020,7 +2075,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 			goto out;
 		}
 		made[i] = true;
-		if (has_xdp)
+		if (has_device)
 			pinned_links++;
 		pr_info("upatch load: program %u (%s) pinned at %s",
 			i, kind, pin);
@@ -2050,11 +2105,13 @@ out:
 		}
 		attach_seen = 0;
 		for (i = 0; i < nr_progs; i++) {
-			if (made[i] && specs[i].kind == UPATCH_ATTACH_XDP &&
-			    !upatch_device_prog_pin(pin, sizeof(pin), name, i))
+			if (made[i] && kind_on_device(specs[i].kind) &&
+			    !upatch_device_prog_pin(pin, sizeof(pin), name,
+						    upatch_device_prog_prefix(specs[i].kind),
+						    i))
 				unlink(pin);
 			if (made[i] &&
-			    !(has_xdp && specs[i].role == UPATCH_PROG_ROLE_ATTACH) &&
+			    !(has_device && specs[i].role == UPATCH_PROG_ROLE_ATTACH) &&
 			    !prog_pin_path(pin, sizeof(pin), dir,
 					   serializers_dir, &specs[i],
 					   attach_count, attach_seen))
@@ -5487,10 +5544,10 @@ static const struct help_section upatch_reconcile_sections[] = {
 
 static const struct help upatch_reconcile_help = {
 	.usage   = "shirudo upatch reconcile [--report <path>]",
-	.summary = "Attach each loaded XDP upatch to the devices its signed "
-		   "classes select\nand that it is not attached to yet, and "
-		   "remove the pins of devices that\nare gone. One pass; udev "
-		   "and a timer run it (target).",
+	.summary = "Attach each loaded XDP and tcx upatch to the devices its "
+		   "signed classes\nselect and that it is not attached to yet, "
+		   "and remove the pins of devices\nthat are gone. One pass; "
+		   "udev and a timer run it (target).",
 	.sections   = upatch_reconcile_sections,
 	.n_sections = ARRAY_SIZE(upatch_reconcile_sections),
 	.footer  =
@@ -5672,12 +5729,19 @@ struct link_scan {
 };
 
 /* The kernel clears a link's ifindex for good when its device goes away. */
+static bool device_link_dead(const struct bpf_link_info *info)
+{
+	if (info->type == BPF_LINK_TYPE_XDP)
+		return !info->xdp.ifindex;
+	return info->type == BPF_LINK_TYPE_TCX && !info->tcx.ifindex;
+}
+
 static int scan_link(__u32 index, const char *pin,
 		     const struct bpf_link_info *info, void *ctx)
 {
 	struct link_scan *scan = ctx;
 
-	if (info->type == BPF_LINK_TYPE_XDP && !info->xdp.ifindex) {
+	if (device_link_dead(info)) {
 		scan->dead = true;
 		if (scan->collect) {
 			int grant __cleanup(pin_grant_close) = -1;
@@ -5688,7 +5752,8 @@ static int scan_link(__u32 index, const char *pin,
 				return grant;
 			if (unlink(pin))
 				return -errno;
-			pr_info("xdp: removed %s, its device is gone",
+			pr_info("%s: removed %s, its device is gone",
+				info->type == BPF_LINK_TYPE_TCX ? "tcx" : "xdp",
 				pin);
 			return 0;
 		}
@@ -5715,13 +5780,16 @@ static int reconcile_attach(int prog_fd, const char *name,
 			 "no pin name left for the link");
 		return 1;
 	}
-	ret = xdp_attach_one(prog_fd, spec, dev, pin);
+	ret = device_attach_one(prog_fd, spec, dev, pin);
 	if (!ret) {
 		(*next)++;
-		pr_audit("xdp: %s attached to %s (ifindex %u, class %u)",
-			 name, dev->name, dev->ifindex, xdp_device_class(dev));
+		pr_audit("%s: %s attached to %s (ifindex %u, class %u)",
+			 kind_is_tcx(spec->kind) ? "tcx" : "xdp", name,
+			 dev->name, dev->ifindex, xdp_device_class(dev));
 	} else if (ret == -EACCES || ret == -EPERM) {
 		rep_fail(rep, "link_create", "lsm_denied", ret,
+			 kind_is_tcx(spec->kind) ?
+			 "the guards refused the tcx link" :
 			 "the guards refused the XDP link");
 		return 1;
 	} else if (ret == XDP_ERR_LINK_SCOPE) {
@@ -5730,8 +5798,9 @@ static int reconcile_attach(int prog_fd, const char *name,
 		return 1;
 	} else if (ret != XDP_ERR_NO_NATIVE && ret != XDP_ERR_OCCUPIED &&
 		   !xdp_attach_skippable(ret, dev)) {
-		pr_warn("xdp: %s cannot attach to %s (ifindex %u): %s",
-			name, dev->name, dev->ifindex, xdp_attach_strerror(ret));
+		pr_warn("%s: %s cannot attach to %s (ifindex %u): %s",
+			kind_is_tcx(spec->kind) ? "tcx" : "xdp", name,
+			dev->name, dev->ifindex, xdp_attach_strerror(ret));
 	}
 	/* All of this is about this device alone; the next pass looks again. */
 	return 0;
@@ -5740,10 +5809,10 @@ static int reconcile_attach(int prog_fd, const char *name,
 static int reconcile_prog_failed(const char *name, int err,
 				 struct op_report *rep)
 {
-	pr_err("upatch reconcile: an XDP program of %s: %s", name,
+	pr_err("upatch reconcile: a device program of %s: %s", name,
 	       strerror(-err));
 	rep_fail(rep, "pre_flight", cat_from_pin_errno(-err), err,
-		 "cannot open an XDP program pin");
+		 "cannot open a device program pin");
 	return 1;
 }
 
@@ -5944,7 +6013,7 @@ static const struct help_item upatch_subcmds[] = {
 	{ "info",   "describe a .upatch file, on any host" },
 	{ "get",    "describe a loaded upatch (target)" },
 	{ "map",    "show or export the maps of loaded upatches (target)" },
-	{ "reconcile", "attach loaded XDP upatches to new devices (target)" },
+	{ "reconcile", "attach loaded XDP and tcx upatches to new devices (target)" },
 };
 
 static const struct help_section upatch_help_sections[] = {
