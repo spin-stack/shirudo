@@ -101,6 +101,8 @@ static int cmd_help(int argc, const char **argv)
 	return 0;
 }
 
+void prof_mark(const char *what);
+
 int main(int argc, const char **argv)
 {
 	const struct cmd *c = NULL;
@@ -111,8 +113,10 @@ int main(int argc, const char **argv)
 
 	harden_stdio();
 	log_init();
+	prof_mark("main_entry");
 	if (harden_self())
 		return 1;
+	prof_mark("harden_self");
 
 	if (argc < 2) {
 		cmd_help(0, NULL);
@@ -153,6 +157,8 @@ int main(int argc, const char **argv)
 	/* attest enters once it has read its input: attest_enter(). */
 	ret = strcmp(c->name, "attest") ?
 	      image_enter(c->name, argc - 1, argv + 1) : 0;
+	prof_mark("image_enter");
+
 	if (ret) {
 		fprintf(stderr, "shirudo: image state: %s\n", strerror(-ret));
 		image_leave();
