@@ -208,8 +208,13 @@ if [ -n "$module_dir" ]; then
 	for entry in "$dracut_base"/*; do
 		[ "${entry##*/}" = modules.d ] || ln -s "$entry" "$tmp/dracut/"
 	done
+	# exp (#851): dracut's tpm2-tss module left out, as in a guest
+	# without tpm2-tools
 	for entry in "$dracut_base"/modules.d/*; do
-		[ "${entry##*/}" = 90shirudo ] || ln -s "$entry" "$tmp/dracut/modules.d/"
+		case ${entry##*/} in
+		90shirudo | [0-9][0-9]tpm2-tss) ;;
+		*) ln -s "$entry" "$tmp/dracut/modules.d/" ;;
+		esac
 	done
 	install -m 0755 "$module_dir/module-setup.sh" \
 		"$tmp/dracut/modules.d/90shirudo/module-setup.sh"
