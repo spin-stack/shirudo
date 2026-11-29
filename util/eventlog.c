@@ -136,20 +136,68 @@ static int read_pending(char **out, size_t *len)
 	return ret;
 }
 
+static int log_text_holds(const char *log, const char *line, size_t len);
+
+/*
+ * The log, then each pending record it does not hold yet: what adoption
+ * leaves behind it, so that a reader beside an adoption sees every
+ * record once.
+ */
+static int merge_pending(const char *base, const char *pending,
+			 char **out, size_t *out_len)
+{
+	size_t off = strlen(base), cap = off + strlen(pending) + 1;
+	const char *line;
+	int ret = 0;
+	size_t len;
+	char *buf;
+
+	if (cap - 1 > JSON_MAX_BYTES)
+		return -EFBIG;
+	buf = xmalloc(cap);
+	if (!buf)
+		return -ENOMEM;
+	memcpy(buf, base, off);
+	for_each_token(line, len, pending, strlen(pending), "\n") {
+		ret = log_text_holds(base, line, len);
+		if (ret < 0)
+			break;
+		if (ret)
+			continue;
+		memcpy(buf + off, line, len);
+		off += len;
+		buf[off++] = '\n';
+	}
+	if (ret < 0) {
+		xfree(buf, cap);
+		return ret;
+	}
+	buf[off] = '\0';
+	*out = buf;
+	*out_len = off;
+	return 0;
+}
+
 static int read_log(char **out, size_t *out_len)
 {
-	size_t base_len = 0, pending_len = 0, off;
-	char *base = NULL, *pending = NULL, *buf;
+	size_t base_len = 0, pending_len = 0;
+	char *base = NULL, *pending = NULL;
 	int ret, rc_pending;
 
+	/*
+	 * Adoption appends the pending records to the log and then removes
+	 * the pending file. A reader that took the log first could find
+	 * them in neither file; one that takes the pending file first finds
+	 * them in both, where merge_pending() keeps one.
+	 */
+	rc_pending = read_pending(&pending, &pending_len);
+	if (rc_pending && rc_pending != -ENOENT)
+		return rc_pending;
 	ret = read_file(eventlog_path(), JSON_MAX_BYTES,
 			&base, &base_len);
-	if (ret && ret != -ENOENT)
+	if (ret && ret != -ENOENT) {
+		xfree(pending, pending_len + 1);
 		return ret;
-	rc_pending = read_pending(&pending, &pending_len);
-	if (rc_pending && rc_pending != -ENOENT) {
-		xfree(base, base_len + 1);
-		return rc_pending;
 	}
 	if (ret && rc_pending)
 		return -ENOENT;
@@ -168,22 +216,7 @@ static int read_log(char **out, size_t *out_len)
 		*out_len = pending_len;
 		return 0;
 	}
-	if (base_len + pending_len > JSON_MAX_BYTES) {
-		ret = -EFBIG;
-		goto out;
-	}
-	buf = xmalloc(base_len + pending_len + 1);
-	if (!buf) {
-		ret = -ENOMEM;
-		goto out;
-	}
-	off = strlen(base);
-	memcpy(buf, base, off);
-	memcpy(buf + off, pending, strlen(pending));
-	off += strlen(pending);
-	buf[off] = '\0';
-	*out = buf;
-	*out_len = off;
+	ret = merge_pending(base, pending, out, out_len);
 out:
 	xfree(base, base_len + 1);
 	xfree(pending, pending_len + 1);
@@ -273,9 +306,19 @@ static int adopt_seen(const char *line, size_t len, bool is_init, void *ctx)
 	return 0;
 }
 
-static int log_holds(const char *line, size_t len)
+static int log_text_holds(const char *log, const char *line, size_t len)
 {
 	struct adopt_ctx a = { .line = line, .len = len };
+	int ret;
+
+	ret = walk_lines(log, false, adopt_seen, &a);
+	if (ret && ret != -ENOENT)
+		return ret;
+	return a.found ? 1 : 0;
+}
+
+static int log_holds(const char *line, size_t len)
+{
 	char *buf = NULL;
 	size_t blen = 0;
 	int ret;
@@ -288,11 +331,9 @@ static int log_holds(const char *line, size_t len)
 		return ret;
 	ret = log_records(buf, blen);
 	if (!ret)
-		ret = walk_lines(buf, false, adopt_seen, &a);
+		ret = log_text_holds(buf, line, len);
 	xfree(buf, blen + 1);
-	if (ret && ret != -ENOENT)
-		return ret;
-	return a.found ? 1 : 0;
+	return ret;
 }
 
 /* Append each of the pending records the log does not hold yet. */
