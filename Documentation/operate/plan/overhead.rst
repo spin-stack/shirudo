@@ -354,8 +354,8 @@ TPM commands
        P-256 primary key (the NV writer key), a new attestation key, a
        signature, a policy session and ``TPM2_NV_Extend``.
    * - ``init`` in the initrd
-     - One P-256 NV writer key, whose saved context the first
-       extension loads, two attestation keys,
+     - Two P-256 primary keys, the NV writer key made twice, and two
+       attestation keys,
        ``TPM2_NV_UndefineSpace`` and ``TPM2_NV_DefineSpace`` of the
        register, the first extension, and extensions of PCR 9 and the
        config PCR.

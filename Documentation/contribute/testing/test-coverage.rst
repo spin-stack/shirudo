@@ -399,10 +399,8 @@ signed config image.
    * - ``t4005-tpm-session``
      - Salted HMAC and policy sessions, ECC and RSA credential
        activation, an open that joins the held connection without a TPM
-       command and one refused for another frozen key name, a first
-       extension that creates no key but its session's salt key after
-       the writer was created, rejected key pins, forged and replayed
-       extension
+       command and one refused for another frozen key name, rejected
+       key pins, forged and replayed extension
        replies, forged NV, PCR, clock and policy-digest readbacks, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
