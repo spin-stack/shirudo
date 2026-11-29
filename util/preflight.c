@@ -252,6 +252,42 @@ static void check_module_signatures(struct preflight_result *r,
 		     "signatures (needs CONFIG_MODULE_SIG=y, or CONFIG_MODULES=n)");
 }
 
+#define LOCKDOWN_PATH	"/sys/kernel/security/lockdown"
+
+/*
+ * Lockdown at confidentiality withholds bpf_probe_read_kernel(), which
+ * every BPF_CORE_READ() of the embedded programs compiles to, so init
+ * would stop at the first program it loads. A kernel without the
+ * lockdown LSM has no file to read and locks nothing down.
+ */
+static void check_lockdown(struct preflight_result *r)
+{
+	struct preflight_check *c =
+		next_slot(r, PRE_LOCKDOWN, "kernel_lockdown");
+	char buf[128 + 1];
+	ssize_t n;
+	int level;
+
+	n = read_securityfs(LOCKDOWN_PATH, buf, sizeof(buf));
+	if (n == -ENOENT) {
+		pass(c);
+		return;
+	}
+	if (n < 0) {
+		fail(r, c, LOCKDOWN_PATH ": %s", strerror((int)-n));
+		return;
+	}
+	level = kernel_prereq_lockdown(buf, (size_t)n);
+	if (level == LOCKDOWN_LEVEL_CONFIDENTIALITY)
+		fail(r, c, "lockdown is at confidentiality, which withholds "
+		     "bpf_probe_read_kernel() from shirudo's programs "
+		     "(needs lockdown at integrity or none)");
+	else if (level < 0)
+		fail(r, c, LOCKDOWN_PATH " marks no lockdown level shirudo knows");
+	else
+		pass(c);
+}
+
 /* A BTF that cannot be read fails the check that needs it. */
 static void check_kernel_options(struct preflight_result *r)
 {
@@ -457,6 +493,7 @@ void preflight_run(struct preflight_result *out)
 	check_signed_loader_abi(out);
 	check_lsm_hooks(out);
 	check_kernel_options(out);
+	check_lockdown(out);
 	check_cert(out);
 	check_trusted_set(out);
 	check_keyring(out);
