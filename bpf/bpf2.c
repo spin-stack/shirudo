@@ -164,13 +164,22 @@ int BPF_PROG(shirudo_lsm_bpf_map, struct bpf_map *map, fmode_t fmode,
 	return shirudo_self_or_deny(TAMPER_OBJ_GET);
 }
 
-/* XDP descriptors also authorize netlink attachment, outside lsm/bpf. */
+/*
+ * These descriptors also authorize attachment outside lsm/bpf: XDP by
+ * rtnetlink, tc programs by cls_bpf and act_bpf.
+ */
+static __always_inline bool shirudo_prog_netlink_attachable(__u32 type)
+{
+	return type == BPF_PROG_TYPE_XDP || type == BPF_PROG_TYPE_SCHED_CLS ||
+	       type == BPF_PROG_TYPE_SCHED_ACT;
+}
+
 SEC("lsm/bpf_prog")
 int BPF_PROG(shirudo_lsm_bpf_prog, struct bpf_prog *prog, int ret)
 {
 	if (ret)
 		return ret;
-	if (BPF_CORE_READ(prog, type) == BPF_PROG_TYPE_XDP)
+	if (shirudo_prog_netlink_attachable(BPF_CORE_READ(prog, type)))
 		return shirudo_self_or_deny(TAMPER_OBJ_GET);
 	return 0;
 }
