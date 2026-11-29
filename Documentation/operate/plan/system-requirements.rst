@@ -273,6 +273,8 @@ point is missing fails to load.
      - ``cgroup_skb`` upatches.
    * - ``CONFIG_NETFILTER``, ``CONFIG_NETFILTER_BPF_LINK``
      - ``netfilter`` upatches.
+   * - ``CONFIG_NET_XGRESS``
+     - ``tcx/ingress`` and ``tcx/egress`` upatches.
 
 :doc:`/upatches/write/attach-kinds` describes each attach kind.
 

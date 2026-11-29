@@ -20,6 +20,7 @@
 #include <shirudo/upatch.h>
 
 #include "paths.h"
+#include "upatch.h"
 #include "upatch_pins.h"
 
 static bool pin_index(const char *entry, const char *prefix, __u32 *out)
@@ -37,6 +38,16 @@ static bool pin_index(const char *entry, const char *prefix, __u32 *out)
 	return true;
 }
 
+static void note_device_prog(struct upatch_pins *pins, const char *prefix,
+			     __u32 index)
+{
+	if (!pins->nr_device_progs || index < pins->first_device_prog) {
+		pins->first_device_prog = index;
+		pins->first_device_prefix = prefix;
+	}
+	pins->nr_device_progs++;
+}
+
 void upatch_pins_note(struct upatch_pins *pins, const char *entry)
 {
 	__u32 index;
@@ -50,17 +61,17 @@ void upatch_pins_note(struct upatch_pins *pins, const char *entry)
 			pins->last_link = index;
 		pins->nr_links++;
 	} else if (pin_index(entry, XDP_PROG_PIN_PREFIX, &index)) {
-		if (!pins->nr_device_progs || index < pins->first_device_prog)
-			pins->first_device_prog = index;
-		pins->nr_device_progs++;
+		note_device_prog(pins, XDP_PROG_PIN_PREFIX, index);
+	} else if (pin_index(entry, TCX_PROG_PIN_PREFIX, &index)) {
+		note_device_prog(pins, TCX_PROG_PIN_PREFIX, index);
 	}
 }
 
 /*
- * Only link_0 stands for the numbered links: a non-XDP upatch that has
- * lost it must still read as not loaded, where restore calls that
- * tampering. XDP link pins come and go with devices, so its program pin
- * says it is loaded.
+ * Only link_0 stands for the numbered links: an upatch without device
+ * programs that has lost it must still read as not loaded, where restore
+ * calls that tampering. XDP and tcx link pins come and go with devices,
+ * so a device program pin says it is loaded.
  */
 bool upatch_pins_loaded(const struct upatch_pins *pins)
 {
@@ -156,30 +167,39 @@ int upatch_link_pin(char *out, size_t cap, const char *dir, __u32 index)
 	       -ENAMETOOLONG : 0;
 }
 
-int upatch_device_prog_pin(char *out, size_t cap, const char *name, __u32 index)
+const char *upatch_device_prog_prefix(__u32 kind)
+{
+	return kind_is_tcx(kind) ? TCX_PROG_PIN_PREFIX : XDP_PROG_PIN_PREFIX;
+}
+
+int upatch_device_prog_pin(char *out, size_t cap, const char *name,
+			   const char *prefix, __u32 index)
 {
 	char entry[32];
 
-	if (strsprintf(entry, sizeof(entry), XDP_PROG_PIN_PREFIX "%u", index) < 0 ||
+	if (strsprintf(entry, sizeof(entry), "%s%u", prefix, index) < 0 ||
 	    upatch_pin_path(out, cap, name, entry, NULL))
 		return -ENAMETOOLONG;
 	return 0;
 }
 
-int upatch_device_prog_open(const char *name, __u32 index, __u32 *id)
+int upatch_device_prog_open(const char *name, const char *prefix,
+			    __u32 index, __u32 *id)
 {
+	__u32 type = strcmp(prefix, TCX_PROG_PIN_PREFIX) ?
+		     BPF_PROG_TYPE_XDP : BPF_PROG_TYPE_SCHED_CLS;
 	struct bpf_prog_info info = {};
 	__u32 len = sizeof(info);
 	char pin[PATH_MAX];
 	int fd, ret;
 
-	if (upatch_device_prog_pin(pin, sizeof(pin), name, index))
+	if (upatch_device_prog_pin(pin, sizeof(pin), name, prefix, index))
 		return -ENAMETOOLONG;
 	fd = bpf_obj_get(pin);
 	if (fd < 0)
 		return -errno;
 	ret = bpf_prog_get_info_by_fd(fd, &info, &len);
-	if (!ret && info.type != BPF_PROG_TYPE_XDP)
+	if (!ret && info.type != type)
 		ret = -ESTALE;
 	if (ret) {
 		close(fd);

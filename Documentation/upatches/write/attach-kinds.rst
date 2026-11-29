@@ -95,6 +95,11 @@ the link against the metadata and pins it.
      - XDP
      - ``BPF_LINK_CREATE``, ``BPF_XDP``, native driver mode
      - native XDP and multi-buffer support on selected devices
+   * - ``tcx/ingress/<decimal-mask>``, ``tcx/egress/<decimal-mask>``
+     - sched_cls
+     - ``BPF_LINK_CREATE``, ``BPF_TCX_INGRESS`` or ``BPF_TCX_EGRESS``,
+       ``BPF_F_BEFORE``
+     - ``CONFIG_NET_XGRESS``
    * - ``syscall``, named ``shirudo_serialize__<map>``
      - syscall
      - not attached, run by ``shirudo upatch map``
@@ -112,8 +117,8 @@ Every attached program becomes one link pinned at
 ``/run/shirudo/bpffs/upatches/<name>/link`` when the upatch has one attach
 program, and at ``link_0``, ``link_1`` and so on, in the order of the
 object, when it has several. ``<name>`` has every ``.`` written as ``~d``.
-A upatch containing XDP always uses ``link_0``, ``link_1`` and so on,
-because one program can attach to several interfaces.
+A upatch containing XDP or tcx always uses ``link_0``, ``link_1`` and so
+on, because one program can attach to several interfaces.
 
 fentry and fexit
 ----------------
@@ -587,10 +592,10 @@ a fixed device inventory, so the devices a upatch runs on change after
 its load. :doc:`/reference/cli/upatch-reconcile` repeats the discovery
 of load and restore later: it attaches a loaded upatch to any selected
 device it does not run on yet and removes the pin of a link whose device
-has gone. Removing a device detaches its XDP link, so ``init`` and
-``status`` do not count XDP link pins as they do other links: they
-require the ``xdp_prog_<i>`` pin of each XDP program and a link for each
-other attach program of the upatch. The location ``status`` and
+has gone. Removing a device detaches its XDP or tcx link, so ``init`` and
+``status`` do not count those link pins as they do other links: they
+require the ``xdp_prog_<i>`` or ``tcx_prog_<i>`` pin of each such
+program and a link for each other attach program of the upatch. The location ``status`` and
 ``upatch get`` report names the first device still attached and how
 many more there are, as in ``xdp/eth0 (+1)``, or ``xdp (waiting for a
 device)`` when there is none.
@@ -711,6 +716,63 @@ fails leaves the host ``reboot-pending``. :doc:`/reference/failure-categories`
 has the errno and the remedy of each category, and
 :doc:`/operate/run/read-status` each reason ``XdpCovered`` gives.
 
+tcx
+---
+
+``tcx/ingress/<decimal-mask>`` and ``tcx/egress/<decimal-mask>`` are tc
+programs (``sched_cls``) that run on a device's receive or transmit path
+through the kernel's tcx hook, after the socket buffer is built, with
+the packet helpers tc has: ``bpf_skb_store_bytes()``,
+``bpf_l3_csum_replace()``, ``bpf_skb_load_bytes()`` and the socket
+helpers among them. The program returns ``TCX_NEXT`` to hand the packet
+on, ``TCX_PASS`` to accept it there, ``TCX_DROP`` to drop it or
+``TCX_REDIRECT``.
+
+The mask signs device classes, as ``xdp/<decimal-mask>`` does, with the
+same bits, the same classification, the same discovery in the initial
+network namespace and the same choice of one endpoint per veth pair:
+`Mask and classes`_, `How a device is classified`_ and `Device
+discovery`_ apply as written. Bare ``tcx/ingress`` and ``tcx/egress``,
+the ``tc/ingress`` and ``tc/egress`` aliases, ``tc``, ``classifier`` and
+``action`` are refused. Loopback has no class, so no mask selects it.
+
+What is not XDP's:
+
+- **Several programs per device.** A device's tcx hook runs a chain of
+  programs, so a device is never occupied, two programs of one upatch
+  and two upatches may select the same class, and ``upatch load`` neither
+  refuses nor checks a shared class. There is no driver mode, no
+  multi-buffer requirement and no driver refusal: every device runs tcx.
+- **The head of the chain.** Each link is made with ``BPF_F_BEFORE`` and
+  no other program named, so the kernel puts it before every program
+  already on the chain. Whichever link is made last on a device runs
+  first: load and boot restore put a later upatch's link before an
+  earlier one's, but reconcile attaches a device that appears later in
+  an order of its own, so shirudo promises no order between two tcx
+  upatches on one device. A chain the kernel holds full, 64 programs,
+  refuses the link with ``ERANGE``, and the load fails and is undone, as
+  an occupied device fails an XDP load. Nothing else can attach there:
+  a load of any program but a signed loader is refused,
+  ``BPF_PROG_ATTACH`` and
+  ``BPF_LINK_CREATE`` are refused to tasks without runtime authority,
+  and ``lsm/bpf_prog`` keeps the descriptor of a tc program from them,
+  so ``tc filter ... bpf fd`` cannot place it elsewhere either.
+- **Its pin.** A tcx program with no device to run on is kept by a pin
+  of its own, ``tcx_prog_<i>``, as an XDP program by ``xdp_prog_<i>``.
+- **Coverage.** ``status`` asks each selected device's chain, in the
+  program's direction, whether it holds the program, and lists a device
+  whose chain does not under ``XdpCovered`` as ``not attached``.
+  ``XdpCovered`` covers tcx upatches as it does XDP ones.
+- **Location.** ``status`` and ``upatch get`` name ``tcx/egress/eth0
+  (+1)``, or ``tcx (waiting for a device)`` when no device runs it.
+
+Load, boot restore and :doc:`/reference/cli/upatch-reconcile` attach it
+to the devices it selects as they do XDP: a device that vanishes or
+changes during the attach is skipped, any other failed attach undoes the
+load, and reconcile attaches a device that appears later and removes the
+pin of a link whose device is gone. The link's ifindex and direction are
+checked before it is pinned (``attach_scope_mismatch``).
+
 Programs that attach nowhere
 ----------------------------
 
@@ -791,12 +853,22 @@ it generates a loader.
    * - ``fmod_ret``, ``fmod_ret.s`` without a function
      - ``unsupported fmod_ret section '<section>'; use fmod_ret/<symbol> or
        fmod_ret.s/<symbol>``
-   * - every other section, ``tp/``, ``raw_tp/``, ``xdp`` and ``tc`` among
-       them
+   * - ``tc``, ``classifier``, ``action`` and their ``/`` forms,
+       ``tc/*``, ``tcx/ingress`` and ``tcx/egress`` without a mask, and
+       other ``tcx*`` forms
+     - ``unsupported tc section '<section>'; use
+       tcx/ingress/<decimal-mask> or tcx/egress/<decimal-mask>``
+   * - ``tcx/ingress/<mask>`` or ``tcx/egress/<mask>`` with a mask that
+       is 0, not decimal or sets a bit outside 27
+     - ``invalid tcx device class mask in section '<section>'; use
+       tcx/ingress/<decimal-mask> or tcx/egress/<decimal-mask>, a sum of
+       1, 2, 8 and 16``
+   * - every other section, ``tp/``, ``raw_tp/`` and ``xdp`` among them
      - ``unsupported section '<section>'; supported are fentry, fexit,
        fmod_ret, lsm, tp_btf, kprobe, kretprobe, kprobe.multi,
        kretprobe.multi, uprobe[.s], uretprobe[.s], uprobe.multi[.s],
-       uretprobe.multi[.s], cgroup_skb, netfilter and xdp/<mask>``
+       uretprobe.multi[.s], cgroup_skb, netfilter, xdp/<mask>,
+       tcx/ingress/<mask> and tcx/egress/<mask>``
    * - ``syscall`` with another program name
      - ``SEC("syscall") program '<name>' must be named shirudo_test__<id>``
 
@@ -837,6 +909,9 @@ signed metadata:
        direction
    * - ``fmod_ret``
      - a tracing link with attach type ``BPF_MODIFY_RETURN``
+   * - ``tcx/ingress``, ``tcx/egress``
+     - a tcx link on the selected device's ifindex, in the signed
+       direction
    * - ``fentry``, ``fexit``, ``lsm``, ``tp_btf``
      - a tracing or raw tracepoint link
 

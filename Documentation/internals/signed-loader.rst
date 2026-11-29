@@ -193,6 +193,10 @@ no matching device succeeds and attaches nothing until ``upatch
 reconcile`` finds one. Devices without native XDP, and devices that
 vanish or change during the attach, are skipped; any other attachment
 failure removes all links the load created.
+tcx expands each program's class mask the same way, into links at the
+head of each matching device's tcx chain in the signed direction, pins
+each program at ``tcx_prog_<n>``, and skips only devices that vanish or
+change during the attach.
 
 Telling the loader apart from root
 ----------------------------------
