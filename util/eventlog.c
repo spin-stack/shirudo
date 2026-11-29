@@ -432,7 +432,7 @@ int eventlog_replay(__u8 out[32])
 
 static int init_line(const char *line, size_t len, bool is_init, void *ctx)
 {
-	char writer_public[2 * TPM_NV_RSA_BYTES + 1];
+	char writer_public[2 * TPM_NV_WRITER_BYTES + 1];
 	char pcr_before[2 * 32 + 1], name[2 * TPM_NAME_LEN + 1];
 	char phase_before[2 * 32 + 1], anchor[2 * 32 + 1], bound_in[8];
 	struct eventlog_init *out = ctx;
