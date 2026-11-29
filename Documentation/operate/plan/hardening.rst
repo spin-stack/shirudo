@@ -46,7 +46,8 @@ Kernel configuration
        confidentiality mode: it withholds ``bpf_probe_read_kernel()``
        from BPF programs, which shirudo's own programs need, so they
        would not load.
-     - no
+     - init fails in confidentiality mode: pre-flight
+       ``kernel_lockdown``
    * - Module signatures: ``CONFIG_MODULE_SIG``, with every module the
        target loads signed by a key the kernel trusts, or
        ``CONFIG_MODULES=n``
