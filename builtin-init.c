@@ -73,14 +73,18 @@ struct prof_tpm_cc { __u32 cc; unsigned long long n, ns; };
 extern struct prof_tpm_cc prof_tpm_ccs[64];
 static int prof_fd = -2;
 
-#define PROF_PAGES	1024
-#define PROF_DEPTH	16
+#define PROF_PAGES	2048
+#define PROF_DEPTH	24
 #define PROF_SLOTS	8192
+#define PROF_USLOTS	32768
 #define PROF_MARKS	96
+#define PROF_STACK	8192
+#define PROF_KERNEL(ip)	((ip) >= 0xffff800000000000ull)
 
 static struct { const char *name; double ms; } prof_marks[PROF_MARKS];
 static int prof_nmarks;
 static void *prof_ring;
+static __u64 prof_tstart, prof_tend;
 
 struct prof_slot {
 	__u32 count;
@@ -89,35 +93,12 @@ struct prof_slot {
 };
 static struct prof_slot prof_slots[PROF_SLOTS];
 
-void prof_start(void);
-void prof_start(void)
-{
-	struct perf_event_attr a;
-	int fd;
-
-	memset(&a, 0, sizeof(a));
-	a.type = PERF_TYPE_SOFTWARE;
-	a.size = sizeof(a);
-	a.config = PERF_COUNT_SW_CPU_CLOCK;
-	a.sample_period = 100000;
-	a.sample_type = PERF_SAMPLE_IP | PERF_SAMPLE_TIME |
-			PERF_SAMPLE_CALLCHAIN;
-	a.exclude_callchain_user = 1;
-	a.use_clockid = 1;
-	a.clockid = CLOCK_MONOTONIC;
-	fd = syscall(__NR_perf_event_open, &a, 0, -1, -1,
-		     PERF_FLAG_FD_CLOEXEC);
-	if (fd < 0) {
-		pr_info("shirudo-prof perf_event_open: %s", strerror(errno));
-		return;
-	}
-	prof_ring = mmap(NULL, (PROF_PAGES + 1) * 4096UL,
-			 PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	if (prof_ring == MAP_FAILED) {
-		pr_info("shirudo-prof perf mmap: %s", strerror(errno));
-		prof_ring = NULL;
-	}
-}
+struct prof_uslot {
+	__u32 count, kcount;
+	__u16 span, leaf;
+	__u64 off;
+};
+static struct prof_uslot prof_uslots[PROF_USLOTS];
 
 static __u64 prof_hex(const char *p, const char **end)
 {
@@ -135,50 +116,175 @@ static __u64 prof_hex(const char *p, const char **end)
 	return v;
 }
 
-/* The address of the kernel's _text, from /proc/kallsyms. */
-static __u64 prof_ktext(void)
+/* The executable's first r-xp mapping, from /proc/self/maps. */
+static void prof_text(void)
 {
-	static char buf[65536];
-	size_t have = 0, i, start;
+	static char buf[16384];
 	ssize_t r;
-	int fd = open("/proc/kallsyms", O_RDONLY | O_CLOEXEC);
+	int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+	const char *p, *e;
 
 	if (fd < 0)
-		return 0;
-	for (;;) {
-		r = read(fd, buf + have, sizeof(buf) - have - 1);
-		if (r <= 0)
-			break;
-		have += r;
-		buf[have] = 0;
-		start = 0;
-		for (i = 0; i < have; i++) {
-			const char *end;
-			__u64 v;
-
-			if (buf[i] != '\n')
-				continue;
-			buf[i] = 0;
-			v = prof_hex(buf + start, &end);
-			if (!strcmp(end, " T _text") || !strcmp(end, " t _text")) {
-				close(fd);
-				return v;
-			}
-			start = i + 1;
-		}
-		memmove(buf, buf + start, have - start);
-		have -= start;
-	}
+		return;
+	r = read(fd, buf, sizeof(buf) - 1);
 	close(fd);
-	return 0;
+	if (r <= 0)
+		return;
+	buf[r] = 0;
+	for (p = buf; *p; ) {
+		__u64 lo = prof_hex(p, &e), hi = prof_hex(e + 1, &e);
+
+		if (e[1] == 'r' && e[2] == '-' && e[3] == 'x') {
+			prof_tstart = lo;
+			prof_tend = hi;
+			return;
+		}
+		while (*p && *p != '\n')
+			p++;
+		if (*p)
+			p++;
+	}
 }
 
-extern const char __ehdr_start[];
+static void prof_exit(void);
+
+void prof_start(void);
+void prof_start(void)
+{
+	struct perf_event_attr a;
+	int fd;
+
+	prof_text();
+	memset(&a, 0, sizeof(a));
+	a.type = PERF_TYPE_SOFTWARE;
+	a.size = sizeof(a);
+	a.config = PERF_COUNT_SW_CPU_CLOCK;
+	a.sample_period = 400000;
+	a.sample_type = PERF_SAMPLE_IP | PERF_SAMPLE_TIME |
+			PERF_SAMPLE_CALLCHAIN | PERF_SAMPLE_STACK_USER;
+	a.sample_stack_user = PROF_STACK;
+	a.exclude_callchain_user = 1;
+	a.use_clockid = 1;
+	a.clockid = CLOCK_MONOTONIC;
+	fd = syscall(__NR_perf_event_open, &a, 0, -1, -1,
+		     PERF_FLAG_FD_CLOEXEC);
+	if (fd < 0) {
+		pr_info("shirudo-prof perf_event_open: %s", strerror(errno));
+		return;
+	}
+	prof_ring = mmap(NULL, (PROF_PAGES + 1) * 4096UL,
+			 PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (prof_ring == MAP_FAILED) {
+		pr_info("shirudo-prof perf mmap: %s", strerror(errno));
+		prof_ring = NULL;
+		return;
+	}
+	atexit(prof_exit);
+}
+
+struct prof_ksym {
+	__u64 addr;
+	const char *name;
+};
+static struct prof_ksym *prof_ksyms;
+static size_t prof_nksyms;
+
+static int prof_ksym_cmp(const void *a, const void *b)
+{
+	const struct prof_ksym *x = a, *y = b;
+
+	return x->addr < y->addr ? -1 : x->addr > y->addr;
+}
+
+/* Every text symbol of /proc/kallsyms, sorted by address. */
+static void prof_kallsyms(void)
+{
+	size_t cap = 32u << 20, have = 0, n = 0, i;
+	char *buf = mmap(NULL, cap, PROT_READ | PROT_WRITE,
+			 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	ssize_t r;
+	int fd;
+
+	if (buf == MAP_FAILED)
+		return;
+	fd = open("/proc/kallsyms", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	while (have < cap - 1 && (r = read(fd, buf + have, cap - 1 - have)) > 0)
+		have += r;
+	close(fd);
+	buf[have] = 0;
+	for (i = 0; i < have; i++)
+		n += buf[i] == '\n';
+	prof_ksyms = mmap(NULL, (n + 1) * sizeof(*prof_ksyms),
+			  PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
+			  -1, 0);
+	if (prof_ksyms == MAP_FAILED) {
+		prof_ksyms = NULL;
+		return;
+	}
+	for (i = 0; i < have; ) {
+		const char *e;
+		__u64 v = prof_hex(buf + i, &e);
+		size_t j = e - buf;
+		char type = buf[j + 1];
+		size_t name = j + 3, k = name;
+
+		while (k < have && buf[k] != '\n' && buf[k] != ' ' && buf[k] != '\t')
+			k++;
+		while (k < have && buf[k] != '\n')
+			buf[k++] = 0;
+		if (k < have)
+			buf[k] = 0;
+		if (type == 't' || type == 'T') {
+			prof_ksyms[prof_nksyms].addr = v;
+			prof_ksyms[prof_nksyms++].name = buf + name;
+		}
+		i = k + 1;
+	}
+	qsort(prof_ksyms, prof_nksyms, sizeof(*prof_ksyms), prof_ksym_cmp);
+}
+
+static const char *prof_ksym(__u64 ip)
+{
+	size_t lo = 0, hi = prof_nksyms;
+
+	while (lo < hi) {
+		size_t mid = (lo + hi) / 2;
+
+		if (prof_ksyms[mid].addr <= ip)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo ? prof_ksyms[lo - 1].name : "?";
+}
+
+static void prof_uadd(__u16 span, __u64 off, bool leaf, bool kernel)
+{
+	__u64 h = (off * 1099511628211ull) ^ (span * 2654435761u) ^ leaf;
+	size_t j;
+
+	for (j = 0; j < PROF_USLOTS; j++) {
+		struct prof_uslot *sl = &prof_uslots[(h + j) % PROF_USLOTS];
+
+		if (!sl->count) {
+			sl->span = span;
+			sl->off = off;
+			sl->leaf = leaf;
+		} else if (sl->span != span || sl->off != off || sl->leaf != leaf) {
+			continue;
+		}
+		sl->count++;
+		sl->kcount += kernel;
+		return;
+	}
+}
 
 static void prof_dump(void)
 {
 	struct perf_event_mmap_page *mp = prof_ring;
-	__u64 head, off, lost = 0, ktext, ubase = (__u64)(unsigned long)__ehdr_start;
+	__u64 head, off, lost = 0;
 	unsigned long samples = 0, dropped = 0;
 	const char *data;
 	size_t size = PROF_PAGES * 4096UL, i;
@@ -187,7 +293,6 @@ static void prof_dump(void)
 		return;
 	head = __atomic_load_n(&mp->data_head, __ATOMIC_ACQUIRE);
 	data = (const char *)prof_ring + 4096;
-	ktext = prof_ktext();
 	for (off = 0; off + sizeof(struct perf_event_header) <= head &&
 		      off < size; ) {
 		const struct perf_event_header *h = (const void *)(data + off);
@@ -199,72 +304,94 @@ static void prof_dump(void)
 		} else if (h->type == PERF_RECORD_SAMPLE) {
 			const __u64 *p = (const void *)(h + 1);
 			__u64 ip = p[0], t = p[1], nr = p[2], key[PROF_DEPTH];
-			__u16 n = 0, span = 0;
+			const __u64 *st = p + 3 + nr;
+			__u64 ssize = st[0], seen[256];
+			bool kernel = PROF_KERNEL(ip);
+			__u16 n = 0, span = 0, nseen = 0;
 			__u64 hash = 1469598103934665603ull;
-			__u64 j;
+			__u64 j, k;
 
 			while (span + 1 < prof_nmarks &&
 			       prof_marks[span].ms * 1e6 < (double)t)
 				span++;
-			if (ip >= 0xffff800000000000ull) {
+			if (kernel) {
 				for (j = 0; j < nr && n < PROF_DEPTH; j++) {
 					if (p[3 + j] >= (__u64)-4095)
 						continue;
-					key[n++] = p[3 + j] - ktext;
+					key[n++] = p[3 + j];
 				}
 				if (!n)
-					key[n++] = ip - ktext;
-			} else {
-				key[n++] = ip - ubase;
-			}
-			for (j = 0; j < n; j++)
-				hash = (hash ^ key[j]) * 1099511628211ull;
-			hash = (hash ^ span) * 1099511628211ull;
-			hash ^= ip >= 0xffff800000000000ull;
-			for (j = 0; j < PROF_SLOTS; j++) {
-				struct prof_slot *sl =
-					&prof_slots[(hash + j) % PROF_SLOTS];
+					key[n++] = ip;
+				for (j = 0; j < n; j++)
+					hash = (hash ^ key[j]) * 1099511628211ull;
+				hash = (hash ^ span) * 1099511628211ull;
+				for (j = 0; j < PROF_SLOTS; j++) {
+					struct prof_slot *sl =
+						&prof_slots[(hash + j) % PROF_SLOTS];
 
-				if (!sl->count) {
-					sl->count = 1;
-					sl->span = span;
-					sl->n = n | (ip >= 0xffff800000000000ull ? 0x8000 : 0);
-					memcpy(sl->ip, key, n * sizeof(key[0]));
-					break;
+					if (!sl->count) {
+						sl->count = 1;
+						sl->span = span;
+						sl->n = n;
+						memcpy(sl->ip, key, n * sizeof(key[0]));
+						break;
+					}
+					if (sl->span == span && sl->n == n &&
+					    !memcmp(sl->ip, key, n * sizeof(key[0]))) {
+						sl->count++;
+						break;
+					}
 				}
-				if (sl->span == span &&
-				    sl->n == (n | (ip >= 0xffff800000000000ull ? 0x8000 : 0)) &&
-				    !memcmp(sl->ip, key, n * sizeof(key[0]))) {
-					sl->count++;
-					break;
-				}
+				if (j == PROF_SLOTS)
+					dropped++;
+			} else if (ip >= prof_tstart && ip < prof_tend) {
+				prof_uadd(span, ip - prof_tstart, true, false);
 			}
-			if (j == PROF_SLOTS)
-				dropped++;
+			for (j = 0; j < ssize / 8; j++) {
+				__u64 w = st[1 + j];
+
+				if (w < prof_tstart || w >= prof_tend)
+					continue;
+				for (k = 0; k < nseen && seen[k] != w; k++)
+					;
+				if (k < nseen || nseen == 256)
+					continue;
+				seen[nseen++] = w;
+				prof_uadd(span, w - prof_tstart, false, kernel);
+			}
 			samples++;
 		}
 		off += h->size;
 	}
-	pr_info("shirudo-prof perf ktext=%llx ubase=%llx head=%llu samples=%lu lost=%llu dropped=%lu",
-		ktext, ubase, head, samples, lost, dropped);
+	pr_info("shirudo-prof perf tstart=%llx tend=%llx head=%llu samples=%lu lost=%llu dropped=%lu",
+		prof_tstart, prof_tend, head, samples, lost, dropped);
+	prof_kallsyms();
 	for (i = 0; i < PROF_SLOTS; i++) {
 		struct prof_slot *sl = &prof_slots[i];
-		char line[PROF_DEPTH * 18 + 8];
+		char line[1800];
 		size_t len = 0, j;
 		int w;
 
 		if (!sl->count)
 			continue;
-		for (j = 0; j < (sl->n & 0x7fff); j++) {
-			w = strsprintf(line + len, sizeof(line) - len, "%s%llx",
-				       j ? "," : "", sl->ip[j]);
+		for (j = 0; j < sl->n; j++) {
+			w = strsprintf(line + len, sizeof(line) - len, "%s%s",
+				       j ? ";" : "", prof_ksym(sl->ip[j]));
 			if (w < 0)
 				break;
 			len += w;
 		}
-		pr_info("shirudo-prof s %s %u %c %s",
-			prof_marks[sl->span].name, sl->count,
-			sl->n & 0x8000 ? 'k' : 'u', line);
+		pr_info("shirudo-prof k %s %u %s", prof_marks[sl->span].name,
+			sl->count, line);
+	}
+	for (i = 0; i < PROF_USLOTS; i++) {
+		struct prof_uslot *sl = &prof_uslots[i];
+
+		if (!sl->count || (!sl->leaf && sl->count < 2))
+			continue;
+		pr_info("shirudo-prof %s %s %u %u %llx", sl->leaf ? "u" : "ui",
+			prof_marks[sl->span].name, sl->count, sl->kcount,
+			sl->off);
 	}
 }
 
@@ -316,6 +443,13 @@ static void prof_tpm_report(void)
 		pr_info("shirudo-prof tpm cc=0x%08x n=%llu ms=%.3f",
 			prof_tpm_ccs[i].cc, prof_tpm_ccs[i].n,
 			prof_tpm_ccs[i].ns / 1e6);
+}
+
+static void prof_exit(void)
+{
+	prof_mark("atexit");
+	prof_tpm_report();
+	prof_dump();
 }
 
 #define PROF_LOG_SIZE 4096
