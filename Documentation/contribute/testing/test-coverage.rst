@@ -181,7 +181,9 @@ signed config image.
        ``JOURNAL_STREAM`` names
    * - ``t1013-target-deps-pins``
      - ``make target-deps`` refuses a tarball that does not match the
-       recorded SHA-256 and a tpm2-tss checkout at another commit
+       recorded SHA-256 and a tpm2-tss checkout at another commit, and
+       applies the patches carried for tpm2-tss once, before its
+       bootstrap
 
 ``signing`` (2)
 ~~~~~~~~~~~~~~~
