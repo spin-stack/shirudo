@@ -188,8 +188,8 @@ struct upatch_decoder_blob {
  * Programs without a special attach kind use RAW_TRACEPOINT, preserving
  * the original attach_btf_id behavior. The program bytes are hash-locked
  * by the signed loader; the site a kprobe, uprobe, cgroup or netfilter
- * program attaches at, and the classes XDP may attach to, come from
- * here, which is why it is signed.
+ * program attaches at, and the device classes an XDP or tcx program may
+ * attach to, come from here, which is why it is signed.
  */
 #define UPATCH_ATTACH_TARGET_MAX	128u
 #define UPATCH_PROG_MAGIC	0x4d475055u	/* "UPGM" le */
@@ -220,6 +220,8 @@ enum upatch_attach_kind {
 	UPATCH_ATTACH_URETPROBE = 11,
 	UPATCH_ATTACH_KPROBE_MULTI = 12,
 	UPATCH_ATTACH_KRETPROBE_MULTI = 13,
+	UPATCH_ATTACH_TCX_INGRESS = 14,
+	UPATCH_ATTACH_TCX_EGRESS = 15,
 };
 
 /* Bit 4 is not a class: loopback has no native XDP, so nothing selects it. */
@@ -242,6 +244,7 @@ struct upatch_prog_entry {
 	__le32		kind;		/* enum upatch_attach_kind */
 	union {
 		__le64 offset;		/* kprobe or uprobe offset in the function */
+		/* XDP and tcx: the classes of the devices it attaches to. */
 		struct {
 			__le32 device_classes;
 			__le32 reserved;

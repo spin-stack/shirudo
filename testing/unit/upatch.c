@@ -309,14 +309,15 @@ static void xdp_classes_come_from_xdp_programs_alone(void)
 		{ .kind = UPATCH_ATTACH_XDP, .device_classes = 1 },
 		{ .kind = UPATCH_ATTACH_RAW_TRACEPOINT, .device_classes = 16 },
 		{ .kind = UPATCH_ATTACH_XDP, .device_classes = 8 },
+		{ .kind = UPATCH_ATTACH_TCX_EGRESS, .device_classes = 2 },
 	};
 
-	EXPECT_UEQ(prog_specs_xdp_classes(specs, 3), 9);
+	EXPECT_UEQ(prog_specs_xdp_classes(specs, 4), 9);
 	EXPECT_UEQ(prog_specs_xdp_classes(specs + 1, 1), 0);
 	EXPECT_UEQ(prog_specs_xdp_classes(specs, 0), 0);
 }
 
-static void xdp_masks_are_signed_and_bounded(void)
+static void device_masks_are_signed_and_bounded_for(__u32 kind)
 {
 	struct upatch_prog_entry prog = {};
 	struct prog_spec *specs = NULL;
@@ -326,7 +327,7 @@ static void xdp_masks_are_signed_and_bounded(void)
 	EXPECT_UEQ(sizeof(prog), 160);
 	for (mask = 1; mask <= 31; mask++) {
 		one_raw_tracepoint(buf, 0);
-		prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
+		prog.kind = cpu_to_le32(kind);
 		prog.device.device_classes = cpu_to_le32(mask);
 		memcpy(buf + sizeof(struct upatch_prog_metadata), &prog, sizeof(prog));
 		if (mask & ~(__u32)UPATCH_XDP_ALL) {
@@ -334,14 +335,14 @@ static void xdp_masks_are_signed_and_bounded(void)
 			continue;
 		}
 		ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
-		EXPECT_UEQ(specs[0].kind, UPATCH_ATTACH_XDP);
+		EXPECT_UEQ(specs[0].kind, kind);
 		EXPECT_UEQ(specs[0].device_classes, mask);
 		EXPECT_UEQ(specs[0].offset, 0);
 		prog_specs_free(specs, 1);
 	}
 	for (mask = 0; mask < 7; mask++) {
 		memset(&prog, 0, sizeof(prog));
-		prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
+		prog.kind = cpu_to_le32(kind);
 		prog.device.device_classes = cpu_to_le32(UPATCH_XDP_ALL);
 		if (mask == 0)
 			prog.device.device_classes = 0;
@@ -363,7 +364,15 @@ static void xdp_masks_are_signed_and_bounded(void)
 	}
 }
 
-static int parse_two_xdp(__u32 first, __u32 second, struct prog_spec **specs)
+static void device_masks_are_signed_and_bounded(void)
+{
+	device_masks_are_signed_and_bounded_for(UPATCH_ATTACH_XDP);
+	device_masks_are_signed_and_bounded_for(UPATCH_ATTACH_TCX_INGRESS);
+	device_masks_are_signed_and_bounded_for(UPATCH_ATTACH_TCX_EGRESS);
+}
+
+static int parse_two_device(__u32 kind, __u32 first, __u32 second,
+			    struct prog_spec **specs)
 {
 	__u8 buf[sizeof(struct upatch_prog_metadata) +
 		 2 * sizeof(struct upatch_prog_entry)];
@@ -375,7 +384,7 @@ static int parse_two_xdp(__u32 first, __u32 second, struct prog_spec **specs)
 	md.nr_progs = cpu_to_le32(2);
 	memcpy(buf, &md, sizeof(md));
 	prog.role = cpu_to_le32(UPATCH_PROG_ROLE_ATTACH);
-	prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
+	prog.kind = cpu_to_le32(kind);
 	prog.device.device_classes = cpu_to_le32(first);
 	memcpy(buf + sizeof(md), &prog, sizeof(prog));
 	prog.device.device_classes = cpu_to_le32(second);
@@ -387,13 +396,24 @@ static void xdp_programs_select_disjoint_classes(void)
 {
 	struct prog_spec *specs = NULL;
 
-	ASSERT_EQ(parse_two_xdp(UPATCH_XDP_NETWORK, UPATCH_XDP_VIRTUAL, &specs),
-		  0);
+	ASSERT_EQ(parse_two_device(UPATCH_ATTACH_XDP, UPATCH_XDP_NETWORK,
+				   UPATCH_XDP_VIRTUAL, &specs), 0);
 	prog_specs_free(specs, 2);
 	specs = NULL;
-	EXPECT_EQ(parse_two_xdp(UPATCH_XDP_NETWORK | UPATCH_XDP_VIRTUAL,
-				UPATCH_XDP_VIRTUAL, &specs), -EINVAL);
+	EXPECT_EQ(parse_two_device(UPATCH_ATTACH_XDP,
+				   UPATCH_XDP_NETWORK | UPATCH_XDP_VIRTUAL,
+				   UPATCH_XDP_VIRTUAL, &specs), -EINVAL);
 	EXPECT_FALSE(specs);
+}
+
+static void tcx_programs_may_share_classes(void)
+{
+	struct prog_spec *specs = NULL;
+
+	ASSERT_EQ(parse_two_device(UPATCH_ATTACH_TCX_EGRESS, UPATCH_XDP_ALL,
+				   UPATCH_XDP_VIRTUAL, &specs), 0);
+	EXPECT_UEQ(specs[1].device_classes, UPATCH_XDP_VIRTUAL);
+	prog_specs_free(specs, 2);
 }
 
 struct java_fixture {
@@ -570,8 +590,9 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(member_is_a_name_and_a_payload),
 	UNIT_CASE(name_fits_its_pin_directory),
 	UNIT_CASE(xdp_classes_come_from_xdp_programs_alone),
-	UNIT_CASE(xdp_masks_are_signed_and_bounded),
+	UNIT_CASE(device_masks_are_signed_and_bounded),
 	UNIT_CASE(xdp_programs_select_disjoint_classes),
+	UNIT_CASE(tcx_programs_may_share_classes),
 	UNIT_CASE(java_load_opens_with_its_jar),
 	UNIT_CASE(java_header_needs_the_signed_type),
 	UNIT_CASE(java_header_carries_no_loader),
