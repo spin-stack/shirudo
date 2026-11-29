@@ -245,7 +245,7 @@ struct upatch_prog_entry {
 		struct {
 			__le32 device_classes;
 			__le32 reserved;
-		} xdp;
+		} device;
 	};
 	char		target[UPATCH_ATTACH_TARGET_MAX]; /* probe symbol or glob */
 	char		map[UPATCH_PROG_MAP_MAX];

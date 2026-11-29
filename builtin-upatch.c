@@ -1698,7 +1698,7 @@ static int pin_xdp_prog(int prog_fd, const char *name, __u32 index)
 	char pin[PATH_MAX];
 	int ret;
 
-	if (upatch_xdp_prog_pin(pin, sizeof(pin), name, index))
+	if (upatch_device_prog_pin(pin, sizeof(pin), name, index))
 		return -ENAMETOOLONG;
 	ret = obj_repin(prog_fd, pin);
 	if (ret)
@@ -2011,7 +2011,7 @@ out:
 		attach_seen = 0;
 		for (i = 0; i < nr_progs; i++) {
 			if (made[i] && specs[i].kind == UPATCH_ATTACH_XDP &&
-			    !upatch_xdp_prog_pin(pin, sizeof(pin), name, i))
+			    !upatch_device_prog_pin(pin, sizeof(pin), name, i))
 				unlink(pin);
 			if (made[i] &&
 			    !(has_xdp && specs[i].role == UPATCH_PROG_ROLE_ATTACH) &&
@@ -5168,7 +5168,7 @@ static int collect_one(const char *name, void *ctx)
 			 "cannot read the pins of an upatch");
 		return 1;
 	}
-	if (ret || !pins.nr_xdp_progs)
+	if (ret || !pins.nr_device_progs)
 		return 0;
 	grown = xreallocarray(c->work, c->nr, c->nr + 1, sizeof(*c->work));
 	if (!grown) {
@@ -5328,8 +5328,9 @@ static int reconcile_walk(const struct xdp_work *w,
 	};
 	int ret;
 
-	ret = upatch_xdp_each_uncovered(w->name, w->specs, w->u.hdr.nr_progs,
-					devices, count, reconcile_device, &pass);
+	ret = upatch_device_each_uncovered(w->name, w->specs,
+					   w->u.hdr.nr_progs, devices, count,
+					   reconcile_device, &pass);
 	if (ret >= 0)
 		return ret;
 	if (!next) {
