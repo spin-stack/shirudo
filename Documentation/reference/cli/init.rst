@@ -13,8 +13,10 @@ LSM programs, restore the archived upatches and bind the measurement
 register.
 
 Runs on: target, as root. In production ``shirudo-initrd.service`` runs it
-from the initrd and ``shirudo.service`` runs it again with the runtime
-binary after the switch to the root file system. The image gate does not
+from the initrd and ``shirudo-handover.service`` runs it again with the
+runtime binary after the switch to the root file system, or
+``shirudo.service`` before ``sysinit.target`` when the initrd's run did
+not complete. The image gate does not
 apply. Requires: the pre-flight checks below, the bootstrap settings in
 ``/etc/shirudo/shirudo.conf``, and for the first run in a boot the kernel
 parameters ``bpf.keyring_unsealed=1`` and ``dm_verity.keyring_unsealed=1``.
