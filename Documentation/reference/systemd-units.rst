@@ -32,7 +32,12 @@ Units
    * - ``shirudo.service``
      - ``@bindir@/shirudo init $SHIRUDO_INIT_ARGS``, replaced by the
        runtime drop-in
-     - ``sysinit.target``, once per boot
+     - ``sysinit.target``, on a boot whose initrd ``init`` did not
+       complete
+   * - ``shirudo-handover.service``
+     - ``@bindir@/shirudo init $SHIRUDO_INIT_ARGS``, replaced by the
+       runtime drop-in
+     - ``multi-user.target``, on a boot whose initrd ``init`` completed
    * - ``shirudo-keepalive.service``
      - ``@bindir@/shirudo status --otel``
      - ``shirudo-keepalive.timer``
@@ -116,6 +121,10 @@ shirudo.service
    * - ``ConditionPathIsMountPoint``
      - ``/run/shirudo/runtime``: the unit is skipped when the initrd did
        not mount the runtime image
+   * - ``ConditionPathExists``
+     - ``!/run/shirudo/initrd-complete``: the unit is skipped when the
+       initrd's ``init`` completed, and ``shirudo-handover.service``
+       runs instead
    * - ``After``
      - ``local-fs.target``, ``systemd-tpm2-setup-early.service``,
        ``systemd-pcrnvdone.service``
@@ -134,11 +143,54 @@ shirudo.service
    * - ``WantedBy``
      - ``sysinit.target``
 
+This unit finishes what an initrd ``init`` that stopped before its
+config selection was pending left undone, the config boot event, the
+restore and the binding, before the boot's services start.
+:doc:`/internals/boot-flow` says when that happens.
+
+shirudo-handover.service
+------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Setting
+     - Value
+   * - ``ExecStart``
+     - ``@bindir@/shirudo init $SHIRUDO_INIT_ARGS``
+   * - ``EnvironmentFile``
+     - ``-/etc/shirudo/init.env`` (optional)
+   * - ``Type``
+     - ``oneshot``, ``RemainAfterExit=yes``
+   * - ``ConditionPathIsMountPoint``
+     - ``/run/shirudo/runtime``
+   * - ``ConditionPathExists``
+     - ``/run/shirudo/initrd-complete``: the unit runs only when the
+       initrd's ``init`` completed
+   * - ``RequiresMountsFor``
+     - ``/var/lib/shirudo``
+   * - ``DefaultDependencies``
+     - yes: after ``sysinit.target`` and ``basic.target``, before
+       ``shutdown.target``
+   * - ``KeyringMode``
+     - ``inherit``
+   * - ``LimitMEMLOCK``
+     - ``infinity``
+   * - ``WantedBy``
+     - ``multi-user.target``
+
+When the initrd's ``init`` completed, the ``init`` this unit runs
+enforces nothing new: it checks what the initrd left and adopts its
+eventlog record. Its result stops no unit, so it runs with the boot's
+services and not before ``sysinit.target``.
+
 Runtime drop-in
 ~~~~~~~~~~~~~~~
 
 ``shirudo-gen-runtime --unit-output <file>`` writes a drop-in for
-``shirudo.service`` to ``<file>`` when it builds the runtime image. It
+``shirudo.service`` to ``<file>`` when it builds the runtime image;
+install the same file for ``shirudo-handover.service``. It
 clears ``EnvironmentFile=`` and ``ExecStart=`` and runs ``init`` from the
 runtime image. For a static target binary:
 
@@ -164,7 +216,8 @@ For a dynamic binary the drop-in starts the image's own ELF interpreter:
 installed, ``/etc/shirudo/init.env`` and ``SHIRUDO_INIT_ARGS`` have no
 effect.
 
-The generator writes this drop-in for ``shirudo.service`` only. The
+The drop-in serves ``shirudo.service`` and ``shirudo-handover.service``,
+which run ``init``. The
 keepalive, reconcile, map-export, repository-update and tree-sync services run
 ``@bindir@/shirudo``. On a target that enforces, a shirudo binary outside
 the runtime image is refused with ``shirudo: image state: Permission

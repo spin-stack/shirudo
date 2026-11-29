@@ -53,6 +53,12 @@
 #define LINK_PIN_PREFIX		"link_"
 /* The init record written from the initrd, until the root adopts it. */
 #define EVENTLOG_PENDING_PATH	RUN_DIR "/eventlog.pending"
+/*
+ * Left by an initrd init that completed. systemd's conditions read it:
+ * without it shirudo.service runs init again before sysinit.target,
+ * with it shirudo-handover.service checks the handover after the boot.
+ */
+#define INITRD_COMPLETE_PATH	RUN_DIR "/initrd-complete"
 /* On a target with a config image these are the image's, opened from its root. */
 #define BPM_ETC_DIR		"/etc/shirudo/bpm"
 #define BPM_REGISTRIES_DIR	BPM_ETC_DIR "/registries.d"

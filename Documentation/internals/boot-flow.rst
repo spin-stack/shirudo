@@ -109,7 +109,10 @@ the switch to the root file system. It needs
    PCR 9 with the anchor, and write the record to
    ``/run/shirudo/eventlog.pending``.
 #. Mark the config selection complete and remove its next-boot record,
-   if one was staged.
+   if one was staged. Then mark the run itself complete with
+   ``/run/shirudo/initrd-complete``, an empty file sealed as
+   ``eventlog.pending`` is. A mark that cannot be written is logged, and
+   the root file system then runs ``init`` before ``sysinit.target``.
 #. Detach the ``/var/lib/shirudo`` bind.
 
 Figure 1 groups the steps in their phases, marks where the keyrings
@@ -144,7 +147,8 @@ What crosses the switch to the root file system
 systemd moves ``/run`` with its mounts into the root file system, and
 with it the private tmpfs at ``/run/shirudo`` and what Figure 1 lists
 under it: the private bpffs, whose pins keep every enforcement link and
-every restored upatch attached, the image mounts and ``eventlog.pending``.
+every restored upatch attached, the image mounts and ``eventlog.pending``,
+and the mark ``initrd-complete`` when the run completed.
 The sealed keyrings, the device records and the TPM state are kernel and
 TPM state and do not depend on the switch. The bind of
 ``/var/lib/shirudo`` does not cross; the root file system has the same
@@ -153,13 +157,25 @@ directory at that path.
 Root file system run
 --------------------
 
-``shirudo.service`` runs in the root file system before
-``sysinit.target``, after ``local-fs.target``,
-``systemd-tpm2-setup-early.service`` and
-``systemd-pcrnvdone.service``, and only when ``/run/shirudo/runtime`` is
-a mount point. The drop-in that ``shirudo-gen-runtime --unit-output``
-writes replaces its ``ExecStart`` with the binary on the runtime image,
-so this ``init`` earns runtime authority by its exec.
+Two units run ``init`` in the root file system, each only when
+``/run/shirudo/runtime`` is a mount point, and the mark
+``/run/shirudo/initrd-complete`` decides which:
+
+- With the mark, the initrd's run completed and the guards, the sealed
+  keyrings, the restored upatches and the bound register are in place.
+  ``shirudo-handover.service`` runs ``init`` with the boot's services,
+  after ``sysinit.target`` and ``basic.target``, wanted by
+  ``multi-user.target``, and the first login does not wait for it.
+- Without it, ``shirudo.service`` runs ``init`` before ``sysinit.target``,
+  after ``local-fs.target``, ``systemd-tpm2-setup-early.service`` and
+  ``systemd-pcrnvdone.service``, so that a run the initrd left undone is
+  finished before the boot's services start ("When init fails").
+
+The mark decides when the root file system runs ``init``, never what
+that run does: ``init`` does not read it. The drop-in that
+``shirudo-gen-runtime --unit-output`` writes, installed for both units,
+replaces their ``ExecStart`` with the binary on the runtime image, so
+this ``init`` earns runtime authority by its exec.
 
 This run reads the runtime root hash from the frozen identity map rather
 than from a file, checks that every pinned enforcement link is an LSM
@@ -182,7 +198,14 @@ that the runtime mount is the recorded runtime device. Then:
 
 The root run therefore adds nothing to the register. The ``init`` event
 from the initrd stays the only one for the boot until an operator
-changes the loaded set.
+changes the loaded set. Of what it writes, the adoption is the one write
+on a completed boot that nothing else would make: every append adopts
+the pending record first and every reader reads it beside the eventlog,
+so until the handover unit runs, ``shirudo status`` and ``shirudo
+attest`` read the same record. Its checks stop no unit when they fail:
+nothing requires either unit. A completed boot therefore runs its
+services before the handover check, as it runs them after a check that
+failed.
 
 When init fails
 ---------------
@@ -200,13 +223,14 @@ where ``init`` stopped, the brackets of Figure 1:
   ``shirudo.service`` is skipped, and commands that need the runtime
   image fail.
 - Before the config selection is recorded pending, which happens partway
-  through the config boot event: ``shirudo.service`` runs ``init``
-  again, which starts the boot event, the restore and the binding over
-  from the root file system.
-- Once the selection is pending: it stays pending. ``shirudo.service``
-  refuses with the activation pending, and every target command except
-  ``shirudo status`` and ``shirudo image status`` refuses until a
-  reboot.
+  through the config boot event: the run left no mark, and
+  ``shirudo.service`` runs ``init`` again before ``sysinit.target``,
+  which starts the boot event, the restore and the binding over from the
+  root file system.
+- Once the selection is pending: it stays pending. No mark is left, and
+  ``shirudo.service`` refuses with the activation pending, and every
+  target command except ``shirudo status`` and ``shirudo image status``
+  refuses until a reboot.
 
 ``shirudo status`` and attestation are how such a target shows. Without
 a complete initrd ``init`` the register is not bound in the initrd, and a
