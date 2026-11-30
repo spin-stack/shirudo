@@ -347,6 +347,7 @@ int chain_init(const __u8 event[32],
 	ret = tpm_open(&tpm);
 	if (ret)
 		return -ENODEV;
+	tpm_session_key_name(tpm, info->ek_name);
 	ret = tpm_reset_count(tpm, &info->reset_count);
 	if (ret)
 		goto out;
@@ -581,6 +582,7 @@ int chain_live(struct chain_live *out)
 	memset(out, 0, sizeof(*out));
 	if (tpm_open(&tpm))
 		return -ENODEV;
+	tpm_session_key_name(tpm, out->ek_name);
 	ret = tpm_reset_count(tpm, &out->reset_count) ||
 	      tpm_nv_info(tpm, NV_INDEX, &nv) ? -EIO : 0;
 	if (!ret && (!nv.defined || !nv.written ||

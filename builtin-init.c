@@ -1269,6 +1269,7 @@ static int append_init_event(const struct measured_upatch *set,
 	/* Every set entry is a name, its digest and their keys. */
 	size_t cap = size_add(64 * 1024, size_mul(n, UPATCH_NAME_MAX + 128));
 	char name_hex[HEXLEN(TPM_NAME_LEN)], tree_hex[HEXLEN(32)];
+	char ek_hex[HEXLEN(TPM_NAME_LEN)];
 	char writer_hex[HEXLEN(TPM_NV_WRITER_BYTES)];
 	char cert_hex[HEXLEN(32)], set_hex[HEXLEN(32)];
 	struct json_emit e = { .cap = cap };
@@ -1286,11 +1287,13 @@ static int append_init_event(const struct measured_upatch *set,
 	hex_encode(info->pcr_before, 32, pcr_hex);
 	hex_encode(info->phase_before, 32, phase_hex);
 	hex_encode(info->name, TPM_NAME_LEN, name_hex);
+	hex_encode(info->ek_name, TPM_NAME_LEN, ek_hex);
 	hex_encode(info->anchor_digest, 32, anchor_hex);
 	hex_encode(info->value, 32, chain_hex);
 	hex_encode(info->writer_public, sizeof(info->writer_public), writer_hex);
 
 	eventlog_record_open(&e, "init", init_digest);
+	json_kv_string(&e, "tpm_ek_name", ek_hex);
 	json_kv_int(&e, "tpm_reset_count", info->reset_count);
 	json_kv_string(&e, "cert_sha256", cert_hex);
 	json_arr_open(&e, "certs");
