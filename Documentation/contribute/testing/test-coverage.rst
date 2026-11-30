@@ -893,6 +893,15 @@ signed config image.
        carries a token, with registry credentials set as without; a
        challenge whose scheme only starts with ``Bearer`` or ``Basic``
        gets neither a token nor credentials
+   * - ``t7013-bpm-import``
+     - ``bpm import`` signs a package another key built and indexed with
+       the import key: each upatch keeps its payload sha256 and carries
+       the import signature, the unload directives name the payloads,
+       ``cert.der`` and ``build-environment.json`` name the import key,
+       and the report lists each upatch with its attach points. An index
+       another key signed, a manifest the index does not pin, a
+       ``cert.der`` other than ``--signer-cert`` and one upatch another
+       key signed are refused, with neither package nor report written
    * - ``t7101-bpm-tree``
      - Tree sync with a selector
    * - ``t7102-bpm-tree-sequential``
@@ -992,6 +1001,12 @@ signed config image.
        install refuses: neither the archive nor the version lands in
        what the bind shows, nothing is loaded and no state is written.
        Without a bind it installs again.
+   * - ``t7117-bpm-import``
+     - A package ``bpm import`` signed with the trusted key installs on a
+       target whose keyring lacks the publisher's key, which refuses the
+       publisher's own package. The loaded upatch carries the publisher's
+       payload sha256, the one the import's report names, and the unload
+       directive the import signed uninstalls it
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -1415,7 +1430,7 @@ Coverage by area
        ``config-update``, ``image``. Unit: ``config_update``
    * - Packages and repositories
      - ``t7001``, ``t7002``, ``t7003``, ``t7004``, ``t7005``,
-       ``t7006``, ``t7114``. Fuzz:
+       ``t7006``, ``t7013``, ``t7114``, ``t7117``. Fuzz:
        ``beefile``, ``bpm-index``, ``bpm-info``, ``bpm-package``,
        ``bpm-tar``, ``oci-http``, ``oci-manifest``, ``oci-ref``,
        ``registry-auth``. Unit:
@@ -1491,9 +1506,9 @@ The threats are those of :doc:`/security/threat-model`.
    * - T6 The boot window
      - ``t1006``, ``t4101``, ``t6115``, ``t6126``
    * - T7 The delivery path
-     - ``t7002``, ``t7003``, ``t7005``, ``t7101``, ``t7102``,
+     - ``t7002``, ``t7003``, ``t7005``, ``t7013``, ``t7101``, ``t7102``,
        ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
-       ``t8005``, ``t9105``
+       ``t7117``, ``t8005``, ``t9105``
    * - T8 Quantum and cryptanalytic attacks
      - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t5001``, ``t5003``,
        ``t5010``, ``t5101``, ``t7001``, ``t7003``, ``t7008``, ``t8005``.

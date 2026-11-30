@@ -1,0 +1,272 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Authors of shirudo
+#
+# t7013 -- bpm import: a package publisher A built and listed in an index
+# A signed is imported with key B. The upatches keep A's payload sha256
+# and carry B's signature, cert.der and build-environment.json name B,
+# and the report lists each upatch. An index signed by another key, a
+# manifest other than the pinned one, a cert.der other than --signer-cert
+# and one upatch signed by another key are refused, and nothing is
+# written for them. t7117 loads the import on a target.
+# Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
+
+cd "$(dirname "$0")/../.."
+. ./test-lib.sh
+
+S=../shirudo
+SHB=../tools/shirudo-build/shirudo-build
+
+command -v clang >/dev/null 2>&1 || test_skip_all "no clang"
+command -v openssl >/dev/null 2>&1 || test_skip_all "no openssl"
+command -v python3 >/dev/null 2>&1 || test_skip_all "no python3"
+[ -x "$S" ] || test_skip_all "shirudo not built"
+[ -x "$SHB" ] || test_skip_all "shirudo-build not built (make shirudo-build)"
+[ -e ../vendor/linux/vmlinux.h ] || test_skip_all "no vendor/linux/vmlinux.h (build the tree)"
+openssl list -public-key-algorithms 2>/dev/null | grep -qi 'ML-DSA' ||
+	test_skip_all "openssl without ML-DSA (needs OpenSSL >= 3.5)"
+
+REPO=$(cd .. && pwd)
+S="$REPO/shirudo"
+export SHIRUDO_BUILD="$REPO/tools/shirudo-build/shirudo-build"
+
+WORK=$(mktemp -d)
+SERVER_PID=
+cleanup() {
+	[ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null || :
+	rm -rf "$WORK"
+}
+trap cleanup EXIT HUP INT TERM
+
+for k in publisher install other; do
+	"$S" genkey --keys-dir "$WORK/$k" >/dev/null 2>&1 ||
+		test_skip_all "genkey failed"
+	openssl x509 -inform DER -in "$WORK/$k/cert.der" \
+		-out "$WORK/$k.pem" 2>/dev/null
+done
+
+# The package directory doubles as shirudo-build's working directory, so
+# the vendored headers and vmlinux.h are reached through symlinks.
+mkdir -p "$WORK/pkg"
+ln -s "$REPO/vendor" "$WORK/pkg/vendor"
+ln -s "$REPO/bpf" "$WORK/pkg/bpf"
+for u in t7013-a t7013-b; do
+	cat >"$WORK/pkg/$u.bpf.c" <<'BPF'
+// SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+#include "vmlinux.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+
+char _license[] SEC("license") = "Dual BSD/GPL";
+
+SEC("kprobe/do_nanosleep")
+int BPF_KPROBE(t7013_fn)
+{
+	return 0;
+}
+BPF
+done
+cat >"$WORK/pkg/Beefile" <<'TOML'
+[package]
+name = "t7013"
+
+[[upatches]]
+source = "t7013-a.bpf.c"
+
+[[upatches]]
+source = "t7013-b.bpf.c"
+TOML
+
+# $1 the keys, $2 the directory the package lands in.
+build_with() {
+	mkdir -p "$2" &&
+	( cd "$2" && "$S" bpm build "$WORK/pkg" --version 1.0.0 \
+		--keys-dir "$WORK/$1" --vmlinux "$REPO/vendor/linux/vmlinux.h" )
+}
+
+build_with publisher "$WORK/a" >&2 && build_with other "$WORK/c" >&2 ||
+	test_skip_all "bpm build failed"
+PKG=t7013-1.0.0
+
+export BPM_OCI_SCHEME=http
+export REGISTRY_AUTH_FILE="$WORK/absent-auth.json" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+unset BPM_OCI_CA_FILE BPM_OCI_USERNAME BPM_OCI_PASSWORD
+
+PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+REG="$WORK/registry"
+python3 ./helper/test-oci-registry.py --root "$REG" --port "$PORT" --writable \
+	--ready-file "$WORK/ready" &
+SERVER_PID=$!
+i=0
+while [ ! -e "$WORK/ready" ]; do
+	i=$((i + 1))
+	[ "$i" -lt 100 ] || test_skip_all "registry fixture did not start"
+	sleep .05
+done
+REGISTRY="127.0.0.1:$PORT"
+
+# $1 the package, $2 the namespace, $3 the keys of its index. Prints the
+# manifest digest.
+push() {
+	"$S" bpm push "$1" "oci://$REGISTRY/$2/t7013" --keys-dir "$WORK/$3" \
+		--new-index | cut -d' ' -f2
+}
+
+# Publisher A's own package with one upatch taken from the build of the
+# other key, as a registry that holds A's index key could serve it.
+python3 - "$WORK/a/$PKG.bee" "$WORK/c/$PKG.bee" "$WORK/mixed.bee" <<'PY'
+import io, sys, tarfile
+foreign = tarfile.open(sys.argv[2])
+swap = "t7013-1.0.0/upatches/t7013-b.upatch"
+with tarfile.open(sys.argv[1]) as src, \
+     tarfile.open(sys.argv[3], "w:gz", format=tarfile.USTAR_FORMAT) as out:
+    for m in src.getmembers():
+        f = foreign if m.name == swap else src
+        data = f.extractfile(f.getmember(m.name)) if m.isfile() else None
+        if data:
+            body = data.read()
+            m.size = len(body)
+            out.addfile(m, io.BytesIO(body))
+        else:
+            out.addfile(m)
+PY
+
+DIGEST=$(push "$WORK/a/$PKG.bee" ns publisher)
+DIGEST_OTHER_INDEX=$(push "$WORK/a/$PKG.bee" ns-other-index other)
+DIGEST_OTHER_CERT=$(push "$WORK/c/$PKG.bee" ns-other-cert publisher)
+DIGEST_MIXED=$(push "$WORK/mixed.bee" ns-mixed publisher)
+[ -n "$DIGEST" ] && [ -n "$DIGEST_OTHER_INDEX" ] &&
+	[ -n "$DIGEST_OTHER_CERT" ] && [ -n "$DIGEST_MIXED" ] ||
+	test_skip_all "bpm push failed"
+
+# $1 the namespace, $2 the digest, $3 the output stem; the rest goes on.
+import() {
+	ns=$1 digest=$2 out=$3
+	shift 3
+	"$S" bpm import "oci://$REGISTRY/$ns/t7013:1.0.0" \
+		--package-digest "$digest" \
+		--index-cert "$WORK/publisher/cert.der" \
+		--signer-cert "$WORK/publisher/cert.der" \
+		--keys-dir "$WORK/install" -o "$WORK/$out.bee" \
+		--report "$WORK/$out.json" "$@"
+}
+
+# The payload and the signature of a upatch, where its header puts them:
+# the offsets start at byte 304, past the magic, version, flags, name and
+# payload sha256.
+split_upatch() {
+	python3 - "$1" "$2" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+loader_off, loader_len, sig_off, sig_len, data_off, data_len = \
+    struct.unpack_from("<IIII8xII", b, 304)
+payload = b[loader_off:loader_off + loader_len] + b[data_off:data_off + data_len]
+open(sys.argv[2] + ".payload", "wb").write(payload)
+open(sys.argv[2] + ".sig", "wb").write(b[sig_off:sig_off + sig_len])
+PY
+}
+
+cms_verify() {
+	openssl cms -verify -binary -inform DER -in "$1.sig" \
+		-content "$1.payload" -certfile "$2" -CAfile "$2" \
+		-purpose any -out /dev/null 2>/dev/null
+}
+
+# A refused import writes neither the package nor the report.
+refused() {
+	! import "$@" >/dev/null 2>"$WORK/$3.err" &&
+	cat "$WORK/$3.err" >&2 &&
+	grep -q "nothing was imported" "$WORK/$3.err" &&
+	test ! -e "$WORK/$3.bee" && test ! -e "$WORK/$3.json" &&
+	! ls "$WORK/$3".bee.* "$WORK/$3".json.* 2>/dev/null
+}
+
+test_expect_success 'bpm import signs the package of another publisher again' '
+	import ns "$DIGEST" imported >&2 &&
+	test -s "$WORK/imported.bee" && test -s "$WORK/imported.json" &&
+	mkdir "$WORK/out" "$WORK/in" &&
+	tar -xzf "$WORK/imported.bee" -C "$WORK/out" &&
+	tar -xzf "$WORK/a/$PKG.bee" -C "$WORK/in" &&
+	cmp "$WORK/out/$PKG/cert.der" "$WORK/install/cert.der" &&
+	cmp "$WORK/out/$PKG/Beefile" "$WORK/in/$PKG/Beefile" &&
+	"$S" bpm key fingerprint "$WORK/install/cert.der" >"$WORK/install.fp" &&
+	grep -q "\"spki_sha256_fingerprint\":\"$(cat "$WORK/install.fp")\"" \
+		"$WORK/out/$PKG/build-environment.json"
+'
+
+test_expect_success 'each upatch keeps its payload and carries the import signature' '
+	for f in t7013-a.upatch t7013-b.upatch t7013-a.unload.upatch \
+		 t7013-b.unload.upatch; do
+		split_upatch "$WORK/out/$PKG/upatches/$f" "$WORK/out-$f" &&
+		cms_verify "$WORK/out-$f" "$WORK/install.pem" &&
+		! cms_verify "$WORK/out-$f" "$WORK/publisher.pem" || exit 1
+	done &&
+	for f in t7013-a.upatch t7013-b.upatch; do
+		split_upatch "$WORK/in/$PKG/upatches/$f" "$WORK/in-$f" &&
+		cmp "$WORK/in-$f.payload" "$WORK/out-$f.payload" || exit 1
+	done
+'
+
+test_expect_success 'the unload directives name the payloads imported' '
+	for u in t7013-a t7013-b; do
+		"$S" upatch info "$WORK/out/$PKG/upatches/$u.upatch" --json \
+			>"$WORK/$u.load.json" &&
+		"$S" upatch info "$WORK/out/$PKG/upatches/$u.unload.upatch" \
+			--json >"$WORK/$u.unload.json" &&
+		python3 - "$WORK/$u.load.json" "$WORK/$u.unload.json" <<-\PY || exit 1
+		import json, sys
+		load, unload = (json.load(open(p)) for p in sys.argv[1:])
+		assert unload["unload_payload_sha256"] == load["payload_sha256"], (load, unload)
+		assert unload["signed_name"] == load["signed_name"], (load, unload)
+		PY
+	done
+'
+
+test_expect_success 'the report lists each upatch with its payload and attach points' '
+	"$S" bpm key fingerprint "$WORK/publisher/cert.der" >"$WORK/publisher.fp" &&
+	python3 - "$WORK/imported.json" "$DIGEST" "$(cat "$WORK/publisher.fp")" \
+		"$(cat "$WORK/install.fp")" "$WORK/in/$PKG/upatches" "$S" <<-\PY
+	import json, subprocess, sys
+	r = json.load(open(sys.argv[1]))
+	digest, publisher, install, upatches, shirudo = sys.argv[2:]
+	assert r["schema"] == 1, r
+	assert (r["name"], r["version"]) == ("t7013", "1.0.0"), r
+	assert r["manifest_digest"] == digest, r
+	assert r["publisher_fingerprint"] == publisher, r
+	assert r["fingerprint"] == install, r
+	assert [u["name"] for u in r["upatches"]] == ["t7013-a", "t7013-b"], r
+	for u in r["upatches"]:
+	    info = json.loads(subprocess.run(
+	        [shirudo, "upatch", "info", upatches + "/" + u["name"] + ".upatch",
+	         "--json"], check=True, capture_output=True).stdout)
+	    assert u["payload_sha256"] == info["payload_sha256"], (u, info)
+	    assert u["payload_type"] == "bpf", u
+	    assert u["publisher_fingerprint"] == publisher, u
+	    assert u["attach"] == [{"kind": "kprobe", "target": "do_nanosleep",
+	                            "path": None, "offset": 0, "symbols": [],
+	                            "device_classes": 0}], u
+	PY
+'
+
+test_expect_success 'bpm import refuses an index another key signed' '
+	refused ns-other-index "$DIGEST_OTHER_INDEX" other-index &&
+	grep -q "index is not signed by" "$WORK/other-index.err"
+'
+
+test_expect_success 'bpm import refuses a manifest the index does not pin' '
+	refused ns "sha256:$(printf "%064d" 0)" other-manifest &&
+	grep -q "lists manifest $DIGEST" "$WORK/other-manifest.err"
+'
+
+test_expect_success 'bpm import refuses a package whose cert.der is not --signer-cert' '
+	refused ns-other-cert "$DIGEST_OTHER_CERT" other-cert &&
+	grep -q "cert.der of the package has fingerprint" "$WORK/other-cert.err"
+'
+
+test_expect_success 'bpm import refuses a package with one upatch another key signed' '
+	refused ns-mixed "$DIGEST_MIXED" mixed-import &&
+	grep -q "upatches/t7013-b.upatch is not a upatch signed by --signer-cert" \
+		"$WORK/mixed-import.err"
+'
+
+test_done

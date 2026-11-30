@@ -843,6 +843,68 @@ build_policy_exec_graph_fixture()
 		>"$TMP_DIR/fixtures/shirudo-test-policy-exec-graph.unload.upatch"
 }
 
+# t7117 installs a package a publisher whose key the target does not
+# trust built and listed in an index of its own, and its import: bpm
+# import checks both against the publisher's certificate and signs the
+# upatch again with the trusted key. The report says what payload the
+# target must end up running.
+build_import_fixture()
+{
+	local work="$FIXTURE_WORK/import"
+	local builder="$REPO_ROOT/tools/shirudo-build/shirudo-build"
+	local publisher="$FIXTURE_WORK/publisher"
+	local pid port digest registry
+
+	mkdir -p "$work/pkg"
+	cp "$REPO_ROOT/testing/fixtures/basic.bpf.c" \
+		"$work/pkg/shirudo-test-import.bpf.c"
+	printf '[package]\nname = "import-fixture"\n\n[[upatches]]\nsource = "shirudo-test-import.bpf.c"\n' \
+		>"$work/pkg/Beefile"
+	ln -s "$REPO_ROOT/vendor" "$work/pkg/vendor"
+	ln -s "$REPO_ROOT/bpf" "$work/pkg/bpf"
+	"$REPO_ROOT/shirudo" genkey --keys-dir "$publisher" >/dev/null
+	(
+		cd "$work"
+		SHIRUDO_BUILD="$builder" "$REPO_ROOT/shirudo" bpm build \
+			"$work/pkg" --version 1.0.0 --keys-dir "$publisher" \
+			--vmlinux "$REPO_ROOT/vendor/linux/vmlinux.h" >/dev/null
+	)
+	registry="$work/registry"
+	port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+	python3 "$REPO_ROOT/testing/helper/test-oci-registry.py" \
+		--root "$registry" --port "$port" --writable \
+		--ready-file "$work/ready" &
+	pid=$!
+	for _ in $(seq 50); do
+		[ -e "$work/ready" ] && break
+		sleep 0.1
+	done
+	[ -e "$work/ready" ] || die "the import registry did not start"
+	digest=$(env -u BPM_OCI_CA_FILE -u BPM_OCI_USERNAME -u BPM_OCI_PASSWORD \
+		BPM_OCI_SCHEME=http REGISTRY_AUTH_FILE="$work/absent-auth.json" \
+		NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+		SHIRUDO_BUILD="$builder" "$REPO_ROOT/shirudo" bpm push \
+		"$work/import-fixture-1.0.0.bee" \
+		"oci://127.0.0.1:$port/publisher/import-fixture" \
+		--keys-dir "$publisher" --new-index | cut -d' ' -f2) ||
+		{ kill "$pid"; die "bpm push of the import fixture failed"; }
+	env -u BPM_OCI_CA_FILE -u BPM_OCI_USERNAME -u BPM_OCI_PASSWORD \
+		BPM_OCI_SCHEME=http REGISTRY_AUTH_FILE="$work/absent-auth.json" \
+		NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+		SHIRUDO_BUILD="$builder" "$REPO_ROOT/shirudo" bpm import \
+		"oci://127.0.0.1:$port/publisher/import-fixture:1.0.0" \
+		--package-digest "$digest" --index-cert "$publisher/cert.der" \
+		--signer-cert "$publisher/cert.der" \
+		--keys-dir "$FIXTURE_WORK/trusted" \
+		-o "$TMP_DIR/fixtures/import-fixture-1.0.0.bee" \
+		--report "$TMP_DIR/fixtures/import-report.json" ||
+		{ kill "$pid"; die "bpm import of the import fixture failed"; }
+	kill "$pid"
+	wait "$pid" 2>/dev/null || :
+	cp "$work/import-fixture-1.0.0.bee" \
+		"$TMP_DIR/fixtures/import-publisher-1.0.0.bee"
+}
+
 log "building target-test fixtures"
 mkdir -p "$TMP_DIR/fixtures/decoders" "$FIXTURE_WORK/trusted" \
 	"$FIXTURE_WORK/foreign" "$FIXTURE_WORK/own" "$FIXTURE_WORK/third"
@@ -899,6 +961,7 @@ queue_fixture build_fixture basic.bpf.c shirudo-test-foreign "$FIXTURE_WORK/fore
 queue_fixture build_fixture basic.bpf.c shirudo-test-own-keyring "$FIXTURE_WORK/own"
 queue_fixture build_policy_labels_fixture
 queue_fixture build_policy_exec_graph_fixture
+queue_fixture build_import_fixture
 queue_fixture build_obs_fixture "$FIXTURE_WORK/trusted"
 queue_fixture build_af_alg_block_fixture "$FIXTURE_WORK/trusted"
 queue_fixture build_alg_splice_block_fixture "$FIXTURE_WORK/trusted"

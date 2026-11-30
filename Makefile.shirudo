@@ -365,6 +365,7 @@ BUILD_SRCS := \
     tools/shirudo-build/vmlinux.c \
     tools/shirudo-build/bpm-build.c \
     tools/shirudo-build/bpm-publish.c \
+    tools/shirudo-build/bpm-import.c \
     tools/shirudo-build/bpm-show.c \
     tools/shirudo-build/vouch.c \
     tools/shirudo-build/image.c
