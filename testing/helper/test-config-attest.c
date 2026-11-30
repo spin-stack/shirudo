@@ -20,14 +20,17 @@
 #include "util/malloc.h"
 #include "util/tpm.h"
 
-static int boot_identity(void *ctx, __u32 *reset, __u32 *restart)
+static int boot_identity(void *ctx, struct config_tpm_boot *boot,
+			 __u32 *restart)
 {
 	struct tpm *tpm = NULL;
 	int ret;
 
 	ret = tpm_open(&tpm);
-	if (!ret)
-		ret = tpm_boot_identity(tpm, reset, restart);
+	if (!ret) {
+		tpm_session_key_name(tpm, boot->ek_name);
+		ret = tpm_boot_identity(tpm, &boot->reset_count, restart);
+	}
 	tpm_close(tpm);
 	return ret;
 }
