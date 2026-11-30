@@ -96,12 +96,13 @@ on one index in one session.
 NV writer
 ~~~~~~~~~
 
-The writer is an RSA-3072 RSASSA SHA-256 primary key in the owner
+The writer is an ECDSA SHA-256 primary key on NIST P-256 in the owner
 hierarchy with object attributes ``0x00040072``: ``fixedTPM``,
 ``fixedParent``, ``sensitiveDataOrigin``, ``userWithAuth`` and ``sign``.
-``init`` creates it from 32 random bytes in the ``unique`` field, and
-freezes those bytes and the resulting 384-byte modulus in the identity
-map. Each later command recreates the primary from the frozen input,
+``init`` creates it from 32 random bytes in the ``x`` coordinate of the
+``unique`` field, and freezes those bytes and the resulting public
+point, 64 bytes of ``x`` then ``y``, in the identity map. Each later
+command recreates the primary from the frozen input,
 compares the public key with the frozen one, has the TPM sign the
 authorization and flushes the key. The private key never leaves the TPM,
 and nothing is kept in a persistent handle or a file.
@@ -126,14 +127,21 @@ and freezes the name of its endorsement key in the identity map.
 
 Every TPM connection creates the standard ECC P-256 endorsement key
 (EK) to transport a secret salt via ECDH to calculate an HMAC session key.
-This salted HMAC session binds communication to the enrolled TPM.
-Successful responses contain HMACs that shirudo verifies.
+This salted HMAC session binds communication to the enrolled TPM. A
+process opens one connection: an open while it is held makes the checks
+of a first open and shares it.
+Successful responses contain HMACs that shirudo verifies. The EK is
+loaded only while a session starts: the kernel's resource manager loads
+every object a connection holds before each command and saves and
+flushes it after.
 
 The session's audit flag allows shirudo to authenticate responses even from
 commands that require no authorization, such as PCR and clock reads.
 NV extensions use separately salted policy sessions with the existing
-command-bound writer authorization. An intermediary that suppresses an
-extension cannot invent or replay a successful response.
+command-bound writer authorization. Each creates the EK again, whose
+name must be the one the connection's HMAC session was salted with. An
+intermediary that suppresses an extension cannot invent or replay a
+successful response.
 
 A TPM whose endorsement key has another name, or an identity map
 without a frozen name, fails the connection, ``tpm: not the TPM init
@@ -212,7 +220,7 @@ The binding takes these steps:
    longer holds ``phase_before`` either.
 #. Write the ``init`` record: both PCR values, whether the initrd was
    running (``bound_in``), the written name, the anchor and its digest,
-   the register value, the reset count and the writer's public modulus.
+   the register value, the reset count and the writer's public point.
 
 Consequences follow. An index undefined and recreated under the same
 policy cannot be written, because PCRs 9 and 11 have moved. One recreated
@@ -683,8 +691,9 @@ PCR 11 needs a measured boot.
     only the anchor in PCR 9 to tell an initrd binding from a later one.
 
 The evidence is classical.
-    TPMs sign with ECDSA P-256 and the writer is RSA-3072, while the
-    artifacts the evidence describes are signed with ML-DSA-87.
+    TPMs sign with ECDSA P-256, the attestation key and the writer
+    alike, while the artifacts the evidence describes are signed with
+    ML-DSA-87.
 
 Related
 -------

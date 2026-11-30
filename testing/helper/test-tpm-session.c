@@ -53,6 +53,7 @@ static struct {
 	size_t response_len;
 	enum fault_mode mode;
 	__u32 command;
+	__u32 sent;
 	bool selected;
 	bool hit;
 } proxy;
@@ -120,6 +121,7 @@ static TSS2_RC transmit(TSS2_TCTI_CONTEXT *context, size_t size,
 		return TSS2_TCTI_RC_BAD_VALUE;
 	code = ((__u32)command[6] << 24) | ((__u32)command[7] << 16) |
 	       ((__u32)command[8] << 8) | command[9];
+	proxy.sent++;
 	proxy.selected = code == proxy.command;
 	if (proxy.selected && proxy.mode == FORGE)
 		return forge_success(command, size);
@@ -170,6 +172,7 @@ static void intercept(struct tpm *t, __u32 command, enum fault_mode mode)
 	proxy.receive = TSS2_TCTI_RECEIVE(t->tcti);
 	proxy.command = command;
 	proxy.mode = mode;
+	proxy.sent = 0;
 	proxy.selected = false;
 	proxy.hit = false;
 	TSS2_TCTI_TRANSMIT(t->tcti) = transmit;
@@ -225,6 +228,100 @@ out:
 }
 
 /*
+ * An open while t is held sends no TPM command and returns t, unless it
+ * fails a first open's checks; t lasts until its last close.
+ */
+static int shared_open_cases(struct tpm *t)
+{
+	struct tpm *joined = NULL, *refused = NULL;
+	int saved = enforcing;
+	__u8 pcr[32];
+	int ret = 1;
+
+	intercept(t, 0, CAPTURE);
+	CHECK(!tpm_open(&joined) && joined == t);
+	CHECK(!proxy.sent);
+	restore();
+	enforcing = 1;
+	identity.ek_name[2] ^= 1;
+	CHECK(tpm_open(&refused) == -EACCES && !refused);
+	identity.ek_name[2] ^= 1;
+	tpm_close(joined);
+	joined = NULL;
+	CHECK(!tpm_pcr_read(t, 9, pcr));
+	puts("an open joins the held connection, after the checks of a first one");
+	ret = 0;
+out:
+	restore();
+	enforcing = saved;
+	tpm_close(joined);
+	return ret;
+}
+
+/*
+ * tpm_nv_extend() through the written branch, but in a policy session
+ * without a salt, which shirudo never starts: the forged reply's negative
+ * control.
+ */
+static int nv_extend_unsalted(struct tpm *t, const __u8 seed[32],
+			      const __u8 public[TPM_NV_WRITER_BYTES],
+			      const __u8 branch_written[32],
+			      const __u8 branch_init[32], const __u8 event[32])
+{
+	struct tpm_writer_authorization authorization = {};
+	TPMT_SYM_DEF sym = { .algorithm = TPM2_ALG_NULL };
+	TPM2B_MAX_NV_BUFFER data = { .size = 32 };
+	TPML_DIGEST branches = { .count = 2 };
+	__u8 signature[TPM_NV_WRITER_SIG_BYTES];
+	ESYS_TR session = ESYS_TR_NONE;
+	ESYS_TR writer = ESYS_TR_NONE;
+	struct tpm_nv_info info;
+	ESYS_TR nv = ESYS_TR_NONE;
+	__u8 policy[32];
+	int ret = 1;
+
+	branches.digests[0].size = 32;
+	memcpy(branches.digests[0].buffer, branch_written, 32);
+	branches.digests[1].size = 32;
+	memcpy(branches.digests[1].buffer, branch_init, 32);
+	memcpy(data.buffer, event, 32);
+	CHECK(Esys_StartAuthSession(t->esys, ESYS_TR_NONE, ESYS_TR_NONE,
+				    ESYS_TR_NONE, ESYS_TR_NONE, ESYS_TR_NONE,
+				    NULL, TPM2_SE_POLICY, &sym, TPM2_ALG_SHA256,
+				    &session) == TSS2_RC_SUCCESS);
+	CHECK(Esys_TRSess_SetAttributes(t->esys, session,
+					TPMA_SESSION_CONTINUESESSION,
+					0xff) == TSS2_RC_SUCCESS);
+	CHECK(Esys_PolicyNvWritten(t->esys, session, ESYS_TR_NONE, ESYS_TR_NONE,
+				   ESYS_TR_NONE, TPM2_YES) == TSS2_RC_SUCCESS);
+	CHECK(Esys_PolicyOR(t->esys, session, ESYS_TR_NONE, ESYS_TR_NONE,
+			    ESYS_TR_NONE, &branches) == TSS2_RC_SUCCESS);
+	CHECK(!tpm_nv_info(t, TEST_INDEX, &info) && info.name_len == TPM_NAME_LEN);
+	CHECK(!tpm_writer_prepare(t, session, info.name, event, &authorization));
+	CHECK(!tpm_writer_load(t, seed, public, &writer));
+	CHECK(!tpm_writer_sign(t, writer, authorization.digest, signature));
+	CHECK(tpm_writer_authorize(t, writer, session, &authorization,
+				   signature) == TSS2_RC_SUCCESS);
+	CHECK(!tpm_register_policy_final(branch_written, branch_init, public,
+					 policy));
+	CHECK(!tpm_policy_session_finish(t, session, policy));
+	CHECK(Esys_TR_FromTPMPublic(t->esys, TEST_INDEX, ESYS_TR_NONE,
+				    ESYS_TR_NONE, ESYS_TR_NONE,
+				    &nv) == TSS2_RC_SUCCESS);
+	CHECK(Esys_NV_Extend(t->esys, nv, nv, session, ESYS_TR_NONE,
+			     ESYS_TR_NONE, &data) == TSS2_RC_SUCCESS);
+	ret = 0;
+out:
+	if (nv != ESYS_TR_NONE)
+		Esys_TR_Close(t->esys, &nv);
+	if (writer != ESYS_TR_NONE)
+		Esys_FlushContext(t->esys, writer);
+	if (session != ESYS_TR_NONE)
+		Esys_FlushContext(t->esys, session);
+	return ret;
+}
+
+/*
  * attest_evidence_config() on the eventlog as it stands: its return, or
  * -EBADMSG when the evidence's eventlog does not begin with array.
  */
@@ -273,7 +370,7 @@ out:
 int main(int argc, char **argv)
 {
 	__u8 branch_written[32], branch_init[32], policy[32], values[64];
-	__u8 public[TPM_NV_RSA_BYTES], seed[32] = { 1 };
+	__u8 public[TPM_NV_WRITER_BYTES], seed[32] = { 1 };
 	__u8 before[32], after[32], event[32] = { 2 };
 	struct tpm *t = NULL, *other = NULL;
 	struct tpm_attestation attestation;
@@ -295,6 +392,7 @@ int main(int argc, char **argv)
 	CHECK(!getenv("TSS2_LOGFILE"));
 	tpm_ek_name(t, identity.ek_name);
 	CHECK(identity.ek_name[1] == TPM2_ALG_SHA256);
+	CHECK(!shared_open_cases(t));
 	tpm_close(t);
 	t = NULL;
 	enforcing = 1;
@@ -331,23 +429,25 @@ int main(int argc, char **argv)
 	    !strcmp(argv[1], "unsalted-control")) {
 		bool unsalted = !strcmp(argv[1], "unsalted-control");
 		bool replay = !strcmp(argv[1], "nv-replay");
-		ESYS_TR salting_key = t->session_key.handle;
 
-		if (unsalted)
-			t->session_key.handle = ESYS_TR_NONE;
 		intercept(t, TPM2_CC_NV_Extend, CAPTURE);
-		CHECK(!tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init, event));
+		if (unsalted)
+			CHECK(!nv_extend_unsalted(t, seed, public, branch_written,
+						  branch_init, event));
+		else
+			CHECK(!tpm_nv_extend(t, TEST_INDEX, branch_written,
+					     branch_init, event));
 		CHECK(proxy.hit);
 		restore();
 		CHECK(!tpm_nv_read(t, TEST_INDEX, before));
 		intercept(t, TPM2_CC_NV_Extend, replay ? REPLAY : FORGE);
 		if (unsalted)
-			CHECK(!tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init, event));
+			CHECK(!nv_extend_unsalted(t, seed, public, branch_written,
+						  branch_init, event));
 		else
 			CHECK(tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init, event) < 0);
 		CHECK(proxy.hit);
 		restore();
-		t->session_key.handle = salting_key;
 		tpm_close(t);
 		t = NULL;
 		CHECK(!tpm_open(&t));

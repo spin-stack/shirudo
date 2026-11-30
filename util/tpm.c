@@ -28,7 +28,8 @@
 #define NV_READ_CHUNK		512u
 
 /* Reads without an authorization handle require an audit session for HMACs. */
-static int session_start(struct tpm *t, TPM2_SE type, ESYS_TR *session)
+static int session_start(struct tpm *t, ESYS_TR salt, TPM2_SE type,
+			 ESYS_TR *session)
 {
 	TPMT_SYM_DEF sym = { .algorithm = TPM2_ALG_NULL };
 	TPMA_SESSION attrs = TPMA_SESSION_CONTINUESESSION;
@@ -36,7 +37,7 @@ static int session_start(struct tpm *t, TPM2_SE type, ESYS_TR *session)
 
 	if (type == TPM2_SE_HMAC)
 		attrs |= TPMA_SESSION_AUDIT;
-	ret = Esys_StartAuthSession(t->esys, t->session_key.handle, ESYS_TR_NONE,
+	ret = Esys_StartAuthSession(t->esys, salt, ESYS_TR_NONE,
 				    ESYS_TR_NONE, ESYS_TR_NONE, ESYS_TR_NONE,
 				    NULL, type, &sym, TPM2_ALG_SHA256, session);
 	if (ret == TSS2_RC_SUCCESS)
@@ -52,31 +53,58 @@ static int session_start(struct tpm *t, TPM2_SE type, ESYS_TR *session)
 	return 0;
 }
 
-static int session_setup(struct tpm *t, bool active)
+/*
+ * The endorsement key salts every session, and is loaded only while one
+ * starts: the kernel's resource manager loads each object a connection
+ * holds before every command and saves and flushes it after. Its
+ * template recreates the same key, whose name must be expected if given.
+ */
+static int salt_key_create(struct tpm *t, const __u8 *expected,
+			   struct tpm_key *salt)
+{
+	int ret;
+
+	ret = tpm_ek_create(t, false, salt);
+	if (ret)
+		return ret;
+	if (salt->name_len == TPM_NAME_LEN &&
+	    (!expected || !memcmp(salt->name, expected, TPM_NAME_LEN)))
+		return 0;
+	pr_err("tpm: not the TPM init bound (session key name differs)");
+	tpm_key_flush(t, salt);
+	return -EACCES;
+}
+
+static int frozen_ek_name(__u8 out[TPM_NAME_LEN])
 {
 	struct identity id = {};
 	int ret;
 
-	if (active) {
-		ret = identity_read(&id);
-		if (ret) {
-			pr_err("tpm: frozen identity unreadable: %s", strerror(-ret));
-			return ret;
-		}
-		if (id.ek_name[0] || id.ek_name[1] != TPM2_ALG_SHA256) {
-			pr_err("tpm: no frozen session key; trusted reboot required");
-			return -EACCES;
-		}
-	}
-	ret = tpm_ek_create(t, false, &t->session_key);
-	if (ret)
+	ret = identity_read(&id);
+	if (ret) {
+		pr_err("tpm: frozen identity unreadable: %s", strerror(-ret));
 		return ret;
-	if (t->session_key.name_len != TPM_NAME_LEN ||
-	    (active && memcmp(t->session_key.name, id.ek_name, TPM_NAME_LEN))) {
-		pr_err("tpm: not the TPM init bound (session key name differs)");
+	}
+	if (id.ek_name[0] || id.ek_name[1] != TPM2_ALG_SHA256) {
+		pr_err("tpm: no frozen session key; trusted reboot required");
 		return -EACCES;
 	}
-	return session_start(t, TPM2_SE_HMAC, &t->session);
+	memcpy(out, id.ek_name, TPM_NAME_LEN);
+	return 0;
+}
+
+static int session_setup(struct tpm *t, const __u8 *frozen)
+{
+	struct tpm_key salt;
+	int ret;
+
+	ret = salt_key_create(t, frozen, &salt);
+	if (ret)
+		return ret;
+	memcpy(t->ek_name, salt.name, TPM_NAME_LEN);
+	ret = session_start(t, salt.handle, TPM2_SE_HMAC, &t->session);
+	tpm_key_flush(t, &salt);
+	return ret;
 }
 
 /*
@@ -103,9 +131,37 @@ int tpm_tcti(char *buf, size_t size)
 	return n < 0 ? (int)n : 0;
 }
 
+/*
+ * The connection every open of this process shares. One of its own would
+ * cost another endorsement key and session, and the resource manager's
+ * context traffic around them.
+ */
+static struct {
+	struct tpm	*tpm;
+	size_t		users;
+	char		tcti[TPM_TCTI_MAX];
+} held;
+
+static int join_tpm(const char *tcti, const __u8 *frozen, struct tpm **out)
+{
+	if (strcmp(tcti, held.tcti)) {
+		pr_err("tpm: this process holds the TPM through %s, not %s",
+		       held.tcti, tcti);
+		return -EBUSY;
+	}
+	if (frozen && memcmp(held.tpm->ek_name, frozen, TPM_NAME_LEN)) {
+		pr_err("tpm: not the TPM init bound (session key name differs)");
+		return -EACCES;
+	}
+	held.users++;
+	*out = held.tpm;
+	return 0;
+}
+
 /* libtss2 debug logs can expose session keys, even during bootstrap. */
 static int open_tpm(struct tpm **out, bool quiet)
 {
+	__u8 frozen[TPM_NAME_LEN];
 	char tcti[TPM_TCTI_MAX];
 	int active, err;
 	struct tpm *t;
@@ -131,12 +187,18 @@ static int open_tpm(struct tpm **out, bool quiet)
 			       TPM_TCTI_MAX - 1);
 		return err;
 	}
+	if (active) {
+		err = frozen_ek_name(frozen);
+		if (err)
+			return err;
+	}
+	if (held.tpm)
+		return join_tpm(tcti, active ? frozen : NULL, out);
 
 	t = xcalloc(1, sizeof(*t));
 	if (!t)
 		return -ENOMEM;
 	t->session = ESYS_TR_NONE;
-	t->session_key.handle = ESYS_TR_NONE;
 	ret = Tss2_TctiLdr_Initialize(tcti, &t->tcti);
 	if (ret != TSS2_RC_SUCCESS) {
 		if (!quiet)
@@ -153,11 +215,14 @@ static int open_tpm(struct tpm **out, bool quiet)
 		xfree(t, sizeof(*t));
 		return -EIO;
 	}
-	err = session_setup(t, active);
+	err = session_setup(t, active ? frozen : NULL);
 	if (err) {
 		tpm_close(t);
 		return err;
 	}
+	memcpy(held.tcti, tcti, sizeof(tcti));
+	held.tpm = t;
+	held.users = 1;
 	*out = t;
 	return 0;
 }
@@ -176,10 +241,14 @@ void tpm_close(struct tpm *t)
 {
 	if (!t)
 		return;
+	if (t == held.tpm) {
+		if (--held.users)
+			return;
+		held.tpm = NULL;
+	}
 	if (t->esys) {
 		if (t->session != ESYS_TR_NONE)
 			Esys_FlushContext(t->esys, t->session);
-		tpm_key_flush(t, &t->session_key);
 		Esys_Finalize(&t->esys);
 	}
 	if (t->tcti)
@@ -189,14 +258,14 @@ void tpm_close(struct tpm *t)
 
 void tpm_ek_name(struct tpm *t, __u8 out[TPM_NAME_LEN])
 {
-	memcpy(out, t->session_key.name, TPM_NAME_LEN);
+	memcpy(out, t->ek_name, TPM_NAME_LEN);
 }
 
 int tpm_nv_set_writer(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      const __u8 public[TPM_NV_RSA_BYTES])
+		      const __u8 public[TPM_NV_WRITER_BYTES])
 {
-	if (!t || !seed || !public || !(public[0] & 0x80)) {
+	if (!t || !seed || !public || !tpm_writer_public_set(public)) {
 		pr_err("tpm: NV writer identity is required");
 		return -EACCES;
 	}
@@ -497,7 +566,15 @@ int tpm_nv_read(struct tpm *t, __u32 index, __u8 out[32])
 
 int tpm_policy_session_start(struct tpm *t, ESYS_TR *session)
 {
-	return session_start(t, TPM2_SE_POLICY, session);
+	struct tpm_key salt;
+	int ret;
+
+	ret = salt_key_create(t, t->ek_name, &salt);
+	if (ret)
+		return ret;
+	ret = session_start(t, salt.handle, TPM2_SE_POLICY, session);
+	tpm_key_flush(t, &salt);
+	return ret;
 }
 
 static void session_flush(struct tpm *t, ESYS_TR session)
@@ -538,16 +615,16 @@ int tpm_writer_prepare(struct tpm *t, ESYS_TR session,
 
 /*
  * The salt varies the owner primary each boot. The TPM's owner seed
- * reproduces that key after a reset, while the frozen modulus refuses
+ * reproduces that key after a reset, while the frozen point refuses
  * a replacement made under a different owner seed.
  */
 static int tpm_writer_primary(struct tpm *t,
 			      const __u8 seed[TPM_DIGEST_LEN],
-			      const __u8 expected[TPM_NV_RSA_BYTES],
-			      __u8 public[TPM_NV_RSA_BYTES],
+			      const __u8 expected[TPM_NV_WRITER_BYTES],
+			      __u8 public[TPM_NV_WRITER_BYTES],
 			      ESYS_TR *key)
 {
-	__u8 public_area[TPM_NV_RSA_PUBLIC_AREA_LEN];
+	__u8 public_area[TPM_NV_WRITER_PUBLIC_AREA_LEN];
 	__u8 computed[TPM_NAME_LEN];
 	TPML_PCR_SELECTION creation_pcr = {};
 	TPM2B_SENSITIVE_CREATE sensitive = {};
@@ -562,16 +639,16 @@ static int tpm_writer_primary(struct tpm *t,
 
 	*key = ESYS_TR_NONE;
 	p = &in_pub.publicArea;
-	p->type = TPM2_ALG_RSA;
+	p->type = TPM2_ALG_ECC;
 	p->nameAlg = TPM2_ALG_SHA256;
 	p->objectAttributes = TPM_WRITER_ATTRS;
-	p->parameters.rsaDetail.symmetric.algorithm = TPM2_ALG_NULL;
-	p->parameters.rsaDetail.scheme.scheme = TPM2_ALG_RSASSA;
-	p->parameters.rsaDetail.scheme.details.rsassa.hashAlg = TPM2_ALG_SHA256;
-	p->parameters.rsaDetail.keyBits = 3072;
-	p->parameters.rsaDetail.exponent = 65537;
-	p->unique.rsa.size = TPM_DIGEST_LEN;
-	memcpy(p->unique.rsa.buffer, seed, TPM_DIGEST_LEN);
+	p->parameters.eccDetail.symmetric.algorithm = TPM2_ALG_NULL;
+	p->parameters.eccDetail.scheme.scheme = TPM2_ALG_ECDSA;
+	p->parameters.eccDetail.scheme.details.ecdsa.hashAlg = TPM2_ALG_SHA256;
+	p->parameters.eccDetail.curveID = TPM2_ECC_NIST_P256;
+	p->parameters.eccDetail.kdf.scheme = TPM2_ALG_NULL;
+	p->unique.ecc.x.size = TPM_DIGEST_LEN;
+	memcpy(p->unique.ecc.x.buffer, seed, TPM_DIGEST_LEN);
 
 	err = config_load(&cfg);
 	if (!err)
@@ -594,20 +671,22 @@ static int tpm_writer_primary(struct tpm *t,
 		goto out;
 	}
 	p = &out_pub->publicArea;
-	if (p->type != TPM2_ALG_RSA || p->nameAlg != TPM2_ALG_SHA256 ||
+	if (p->type != TPM2_ALG_ECC || p->nameAlg != TPM2_ALG_SHA256 ||
 	    p->objectAttributes != TPM_WRITER_ATTRS ||
 	    p->authPolicy.size ||
-	    p->parameters.rsaDetail.symmetric.algorithm != TPM2_ALG_NULL ||
-	    p->parameters.rsaDetail.scheme.scheme != TPM2_ALG_RSASSA ||
-	    p->parameters.rsaDetail.scheme.details.rsassa.hashAlg != TPM2_ALG_SHA256 ||
-	    p->parameters.rsaDetail.keyBits != 3072 ||
-	    p->parameters.rsaDetail.exponent != 65537 ||
-	    p->unique.rsa.size != TPM_NV_RSA_BYTES) {
+	    p->parameters.eccDetail.symmetric.algorithm != TPM2_ALG_NULL ||
+	    p->parameters.eccDetail.scheme.scheme != TPM2_ALG_ECDSA ||
+	    p->parameters.eccDetail.scheme.details.ecdsa.hashAlg != TPM2_ALG_SHA256 ||
+	    p->parameters.eccDetail.curveID != TPM2_ECC_NIST_P256 ||
+	    p->parameters.eccDetail.kdf.scheme != TPM2_ALG_NULL ||
+	    p->unique.ecc.x.size != TPM_P256_BYTES ||
+	    p->unique.ecc.y.size != TPM_P256_BYTES) {
 		err = -EPROTO;
 		goto out;
 	}
-	memcpy(public, p->unique.rsa.buffer, TPM_NV_RSA_BYTES);
-	if (expected && memcmp(public, expected, TPM_NV_RSA_BYTES)) {
+	memcpy(public, p->unique.ecc.x.buffer, TPM_P256_BYTES);
+	memcpy(public + TPM_P256_BYTES, p->unique.ecc.y.buffer, TPM_P256_BYTES);
+	if (expected && memcmp(public, expected, TPM_NV_WRITER_BYTES)) {
 		err = -EKEYREJECTED;
 		goto out;
 	}
@@ -635,17 +714,17 @@ cleanup:
 
 int tpm_writer_load(struct tpm *t,
 		    const __u8 seed[TPM_DIGEST_LEN],
-		    const __u8 expected_public[TPM_NV_RSA_BYTES],
+		    const __u8 expected_public[TPM_NV_WRITER_BYTES],
 		    ESYS_TR *key)
 {
-	__u8 public[TPM_NV_RSA_BYTES];
+	__u8 public[TPM_NV_WRITER_BYTES];
 
 	return tpm_writer_primary(t, seed, expected_public, public, key);
 }
 
 int tpm_writer_create(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      __u8 public[TPM_NV_RSA_BYTES])
+		      __u8 public[TPM_NV_WRITER_BYTES])
 {
 	ESYS_TR key = ESYS_TR_NONE;
 	int err;
@@ -655,15 +734,16 @@ int tpm_writer_create(struct tpm *t,
 	return err;
 }
 
-static int tpm_writer_sign(struct tpm *t, ESYS_TR key,
-			   const __u8 hash[TPM_DIGEST_LEN],
-			   __u8 out[TPM_NV_RSA_BYTES])
+int tpm_writer_sign(struct tpm *t, ESYS_TR key,
+		    const __u8 hash[TPM_DIGEST_LEN],
+		    __u8 out[TPM_NV_WRITER_SIG_BYTES])
 {
 	TPMT_TK_HASHCHECK validation = {
 		.tag = TPM2_ST_HASHCHECK,
 		.hierarchy = TPM2_RH_NULL,
 	};
-	TPMT_SIG_SCHEME scheme = { .scheme = TPM2_ALG_RSASSA };
+	TPMT_SIG_SCHEME scheme = { .scheme = TPM2_ALG_ECDSA };
+	const TPMS_SIGNATURE_ECDSA *ecdsa;
 	TPMT_SIGNATURE *signature = NULL;
 	TPM2B_DIGEST digest = {
 		.size = TPM_DIGEST_LEN,
@@ -672,37 +752,49 @@ static int tpm_writer_sign(struct tpm *t, ESYS_TR key,
 	int err = 0;
 
 	memcpy(digest.buffer, hash, TPM_DIGEST_LEN);
-	scheme.details.rsassa.hashAlg = TPM2_ALG_SHA256;
+	scheme.details.ecdsa.hashAlg = TPM2_ALG_SHA256;
 	ret = Esys_Sign(t->esys, key, t->session, ESYS_TR_NONE,
 			ESYS_TR_NONE, &digest, &scheme, &validation, &signature);
 	if (ret != TSS2_RC_SUCCESS) {
 		pr_err("tpm: Sign(NV writer): rc=0x%08x", (__u32)ret);
 		err = -EACCES;
-	} else if (!signature || signature->sigAlg != TPM2_ALG_RSASSA ||
-		   signature->signature.rsassa.hash != TPM2_ALG_SHA256 ||
-		   signature->signature.rsassa.sig.size != TPM_NV_RSA_BYTES) {
-		err = -EPROTO;
-	} else {
-		memcpy(out, signature->signature.rsassa.sig.buffer,
-		       TPM_NV_RSA_BYTES);
+		goto out;
 	}
+	if (!signature || signature->sigAlg != TPM2_ALG_ECDSA) {
+		err = -EPROTO;
+		goto out;
+	}
+	ecdsa = &signature->signature.ecdsa;
+	if (ecdsa->hash != TPM2_ALG_SHA256 ||
+	    ecdsa->signatureR.size != TPM_P256_BYTES ||
+	    ecdsa->signatureS.size != TPM_P256_BYTES) {
+		err = -EPROTO;
+		goto out;
+	}
+	memcpy(out, ecdsa->signatureR.buffer, TPM_P256_BYTES);
+	memcpy(out + TPM_P256_BYTES, ecdsa->signatureS.buffer, TPM_P256_BYTES);
+out:
 	Esys_Free(signature);
 	return err;
 }
 
 TSS2_RC tpm_writer_authorize(struct tpm *t, ESYS_TR key, ESYS_TR session,
 			     const struct tpm_writer_authorization *authorization,
-			     const __u8 signature[TPM_NV_RSA_BYTES])
+			     const __u8 signature[TPM_NV_WRITER_SIG_BYTES])
 {
 	TPM2B_NONCE ref = { .size = sizeof(TPM_NV_POLICY_REF) - 1 };
-	TPMT_SIGNATURE sig = { .sigAlg = TPM2_ALG_RSASSA };
+	TPMT_SIGNATURE sig = { .sigAlg = TPM2_ALG_ECDSA };
+	TPMS_SIGNATURE_ECDSA *ecdsa = &sig.signature.ecdsa;
 	TPM2B_TIMEOUT *timeout = NULL;
 	TPMT_TK_AUTH *ticket = NULL;
 	TSS2_RC ret;
 
-	sig.signature.rsassa.hash = TPM2_ALG_SHA256;
-	sig.signature.rsassa.sig.size = TPM_NV_RSA_BYTES;
-	memcpy(sig.signature.rsassa.sig.buffer, signature, TPM_NV_RSA_BYTES);
+	ecdsa->hash = TPM2_ALG_SHA256;
+	ecdsa->signatureR.size = TPM_P256_BYTES;
+	memcpy(ecdsa->signatureR.buffer, signature, TPM_P256_BYTES);
+	ecdsa->signatureS.size = TPM_P256_BYTES;
+	memcpy(ecdsa->signatureS.buffer, signature + TPM_P256_BYTES,
+	       TPM_P256_BYTES);
 	memcpy(ref.buffer, TPM_NV_POLICY_REF, ref.size);
 	ret = Esys_PolicySigned(t->esys, key, session, ESYS_TR_NONE,
 				ESYS_TR_NONE, ESYS_TR_NONE, &authorization->nonce,
@@ -716,8 +808,7 @@ static int policy_writer_signed(struct tpm *t, ESYS_TR session,
 				__u32 index, const __u8 event[32])
 {
 	struct tpm_writer_authorization authorization = {};
-	__u8 signature[TPM_NV_RSA_BYTES] = {};
-	__u8 public[TPM_NV_RSA_BYTES];
+	__u8 signature[TPM_NV_WRITER_SIG_BYTES] = {};
 	ESYS_TR key = ESYS_TR_NONE;
 	struct tpm_nv_info nv;
 	TSS2_RC ret;
@@ -735,7 +826,7 @@ static int policy_writer_signed(struct tpm *t, ESYS_TR session,
 	err = tpm_writer_prepare(t, session, nv.name, event, &authorization);
 	if (err)
 		return err;
-	err = tpm_writer_primary(t, t->writer_seed, t->writer_public, public, &key);
+	err = tpm_writer_load(t, t->writer_seed, t->writer_public, &key);
 	if (err)
 		return err;
 	err = tpm_writer_sign(t, key, authorization.digest, signature);
