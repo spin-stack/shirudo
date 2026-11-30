@@ -11,6 +11,8 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
+#include <zlib.h>
 
 #include <shirudo/misc.h>
 
@@ -115,10 +117,42 @@ int build_bpm(int argc, const char **argv);
 int build_bpm_push(int argc, const char **argv);
 int build_bpm_tree(int argc, const char **argv);
 int build_bpm_tree_show(int argc, const char **argv);
+int build_bpm_import(int argc, const char **argv);
 
 struct bpm_buffer;
+struct bpm_index_entry;
 struct bpm_oci_client;
 struct trusted_set;
+
+/*
+ * The signed repository index beside repository: its repository, the
+ * namespace's bpm-index, into out, and the entries of the one published
+ * there, checked against cert, into entries. Messages start with cmd.
+ * -ENOENT when the registry has no index there.
+ */
+int build_index_repository(const char *repository, char *out, size_t out_sz);
+int build_fetch_index(struct bpm_oci_client *c, const char *repository,
+		      const char *cert, const char *cmd,
+		      struct bpm_index_entry *entries, int *n);
+
+/*
+ * A package archive being written: members go in with tar_entry(),
+ * of type '0' or '5', and tar_write() of 1024 zero bytes ends it.
+ * total counts the content against what a target extracts, -EFBIG past it.
+ */
+struct bpm_tar {
+	gzFile gz;
+	__u64 total;
+};
+
+int tar_write(struct bpm_tar *tar, const void *data, size_t len);
+int tar_entry(struct bpm_tar *tar, const char *name, const void *data,
+	      size_t len, mode_t mode, char type);
+
+/* --keys-dir, or the default keys directory, with a leading ~ expanded. */
+const char *build_resolve_keys_dir(const char *arg, char *out, size_t cap);
+/* Removes path and everything below it; 0 when it is not there. */
+int build_remove_tree(const char *path);
 
 /*
  * build_tree_fetch_checked() fetches the publication at reference, a tag
