@@ -1704,11 +1704,13 @@ target that runs one config while its records claim another.
 durable before it extends the PCR. A validation failure before that
 point leaves the active config in use. After it, including on an
 ambiguous TPM response, the target needs a manual reboot. A resume from
-suspend or a TPM restart is none: the TPM boot is the TPM's reset count,
-which neither changes, so a hand-run ``init`` after one records no boot
-event. The target keeps running, shirudo never reboots it, refuses
-further state changes and config attestation, and ``shirudo status``
-reports ``reboot-pending``.
+suspend or a TPM restart is none: the TPM boot is the TPM, named by its
+endorsement key, and its reset count, which neither changes, so a
+hand-run ``init`` after one records no boot event. A copy of the disk
+that boots on another TPM is in another TPM boot whatever its count.
+The target keeps running, shirudo never reboots it, refuses further
+state changes and config attestation, and ``shirudo status`` reports
+``reboot-pending``.
 
 At the next boot, ``init`` verifies the selected image again, reads its
 whole mapping, extends the config PCR with a fresh boot event and
