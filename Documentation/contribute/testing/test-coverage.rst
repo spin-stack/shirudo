@@ -497,7 +497,8 @@ signed config image.
      - Image builder and ``veritysetup`` format, superblock and size
        checks, the ML-DSA-87 root signature, runtime acceptance by the
        exact root, the generator scripts and their refusal of a
-       certificate that is not ML-DSA-87, and multiple config certificates
+       certificate that is not ML-DSA-87, ``ldd`` needed only for a
+       dynamic binary, and multiple config certificates
    * - ``t5002-image-config``
      - Settings a config may set, symbolic links and special files
    * - ``t5003-image-keys``
