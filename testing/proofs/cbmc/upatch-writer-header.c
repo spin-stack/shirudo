@@ -33,7 +33,7 @@ void harness(void)
 
 	/*
 	 * finalize_object() packs a name its strscpy() fit into 256 bytes,
-	 * package_resign_symbols() one upatch_header_name() took from a
+	 * resign_write() one upatch_header_name() took from a
 	 * header in which it found a NUL.
 	 */
 	__CPROVER_assume(len < sizeof(name) && !name[len] &&
