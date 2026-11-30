@@ -29,6 +29,7 @@
 #include "upatch.h"
 #include "upatch_pins.h"
 #include "upatch_resolve.h"
+#include "tcx.h"
 #include "upatch_verify.h"
 #include "xdp.h"
 
@@ -167,45 +168,48 @@ int upatch_archive_verify(const char *name,
 	return 0;
 }
 
-static int count_non_xdp_link(__u32 index, const char *pin,
-			      const struct bpf_link_info *info, void *ctx)
+static int count_non_device_link(__u32 index, const char *pin,
+				 const struct bpf_link_info *info, void *ctx)
 {
 	__u32 *found = ctx;
 
-	if (info->type != BPF_LINK_TYPE_XDP)
+	if (info->type != BPF_LINK_TYPE_XDP && info->type != BPF_LINK_TYPE_TCX)
 		(*found)++;
 	return 0;
 }
 
 /*
- * XDP links come and go with devices, so their number says nothing. What
- * cannot change is a program pin for each XDP program and a link for each
- * other attach program. Link numbers are shared and shift with the devices,
- * so the kernel says which links are which.
+ * XDP and tcx links come and go with devices, so their number says
+ * nothing. What cannot change is a program pin for each device program
+ * and a link for each other attach program. Link numbers are shared and
+ * shift with the devices, so the kernel says which links are which.
  */
-static int xdp_upatch_complete(const char *name, const struct prog_spec *specs,
-			       __u32 nr_progs, __u32 nr_attach)
+static int device_upatch_complete(const char *name,
+				  const struct prog_spec *specs,
+				  __u32 nr_progs, __u32 nr_attach)
 {
-	__u32 i, nr_xdp = 0, found = 0;
+	__u32 i, nr_device = 0, found = 0;
 	char pin[PATH_MAX];
 	struct stat st;
 	int ret;
 
 	for (i = 0; i < nr_progs; i++) {
-		if (specs[i].kind != UPATCH_ATTACH_XDP)
+		if (!kind_on_device(specs[i].kind))
 			continue;
-		nr_xdp++;
-		if (upatch_xdp_prog_pin(pin, sizeof(pin), name, i))
+		nr_device++;
+		if (upatch_device_prog_pin(pin, sizeof(pin), name,
+					   upatch_device_prog_prefix(specs[i].kind),
+					   i))
 			return -ENAMETOOLONG;
 		if (stat(pin, &st))
 			return errno == ENOENT ? 0 : -errno;
 	}
-	if (nr_attach == nr_xdp)
+	if (nr_attach == nr_device)
 		return 1;
-	ret = upatch_each_link_info(name, count_non_xdp_link, &found);
+	ret = upatch_each_link_info(name, count_non_device_link, &found);
 	if (ret)
 		return ret;
-	return found == nr_attach - nr_xdp;
+	return found == nr_attach - nr_device;
 }
 
 static int links_complete_specs(const char *name,
@@ -213,17 +217,17 @@ static int links_complete_specs(const char *name,
 {
 	struct upatch_pins pins;
 	__u32 i, nr_attach = 0;
-	bool has_xdp = false;
+	bool has_device = false;
 	int ret;
 
 	for (i = 0; i < nr_progs; i++) {
 		if (specs[i].role == UPATCH_PROG_ROLE_ATTACH)
 			nr_attach++;
-		if (specs[i].kind == UPATCH_ATTACH_XDP)
-			has_xdp = true;
+		if (kind_on_device(specs[i].kind))
+			has_device = true;
 	}
-	if (has_xdp)
-		return xdp_upatch_complete(name, specs, nr_progs, nr_attach);
+	if (has_device)
+		return device_upatch_complete(name, specs, nr_progs, nr_attach);
 	ret = upatch_pins_read(name, &pins);
 	return ret ? ret : upatch_pins_complete(&pins, nr_attach);
 }
@@ -282,13 +286,37 @@ int upatch_archive_specs(const char *name,
 	return ret;
 }
 
-int upatch_xdp_each_uncovered(const char *name, const struct prog_spec *specs,
-			      __u32 nr_progs, const struct xdp_device *devices,
-			      size_t count,
-			      int (*cb)(int prog_fd, const struct prog_spec *spec,
-					const struct xdp_device *dev,
-					__u32 attached, void *ctx),
-			      void *ctx)
+/*
+ * What runs on dev in the spot spec takes: the XDP program as the devices
+ * were read, or for tcx, which runs several, prog_id while its chain holds
+ * it and 0 otherwise.
+ */
+static int device_attached(const struct prog_spec *spec,
+			   const struct xdp_device *dev, __u32 prog_id,
+			   __u32 *attached)
+{
+	int ret;
+
+	if (!kind_is_tcx(spec->kind)) {
+		*attached = xdp_device_attached(dev);
+		return 0;
+	}
+	ret = tcx_device_runs(dev->ifindex, tcx_attach_type(spec->kind),
+			      prog_id);
+	if (ret < 0)
+		return ret;
+	*attached = ret ? prog_id : 0;
+	return 0;
+}
+
+int upatch_device_each_uncovered(const char *name,
+				 const struct prog_spec *specs, __u32 nr_progs,
+				 const struct xdp_device *devices, size_t count,
+				 int (*cb)(int prog_fd,
+					   const struct prog_spec *spec,
+					   const struct xdp_device *dev,
+					   __u32 attached, void *ctx),
+				 void *ctx)
 {
 	__u32 i;
 
@@ -297,18 +325,26 @@ int upatch_xdp_each_uncovered(const char *name, const struct prog_spec *specs,
 		size_t j;
 		int fd;
 
-		if (specs[i].kind != UPATCH_ATTACH_XDP)
+		if (!kind_on_device(specs[i].kind))
 			continue;
-		fd = upatch_xdp_prog_open(name, i, &prog_id);
+		fd = upatch_device_prog_open(name,
+					     upatch_device_prog_prefix(specs[i].kind),
+					     i, &prog_id);
 		if (fd < 0)
 			return fd;
 		for (j = 0; j < count; j++) {
-			__u32 attached = xdp_device_attached(&devices[j]);
+			__u32 attached;
 			int ret;
 
 			if (!xdp_device_selected(devices, count, j,
 						 specs[i].device_classes))
 				continue;
+			ret = device_attached(&specs[i], &devices[j], prog_id,
+					      &attached);
+			if (ret) {
+				close(fd);
+				return ret;
+			}
 			if (xdp_reconcile_action(true, attached, prog_id) ==
 			    XDP_RECONCILE_COVERED)
 				continue;
@@ -443,6 +479,11 @@ static int note_uncovered(int prog_fd, const struct prog_spec *spec,
 		/* The read finds nothing, not an error, for a device gone since. */
 		if (err == -ENODEV || err == -EXDEV)
 			return 0;
+		if (kind_is_tcx(spec->kind)) {
+			w->c->nr_uncovered++;
+			return w->c->uncovered(w->name, dev->name, "not attached",
+					       w->c->uncovered_ctx);
+		}
 		err = xdp_device_features(dev->ifindex, &features);
 	}
 	w->c->nr_uncovered++;
@@ -452,19 +493,22 @@ static int note_uncovered(int prog_fd, const struct prog_spec *spec,
 }
 
 static bool runs_program_of(const char *name, const struct prog_spec *specs,
-			    __u32 nr_progs, __u32 attached)
+			    __u32 nr_progs, const struct xdp_device *dev)
 {
-	__u32 i, id;
+	__u32 i, id, attached;
 	int fd;
 
-	for (i = 0; attached && i < nr_progs; i++) {
-		if (specs[i].kind != UPATCH_ATTACH_XDP)
+	for (i = 0; i < nr_progs; i++) {
+		if (!kind_on_device(specs[i].kind))
 			continue;
-		fd = upatch_xdp_prog_open(name, i, &id);
+		fd = upatch_device_prog_open(name,
+					     upatch_device_prog_prefix(specs[i].kind),
+					     i, &id);
 		if (fd < 0)
 			continue;
 		close(fd);
-		if (id == attached)
+		if (!device_attached(&specs[i], dev, id, &attached) &&
+		    attached == id)
 			return true;
 	}
 	return false;
@@ -484,7 +528,7 @@ static int note_unclassified(struct checks_walk *w, const char *name,
 		const struct xdp_device *dev = &w->devices[i];
 
 		if (!dev->unclassified_err ||
-		    runs_program_of(name, specs, nr_progs, dev->xdp_drv_id))
+		    runs_program_of(name, specs, nr_progs, dev))
 			continue;
 		if (strsprintf(w->why, sizeof(w->why), "not classified: %s",
 			       strerror(-dev->unclassified_err)) < 0)
@@ -518,8 +562,8 @@ static int check_coverage(struct checks_walk *w, const char *name,
 	if (!w->devices_ok)
 		return 0;
 	w->name = name;
-	ret = upatch_xdp_each_uncovered(name, specs, nr_progs, w->devices,
-					w->count, note_uncovered, w);
+	ret = upatch_device_each_uncovered(name, specs, nr_progs, w->devices,
+					   w->count, note_uncovered, w);
 	if (!ret)
 		ret = note_unclassified(w, name, specs, nr_progs);
 	if (ret < 0) {
@@ -530,7 +574,7 @@ static int check_coverage(struct checks_walk *w, const char *name,
 }
 
 /*
- * One verified read of an XDP upatch's archive serves the three checks:
+ * One verified read of a device upatch's archive serves the three checks:
  * its hash, the links its metadata implies and the devices it selects.
  */
 static int check_one(const char *name, void *ctx)
@@ -549,7 +593,7 @@ static int check_one(const char *name, void *ctx)
 		note_err(&w->c->check_err, ret);
 		note_err(&w->c->coverage_err, ret);
 	}
-	if (ret || !pins.nr_xdp_progs)
+	if (ret || !pins.nr_device_progs)
 		return note_links_unverified(w, name);
 	ret = upatch_archive_verify(name, payload, &u);
 	if (ret == -ESTALE) {
@@ -587,8 +631,8 @@ void upatch_checks_run(const struct measured_set *s, struct upatch_checks *c)
 	int ret;
 
 	/*
-	 * Elsewhere the devices are another namespace's, whether or not an
-	 * XDP upatch is found to check them against.
+	 * Elsewhere the devices are another namespace's, whether or not a
+	 * device upatch is found to check them against.
 	 */
 	if (c->uncovered) {
 		ret = netns_initial();

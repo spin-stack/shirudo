@@ -633,9 +633,12 @@ refuses ``BPF_OBJ_GET``, ``BPF_MAP_GET_FD_BY_ID`` and
 ``lsm/file_open`` in the ``bpf2`` object refuses them the opening of any
 non-directory inode in the private bpffs (``ObjGet``). Directories stay
 listable. ``BPF_PROG_GET_FD_BY_ID`` and ``BPF_BTF_GET_FD_BY_ID`` stay
-open for other program types. ``lsm/bpf_prog`` refuses an XDP descriptor
-to a task without runtime authority (``ObjGet``), including acquisition by
-ID, because netlink accepts it outside the ``bpf()`` attach guard. Other
+open for other program types. ``lsm/bpf_prog`` refuses an XDP,
+``sched_cls`` or ``sched_act`` descriptor to a task without runtime
+authority (``ObjGet``), including acquisition by ID, because netlink
+accepts it outside the ``bpf()`` attach guard: rtnetlink an XDP program,
+``cls_bpf`` and ``act_bpf`` a tc one, which would run a signed tc
+program on a device or hook its signer never selected. Other
 shipped types attach nowhere without the commands above or the ioctl
 below (R18).
 
@@ -742,10 +745,11 @@ caller's network namespace, and a kprobe through the PMU that sysfs
 names. The load compares the link the kernel reports with the signed
 attach metadata before it pins the link, and refuses
 ``attach_scope_mismatch``.
-XDP discovery requires the initial network namespace, classifies devices
-from kernel interfaces and expands the signed device-class mask there.
-It selects one endpoint per veth pair and checks device class, peer scope
-and the returned link's ifindex around attachment.
+XDP and tcx discovery requires the initial network namespace, classifies
+devices from kernel interfaces and expands the signed device-class mask
+there. It selects one endpoint per veth pair and checks device class,
+peer scope and the returned link's ifindex, and for tcx its direction,
+around attachment.
 
 .. rst-class:: facts
 
@@ -764,7 +768,7 @@ and the returned link's ifindex around attachment.
    ``PinXattr``, ``BpffsUmount``, ``BpffsUmountAbove``, ``BpffsMount``
 :Tests: ``t6105``, ``t6106``, ``t6107``, ``t6108``, ``t6109``,
    ``t6116``, ``t6119``, ``t6120``, ``t6121``, ``t6138``, ``t6155``,
-   ``t6158``, ``t3111``
+   ``t6158``, ``t3111``, ``t3121``
 :Residual: R1, R2, R3, U17
 
 .. _tm-t3:
@@ -1959,12 +1963,12 @@ R18 BPF outside the gates
    loaded through ``kern_sys_bpf()``, such as the ``bpf_preload`` module,
    which a signed module can bring in (A4). Classic BPF, for seccomp
    filters and ``SO_ATTACH_FILTER``, does not use ``bpf()``. Program
-   descriptors other than XDP stay open to root, and the attach paths outside
-   ``bpf()`` that take one, socket options and netlink among them,
-   accept only program types those paths support. The operator's build
-   refuses sections of those types except XDP, whose descriptors
-   ``lsm/bpf_prog`` guards; the kernel does not refuse these types in a
-   signed loader.
+   descriptors other than XDP and tc stay open to root, and the attach
+   paths outside ``bpf()`` that take one, socket options and netlink
+   among them, accept only program types those paths support. The
+   operator's build refuses sections of those types except XDP and tcx,
+   whose descriptors ``lsm/bpf_prog`` guards; the kernel does not refuse
+   these types in a signed loader.
 
 R19 Raw device and offline writes bypass the seal
    The seal guards file operations. A write to the block device under
@@ -2022,8 +2026,11 @@ R21 upatches can be neutralized by changing their targets
    in that namespace. Reconcile adds no register event: TPM evidence covers
    the signed class mask and loaded artifact, not the device inventory or
    which devices are covered. ``t3111`` and ``t3112`` exercise selection,
-   reconcile and unload; driver behavior across a namespace move is
-   tested only for veth.
+   reconcile and unload, ``t3121`` the same for tcx; driver behavior
+   across a namespace move is tested only for veth. tcx coverage is
+   reconciled the same way, but a tcx program is never kept off a device:
+   its chain takes any number of programs, so a device stays uncovered
+   only until reconcile runs or while root stops it.
 
    Every XDP program is loaded with multi-buffer support and a selected
    device must report it. At boot restore one that does not fails

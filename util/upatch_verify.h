@@ -64,18 +64,21 @@ int upatch_archive_specs(const char *name,
 			 struct upatch *u, struct prog_spec **specs);
 
 /*
- * Calls cb for each device an XDP program of name selects and that does not
- * run it, with what the device runs instead as devices were read, 0 for
- * nothing. A non-zero return of cb ends the walk with that value, and a
- * program pin that cannot be opened ends it with its -errno.
+ * Calls cb for each device an XDP or tcx program of name selects and that
+ * does not run it, with what the device runs instead, 0 for nothing: for
+ * XDP as devices were read, for tcx always 0, as its chain is asked now
+ * and holds several programs. A non-zero return of cb ends the walk with
+ * that value, and a program pin or a tcx chain that cannot be read ends it
+ * with its -errno.
  */
-int upatch_xdp_each_uncovered(const char *name, const struct prog_spec *specs,
-			      __u32 nr_progs, const struct xdp_device *devices,
-			      size_t count,
-			      int (*cb)(int prog_fd, const struct prog_spec *spec,
-					const struct xdp_device *dev,
-					__u32 attached, void *ctx),
-			      void *ctx);
+int upatch_device_each_uncovered(const char *name,
+				 const struct prog_spec *specs, __u32 nr_progs,
+				 const struct xdp_device *devices, size_t count,
+				 int (*cb)(int prog_fd,
+					   const struct prog_spec *spec,
+					   const struct xdp_device *dev,
+					   __u32 attached, void *ctx),
+				 void *ctx);
 
 struct measured_set;
 
@@ -108,9 +111,10 @@ bool upatch_pin_measured(const struct measured_set *s, const char *name,
  * The checks status makes of the upatches the set holds, in one walk that
  * reads and hashes each XDP archive once. Each callback that is not NULL
  * runs for a hit, and a non-zero return ends the walk.
- * changed: an XDP upatch whose archive is not what was loaded.
+ * changed: an XDP or tcx upatch whose archive is not what was loaded.
  * lost: an upatch missing a link, or whose archive is gone or unusable.
- * uncovered: a device an XDP upatch selects that does not run it, and why.
+ * uncovered: a device an XDP or tcx upatch selects that does not run it,
+ * and why.
  */
 struct upatch_checks {
 	int			(*changed)(const char *name, void *ctx);

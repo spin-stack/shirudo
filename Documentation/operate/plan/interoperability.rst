@@ -75,7 +75,7 @@ runtime authority:
      - ``MapFdWrite``
    * - ``BPF_OBJ_GET``, ``BPF_MAP_GET_FD_BY_ID``,
        ``BPF_LINK_GET_FD_BY_ID``, a read-only map descriptor, opening a
-       pin in shirudo's private bpffs, an XDP program descriptor
+       pin in shirudo's private bpffs, an XDP or tc program descriptor
      - ``ObjGet``
    * - ``BPF_LINK_CREATE``, ``BPF_RAW_TRACEPOINT_OPEN``
      - ``ProgAttach``
@@ -154,7 +154,7 @@ systemd's BPF-based settings
    ``BpfCommand`` for other commands, such as libbpf's token attempt.
 :What to do: Do not rely on these settings on a target. Enforce address
    and interface policy with nftables, or with a signed upatch of the
-   ``cgroup_skb`` or ``netfilter`` attach kind
+   ``cgroup_skb``, ``netfilter`` or ``tcx`` attach kind
    (:doc:`/upatches/write/attach-kinds`). Device rules do not hold
    either, although shirudo admits systemd's device filter
    (`Containers and Kubernetes`_): systemd decides whether any of these
