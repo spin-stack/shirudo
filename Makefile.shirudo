@@ -1224,6 +1224,7 @@ build/unit/image_cache: LDFLAGS += -Wl,--wrap=fsetxattr -Wl,--wrap=seal_label \
 				  -Wl,--export-dynamic-symbol,getaddrinfo -pthread
 build/unit/tpm: LDFLAGS += -Wl,--wrap=Esys_PCR_Read
 build/unit/libbpf_core: testing/unit/libbpf_core_test.h
+build/unit/measured: LDFLAGS += -Wl,--wrap=chain_live
 
 unit-tests: $(UNIT_TESTS)
 

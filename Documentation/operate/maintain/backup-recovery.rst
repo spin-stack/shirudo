@@ -104,6 +104,13 @@ target would skip every operation up to that point. The same holds for
 ``/var/lib/shirudo/bpm/tree-left.json``, the trees a target left: on
 another target it would refuse publications that target never saw.
 
+A copy of the whole disk is the same target, moved: it boots on its new
+TPM with what the disk holds. The journal and the eventlog name the TPM
+they were written on by its endorsement key, so ``init`` takes the first
+boot on another TPM as a new TPM boot whatever its reset count. It
+verifies the selected config again, measures it on the new TPM and
+restores the upatches the eventlog records.
+
 Plan for eventlog growth
 ------------------------
 
