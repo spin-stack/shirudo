@@ -93,6 +93,25 @@ static bool blank(const struct config_evidence *view)
 	       !view->present;
 }
 
+/*
+ * A record's TPM is one of three: none named, as a record from before
+ * shirudo named the TPM, or one of two named TPMs. They give every way two
+ * records' TPMs compare; config-update-follows proves the comparison for
+ * every name, and a symbolic name of 34 bytes in each record would only
+ * grow the formula here.
+ */
+static void name_tpm(struct config_tpm_boot *boot)
+{
+	int which;
+
+	__CPROVER_assume(which >= 0 && which <= 2);
+	memset(boot->ek_name, 0, TPM_NAME_LEN);
+	if (which) {
+		boot->ek_name[1] = 0x0b;
+		boot->ek_name[2] = which;
+	}
+}
+
 static bool named(const __u8 ek_name[TPM_NAME_LEN])
 {
 	size_t i;
@@ -200,14 +219,20 @@ static void check_exported(const struct config_evidence *view, size_t n)
 void harness(void)
 {
 	struct config_update update, *given = NULL;
+	struct config_update_record *record;
 	struct config_evidence view;
 	bool attested, whole;
 	size_t i, n;
 	int ret;
 
-	for (i = 0; i < LEN; i++)
-		journal[i] = any_bytes(sizeof(*journal[i]));
-	selection = any_bytes(sizeof(*selection));
+	for (i = 0; i < LEN; i++) {
+		record = any_bytes(sizeof(*record));
+		name_tpm(&record->boot);
+		journal[i] = record;
+	}
+	record = any_bytes(sizeof(*record));
+	name_tpm(&record->boot);
+	selection = record;
 	check_result = any_result();
 	read_result = any_result();
 	if (attested)
