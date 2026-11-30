@@ -574,6 +574,22 @@ static void one_signature_keeps_its_sections_in_one_split(void)
 	upatch_close(&u);
 }
 
+static void attach_kinds_have_the_names_upatch_get_prints(void)
+{
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_RAW_TRACEPOINT),
+		     "raw_tracepoint");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_KPROBE_MULTI),
+		     "kprobe.multi");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_URETPROBE),
+		     "uretprobe");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_INGRESS),
+		     "tcx/ingress");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_EGRESS),
+		     "tcx/egress");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_EGRESS + 1),
+		     "unknown");
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(prog_specs_take_the_signed_counts),
 	UNIT_CASE(prog_specs_refuse_another_header_count),
@@ -597,6 +613,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(java_header_needs_the_signed_type),
 	UNIT_CASE(java_header_carries_no_loader),
 	UNIT_CASE(one_signature_keeps_its_sections_in_one_split),
+	UNIT_CASE(attach_kinds_have_the_names_upatch_get_prints),
 	{}
 };
 
