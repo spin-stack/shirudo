@@ -93,10 +93,33 @@ static bool blank(const struct config_evidence *view)
 	       !view->present;
 }
 
-/* A TPM boot is its reset count: a restart or a resume goes on in it. */
+static bool named(const __u8 ek_name[TPM_NAME_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < TPM_NAME_LEN; i++)
+		if (ek_name[i])
+			return true;
+	return false;
+}
+
+/*
+ * A TPM boot is its TPM, by its endorsement key's name, and its reset
+ * count: a restart or a resume goes on in it. A record that names no TPM
+ * is of any.
+ */
 static bool this_boot(const struct config_update_record *record)
 {
-	return record->reset_count == selection->reset_count;
+	size_t i;
+
+	if (record->boot.reset_count != selection->boot.reset_count)
+		return false;
+	if (!named(record->boot.ek_name) || !named(selection->boot.ek_name))
+		return true;
+	for (i = 0; i < TPM_NAME_LEN; i++)
+		if (record->boot.ek_name[i] != selection->boot.ek_name[i])
+			return false;
+	return true;
 }
 
 /* On the selection's PCR, from its initial value, a sequence in a __s64. */
@@ -155,7 +178,7 @@ static void check_exported(const struct config_evidence *view, size_t n)
 	size_t at;
 
 	__CPROVER_assert(view->present && view->pcr == selection->pcr &&
-			 view->reset_count == selection->reset_count &&
+			 view->reset_count == selection->boot.reset_count &&
 			 view->restart_count == selection->restart_count &&
 			 same(view->initial_pcr, selection->initial_pcr),
 			 "the selection's PCR, TPM boot and initial value");
