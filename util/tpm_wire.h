@@ -51,6 +51,29 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_NV_POLICY_REF		"shirudo-nv-writer-v1"
 #define TPM_WRITER_ATTRS		0x00040072u
 
+/*
+ * Records name the TPM they were written on by its endorsement key's
+ * name, which starts with its algorithm and so is never all zero bytes.
+ * Those stand for a record written before shirudo named the TPM, which
+ * may be of any TPM: two names differ only when both are set.
+ */
+static inline bool tpm_ek_name_set(const __u8 name[TPM_NAME_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < TPM_NAME_LEN; i++)
+		if (name[i])
+			return true;
+	return false;
+}
+
+static inline bool tpm_ek_names_differ(const __u8 a[TPM_NAME_LEN],
+				       const __u8 b[TPM_NAME_LEN])
+{
+	return tpm_ek_name_set(a) && tpm_ek_name_set(b) &&
+	       memcmp(a, b, TPM_NAME_LEN);
+}
+
 void tpm_writer_public(const __u8 modulus[TPM_NV_WRITER_BYTES],
 		       __u8 out[TPM_NV_WRITER_PUBLIC_AREA_LEN]);
 int tpm_nv_extend_cphash(const __u8 name[TPM_NAME_LEN],

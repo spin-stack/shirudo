@@ -218,7 +218,8 @@ Hibernation and TPM resets
 
 shirudo refuses hibernation from ``init`` on (A9 in
 :doc:`/security/threat-model`). The register and the config record
-are tied to the TPM's reset count: a TPM boot ends only when it changes.
+are tied to the TPM boot, the TPM's endorsement key name and its reset
+count: a TPM boot ends only when one of them changes.
 When the TPM is reset or restarted without a reboot, which a resume from
 hibernation can do, the register is cleared while the kernel's boot ID
 stays, and register extensions fail with ``tpm_error``. Nothing re-runs

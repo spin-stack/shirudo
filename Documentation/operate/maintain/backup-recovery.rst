@@ -38,8 +38,9 @@ What to back up
      - The target's measurement history across boots. Nothing else holds
        it, so it is evidence you cannot recreate.
    * - ``/var/lib/shirudo/config-update/``
-     - The config activation journal: each activation with its TPM reset
-       and restart counts. Evidence, tied to this target's TPM.
+     - The config activation journal: each activation with the TPM's
+       endorsement key name and its reset and restart counts. Evidence,
+       tied to this target's TPM.
    * - ``/var/lib/shirudo/images/``
      - The runtime image and every config bundle the target has
        activated, named by root hash. The operator holds the originals.

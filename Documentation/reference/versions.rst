@@ -200,7 +200,8 @@ State the target keeps for itself:
      - Number
      - Reader on another value
    * - Config activation records under ``/var/lib/shirudo/config-update``
-     - 1
+     - 2, and 1 for a record from before it named the TPM, which is
+       compared by its reset count alone
      - Refused as malformed (``EBADMSG``). The active config can then
        not be verified, and commands stop with ``shirudo: image state:``
        and the error.
