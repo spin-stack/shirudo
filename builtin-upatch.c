@@ -1272,47 +1272,6 @@ static int prog_attach_perf_event(int prog_fd, int perf_fd)
 	return fd >= 0 ? (int)fd : -errno;
 }
 
-static const char *attach_kind_name(__u32 kind)
-{
-	switch (kind) {
-	case UPATCH_ATTACH_RAW_TRACEPOINT:
-		return "raw_tracepoint";
-	case UPATCH_ATTACH_KPROBE:
-		return "kprobe";
-	case UPATCH_ATTACH_KRETPROBE:
-		return "kretprobe";
-	case UPATCH_ATTACH_CGROUP_SKB_INGRESS:
-		return "cgroup_skb/ingress";
-	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
-		return "cgroup_skb/egress";
-	case UPATCH_ATTACH_FMOD_RET:
-		return "fmod_ret";
-	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
-		return "netfilter/ipv6-pre-routing";
-	case UPATCH_ATTACH_UPROBE_MULTI:
-		return "uprobe.multi";
-	case UPATCH_ATTACH_XDP:
-		return "xdp";
-	case UPATCH_ATTACH_KPROBE_MULTI:
-		return "kprobe.multi";
-	case UPATCH_ATTACH_KRETPROBE_MULTI:
-		return "kretprobe.multi";
-	case UPATCH_ATTACH_URETPROBE_MULTI:
-		return "uretprobe.multi";
-	case UPATCH_ATTACH_UPROBE:
-		return "uprobe";
-	case UPATCH_ATTACH_URETPROBE:
-		return "uretprobe";
-	case UPATCH_ATTACH_USDT:
-		return "usdt";
-	case UPATCH_ATTACH_TCX_INGRESS:
-	case UPATCH_ATTACH_TCX_EGRESS:
-		return tcx_kind_name(kind);
-	default:
-		return "unknown";
-	}
-}
-
 /*
  * UPATCH_ATTACH_RAW_TRACEPOINT is the kind of every program the builder
  * gave none of its own: fentry, fexit, lsm and tp_btf. The link says which.
@@ -1326,7 +1285,7 @@ static const char *link_kind_name(const struct prog_spec *spec, int link_fd)
 	if (spec->kind == UPATCH_ATTACH_RAW_TRACEPOINT &&
 	    !bpf_link_get_info_by_fd(link_fd, &info, &len))
 		kind = upatch_tracing_link_kind(&info);
-	return kind ? kind : attach_kind_name(spec->kind);
+	return kind ? kind : upatch_attach_kind_name(spec->kind);
 }
 
 static int uprobe_target_unread(const char *path, int err)
@@ -1846,7 +1805,7 @@ static int prog_pin_path(char *pin, size_t sz, const char *dir,
 /* What the journal calls a per-device kind. */
 static const char *device_kind_label(__u32 kind)
 {
-	return kind_is_tcx(kind) ? tcx_kind_name(kind) : "XDP";
+	return kind_is_tcx(kind) ? upatch_attach_kind_name(kind) : "XDP";
 }
 
 /*
@@ -2140,20 +2099,20 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 		if (link_fd < 0) {
 			if (kind_has_uprobe_target(spec->kind))
 				pr_err("upatch: cannot attach program %u (%s %s:%s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->uprobe_path, spec->target,
 				       strerror(-link_fd));
 			else if (kind_is_kprobe_multi(spec->kind))
 				pr_err("upatch: cannot attach program %u (%s, %u symbols): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->nr_kprobe_syms, strerror(-link_fd));
 			else if (spec->target[0])
 				pr_err("upatch: cannot attach program %u (%s %s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->target, strerror(-link_fd));
 			else
 				pr_err("upatch: cannot attach program %u (%s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       strerror(-link_fd));
 			ret = link_fd;
 			goto out;
@@ -2163,11 +2122,11 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 		if (ret) {
 			if (kind_is_kprobe_multi(spec->kind))
 				pr_err("upatch: program %u (%s, %u symbols) is not linked at the site the metadata names: %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->nr_kprobe_syms, strerror(-ret));
 			else
 				pr_err("upatch: program %u (%s %s) is not linked at the site the metadata names: %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->target, strerror(-ret));
 			close(link_fd);
 			goto out;
