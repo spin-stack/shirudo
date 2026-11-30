@@ -89,9 +89,12 @@ last column, never aligned with the names here.
 | Package name | `Name:` | NAME | `name` | `bpm list` | |
 | Package version | `Version:` | VERSION | `version` | `bpm list` | |
 | Where it came from | `Source:` | SOURCE | `source` | `bpm list` | |
-| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, the signed index | the options `--package-digest` and `--base-digest` take it |
+| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, `bpm import`, the signed index | the options `--package-digest` and `--base-digest` take it |
 | Leave of a upatch tree, recorded or found by a dry run | `Leaving:` | | `leaving`, with `tree_id`, `last_seq` and `to` | `status`, the `bpm tree sync` report | |
 | Whether the tree service assigned a tree | | | `assigned` | the `bpm tree sync` report | `status`, `assigned` or `unassigned`, in the service's answer |
+| Digest of a package archive | | | `package_digest` | `bpm import`, the signed index | |
+| Fingerprint of the publisher a package came from | | | `publisher_fingerprint` | `bpm import` | |
+| Attach points the signed metadata names | | | `attach`, of `kind`, `target`, `path`, `offset`, `symbols` and `device_classes` | `bpm import` | |
 
 ## Results
 

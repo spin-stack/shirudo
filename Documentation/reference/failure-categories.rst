@@ -437,7 +437,8 @@ every verdict, ``tampered`` included. Parse ``.status`` of
      - 0, also when no tree is configured; 1 on failure; 2 for a usage
        error or a ``--report`` path that is too long.
    * - ``bpm build``, ``bpm config update``, ``bpm push``,
-       ``bpm tree create``, ``bpm tree append``, ``bpm tree show``
+       ``bpm import``, ``bpm tree create``, ``bpm tree append``,
+       ``bpm tree show``
      - 0; 1 on failure; 2 for a usage error; 127 when the helper is
        missing.
    * - ``image`` without a subcommand
