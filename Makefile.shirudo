@@ -400,6 +400,7 @@ BUILD_SRCS := \
     tools/shirudo-build/vmlinux.c \
     tools/shirudo-build/bpm-build.c \
     tools/shirudo-build/bpm-publish.c \
+    tools/shirudo-build/bpm-import.c \
     tools/shirudo-build/bpm-show.c \
     tools/shirudo-build/tree-snapshot.c \
     tools/shirudo-build/tree-merge.c \

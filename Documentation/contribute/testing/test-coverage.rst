@@ -1142,6 +1142,15 @@ unit tests offline with the pinned Rust toolchain.
      - ``bpm tree append`` publishes the ``add`` of a config upatch after
        its base and the ``delete`` before it, though the Beefile lists
        the config first.
+   * - ``t7014-bpm-import``
+     - ``bpm import`` signs a package another key built and indexed with
+       the import key: each upatch keeps its payload sha256 and carries
+       the import signature, the unload directives name the payloads,
+       ``cert.der`` and ``build-environment.json`` name the import key,
+       and the report lists each upatch with its attach points. An index
+       another key signed, a manifest the index does not pin, a
+       ``cert.der`` other than ``--signer-cert`` and one upatch another
+       key signed are refused, with neither package nor report written.
    * - ``t7015-bpm-tree-merge``
      - ``bpm tree create --merge-from`` publishes a merged tree whose
        first generation names its sources, each with a cursor at 0, a
@@ -1459,7 +1468,13 @@ unit tests offline with the pinned Rust toolchain.
        under either and under a file bound over the held archive. Once
        nothing covers them, the next sync loads it again as the add the
        tree's state holds and applies the delete, which drops the add,
-       and a later sync loads nothing back.
+       and a later sync loads nothing back
+   * - ``t7127-bpm-import``
+     - A package ``bpm import`` signed with the trusted key installs on
+       a target whose keyring lacks the publisher's key, which refuses
+       the publisher's own package. The loaded upatch carries the
+       publisher's payload sha256, the one the import's report names,
+       and the unload directive the import signed uninstalls it.
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -2139,7 +2154,7 @@ Coverage by area
        ``config-update``, ``image``. Unit: ``config_update``
    * - Packages and repositories
      - ``t7001``, ``t7002``, ``t7003``, ``t7004``, ``t7005``,
-       ``t7006``, ``t7114``. Fuzz:
+       ``t7006``, ``t7014``, ``t7114``, ``t7127``. Fuzz:
        ``beefile``, ``bpm-index``, ``bpm-info``, ``bpm-package``,
        ``bpm-tar``, ``oci-http``, ``oci-manifest``, ``oci-ref``,
        ``registry-auth``. Unit:
@@ -2222,9 +2237,9 @@ The threats are those of :doc:`/security/threat-model`.
    * - :ref:`T6 <tm-t6>` The boot window
      - ``t1006``, ``t4101``, ``t6115``, ``t6126``
    * - :ref:`T7 <tm-t7>` The delivery path
-     - ``t7002``, ``t7003``, ``t7005``, ``t7101``, ``t7102``,
+     - ``t7002``, ``t7003``, ``t7005``, ``t7014``, ``t7101``, ``t7102``,
        ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
-       ``t8005``, ``t9105``
+       ``t7127``, ``t8005``, ``t9105``
    * - :ref:`T8 <tm-t8>` Quantum and cryptanalytic attacks
      - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t5001``, ``t5003``,
        ``t5010``, ``t5101``, ``t7001``, ``t7003``, ``t7008``, ``t8005``.

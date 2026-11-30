@@ -109,8 +109,8 @@ Registry access
 ---------------
 
 Read by the target's ``bpm`` commands and by ``shirudo-build bpm push``,
-``shirudo-build bpm tree create``, ``shirudo-build bpm tree append`` and
-``shirudo-build bpm tree show``.
+``shirudo-build bpm import``, ``shirudo-build bpm tree create``,
+``shirudo-build bpm tree append`` and ``shirudo-build bpm tree show``.
 Honored on a target.
 
 .. list-table::

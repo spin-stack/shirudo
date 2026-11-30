@@ -1364,7 +1364,7 @@ static const char *build_vmlinux_from_cwd(char *out, size_t cap)
 	return NULL;
 }
 
-static int build_remove_tree(const char *path)
+int build_remove_tree(const char *path)
 {
 	struct dirent *entry;
 	struct stat st;
@@ -1681,12 +1681,7 @@ static int build_environment(const struct bpm_build_spec *spec,
 	return 0;
 }
 
-struct bpm_tar {
-	gzFile gz;
-	__u64 total;
-};
-
-static int tar_write(struct bpm_tar *tar, const void *data, size_t len)
+int tar_write(struct bpm_tar *tar, const void *data, size_t len)
 {
 	if (!len)
 		return 0;
@@ -1701,8 +1696,8 @@ static int tar_octal(__u8 *h, size_t off, size_t size, __u64 value)
 			  value) < 0 ? -E2BIG : 0;
 }
 
-static int tar_entry(struct bpm_tar *tar, const char *name, const void *data,
-		     size_t len, mode_t mode, char type)
+int tar_entry(struct bpm_tar *tar, const char *name, const void *data,
+	      size_t len, mode_t mode, char type)
 {
 	__u8 h[512] = {};
 	__u32 sum = 0;
@@ -1866,7 +1861,7 @@ static int build_archive(const char *command, const struct bpm_build_spec *spec,
 	return ret;
 }
 
-static const char *build_resolve_keys_dir(const char *arg, char *out, size_t cap)
+const char *build_resolve_keys_dir(const char *arg, char *out, size_t cap)
 {
 	const char *home = getenv("HOME");
 
@@ -2733,6 +2728,8 @@ static const struct help bpm_operator_help = {
 		   "<package> --version <version>\n"
 		   "                                 [options]\n"
 		   "       shirudo bpm push <file.bee> <repository> [options]\n"
+		   "       shirudo bpm import oci://<host>/<repository>:<version> "
+		   "[options]\n"
 		   "       shirudo bpm tree create <repository> --tree-id <id> "
 		   "[options]\n"
 		   "       shirudo bpm tree append <package> <repository> "
@@ -2780,6 +2777,10 @@ int build_bpm(int argc, const char **argv)
 	if (!strcmp(argv[1], "push")) {
 		build_cmd = "bpm push";
 		return build_bpm_push(argc - 1, argv + 1);
+	}
+	if (!strcmp(argv[1], "import")) {
+		build_cmd = "bpm import";
+		return build_bpm_import(argc - 1, argv + 1);
 	}
 	if (!strcmp(argv[1], "tree")) {
 		if (argc >= 3 && !strcmp(argv[2], "create"))
