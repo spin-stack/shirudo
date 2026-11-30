@@ -1319,6 +1319,18 @@ operation's ``fixes``, which the backend reads and the operation digest
 does not cover, the target's parser skips: a malformed one cannot make
 it refuse a publication.
 
+An operator takes a package another publisher pushed with ``shirudo bpm
+import``, on the operator host. It checks the publisher's index against
+the publisher's index certificate, the manifest and the package against
+the digests the index pins, and the package's ``cert.der`` and every
+upatch and unload directive in it against the publisher's signing
+certificate, and signs nothing until all of that holds. The upatches keep
+their payloads, so the target measures what the publisher built. What
+that code does is not checked: signed again, it runs under the
+operator's key like the operator's own, and the attach points of the
+import report are for the operator to judge before the package is
+published.
+
 The transport is TLS 1.3 only, with the hybrid groups
 ``SecP384r1MLKEM1024``, ``X25519MLKEM768`` and ``SecP256r1MLKEM768``
 and certificate verification. ``tls.classical_hosts`` in the runtime
@@ -1336,8 +1348,9 @@ environment of the bpm units selects parts of the transport (U3).
    kernel verifies each loader (T1)
 :Refusal: the ``bpm`` command fails and installs nothing
 :Counters: none
-:Tests: ``t7005``, ``t7008``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
-   ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7111``, ``t8005``
+:Tests: ``t7005``, ``t7008``, ``t7013``, ``t7101``, ``t7102``,
+   ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
+   ``t7111``, ``t7117``, ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
    ``bpm-oci-descriptor``, ``bpm-semver-model``, ``Shirudo.SemVer``,
