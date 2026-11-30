@@ -401,8 +401,9 @@ The undo removes what the records do not cover, so the records it reads
 must be the register's and nobody else's. The boot ID and the eventlog
 are paths, which root binds over in a mount namespace of its own. The
 undo therefore takes the boot from the TPM, the last ``init`` record
-whose ``nv_name`` and ``tpm_reset_count`` are the live index's name and
-the TPM's reset count, derives every record's digest from its fields,
+whose ``nv_name``, ``tpm_ek_name`` and ``tpm_reset_count`` are the live
+index's name, the TPM's endorsement key name and its reset count,
+derives every record's digest from its fields,
 and folds them to the value the TPM reports for the register. Records
 that do not fold make it refuse, ``tampered``, and so does the append
 failure above until the next reboot. The pending record counts only

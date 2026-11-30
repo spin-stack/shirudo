@@ -1155,7 +1155,8 @@ only an archive whose load the eventlog records without a later unload
 (``t6144``).
 
 The undo takes only the records the register vouches for: it starts at
-the init record that names the live index and the TPM's reset count,
+the init record that names the live index, the TPM's endorsement key and
+its reset count,
 derives every record's digest from its fields and folds them to the
 value the TPM reports, and refuses ``tampered`` when they do not fold. A
 boot ID that root binds over ``/proc``, or a pending record in a

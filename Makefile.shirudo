@@ -1174,6 +1174,7 @@ build/unit/image_cache: LDFLAGS += -Wl,--wrap=fsetxattr -Wl,--wrap=seal_label \
 				  -Wl,--wrap=dm_verity_remove,--wrap=config_image_open \
 				  -Wl,--export-dynamic-symbol,getaddrinfo -pthread
 build/unit/tpm: LDFLAGS += -Wl,--wrap=Esys_PCR_Read
+build/unit/measured: LDFLAGS += -Wl,--wrap=chain_live
 
 unit-tests: $(UNIT_TESTS)
 
