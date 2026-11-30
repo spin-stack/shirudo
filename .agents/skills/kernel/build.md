@@ -8,8 +8,8 @@
 
 ```sh
 testing/kernel/build-kernel.sh --config-only   # patches and .config only
-testing/kernel/build-kernel.sh --llvm 20       # as CI builds, host arch
-testing/kernel/build-kernel.sh --llvm 20 --arch arm64
+testing/kernel/build-kernel.sh --llvm 23       # as CI builds, host arch
+testing/kernel/build-kernel.sh --llvm 23 --arch arm64
 ```
 
 - Install what `.github/scripts/build-test-kernel.sh` lists, or ask the
