@@ -121,7 +121,8 @@ and ``shirudo-handover.service`` alike, that clears ``EnvironmentFile=``
 and ``ExecStart=`` and runs the runtime binary with ``init``. No drop-in is written for the other units.
 
 ``ldd`` runs the inputs' dynamic loader on the operator host: pass only
-trusted binaries. Requires ``readelf``, ``ldd`` and ``llvm-strip``.
+trusted binaries. Requires ``readelf`` and ``llvm-strip``, and ``ldd``
+when ``--binary`` or an ``--extra-binary`` is dynamically linked.
 
 .. list-table::
    :header-rows: 1
