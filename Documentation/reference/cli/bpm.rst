@@ -70,7 +70,8 @@ Usage
      - any host
      - no
      - no
-   * - :doc:`push <bpm-build>`, :doc:`build <bpm-build>`
+   * - :doc:`push <bpm-build>`, :doc:`build <bpm-build>`,
+       :doc:`import <bpm-import>`
      - operator host, helper
      - no
      - no
@@ -131,6 +132,7 @@ Related
 - :doc:`bpm-config`
 - :doc:`bpm-install`
 - :doc:`bpm-build`
+- :doc:`bpm-import`
 - :doc:`bpm-pull`
 - :doc:`bpm-key`
 - :doc:`bpm-tree-sync`
