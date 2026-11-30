@@ -102,6 +102,13 @@ Do not copy an eventlog, an activation journal or the tree state
 state records how far its own target got in the tree, and another
 target would skip every operation up to that point.
 
+A copy of the whole disk is the same target, moved: it boots on its new
+TPM with what the disk holds. The journal and the eventlog name the TPM
+they were written on by its endorsement key, so ``init`` takes the first
+boot on another TPM as a new TPM boot whatever its reset count. It
+verifies the selected config again, measures it on the new TPM and
+restores the upatches the eventlog records.
+
 Plan for eventlog growth
 ------------------------
 

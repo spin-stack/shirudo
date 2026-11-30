@@ -63,25 +63,33 @@ static int measured_event(enum eventlog_upatch_event event, const char *name,
 	return 0;
 }
 
-/* Whether line is an init record of the register the TPM reports now. */
+/*
+ * Whether line is an init record of the register the TPM reports now, on
+ * this TPM: the index's name is the same on every TPM booted alike.
+ */
 static bool init_of_live(const char *line, size_t len,
 			 const struct chain_live *live)
 {
 	char type[8], name_hex[2 * TPM_NAME_LEN + 1];
-	__u8 name[TPM_NAME_LEN];
+	char ek_hex[2 * TPM_NAME_LEN + 1];
+	__u8 name[TPM_NAME_LEN], ek[TPM_NAME_LEN] = {};
 	__s64 reset = -1;
 	struct json_field f[] = {
 		{ "type", JSON_T_STRING, type, sizeof(type), 0, NULL, 0 },
 		{ "nv_name", JSON_T_STRING, name_hex, sizeof(name_hex), 0,
 		  NULL, 0 },
 		{ "tpm_reset_count", JSON_T_INT, &reset, 0, 0, NULL, 0 },
+		{ "tpm_ek_name", JSON_T_STRING, ek_hex, sizeof(ek_hex), 0,
+		  NULL, 0 },
 	};
 
 	type[0] = '\0';
 	if (json_parse(line, len, f, ARRAY_SIZE(f)) || strcmp(type, "init") ||
 	    !f[1].seen || !f[2].seen || reset != live->reset_count ||
 	    strlen(name_hex) != 2 * TPM_NAME_LEN ||
-	    hex_decode(name_hex, name, sizeof(name)))
+	    hex_decode(name_hex, name, sizeof(name)) ||
+	    (f[3].seen && hex_decode(ek_hex, ek, sizeof(ek))) ||
+	    tpm_ek_names_differ(ek, live->ek_name))
 		return false;
 	return !memcmp(name, live->name, sizeof(name));
 }
