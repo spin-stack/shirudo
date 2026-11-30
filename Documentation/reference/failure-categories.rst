@@ -403,7 +403,7 @@ every verdict, ``tampered`` included. Parse ``.status`` of
        ``bpm tree show``
      - 0; 1 on failure and for a usage error; 127 when the helper is
        missing.
-   * - ``bpm push``
+   * - ``bpm push``, ``bpm import``
      - 0; 1 on failure; 2 for a usage error; 127 when the helper is
        missing.
    * - ``image`` without a subcommand
