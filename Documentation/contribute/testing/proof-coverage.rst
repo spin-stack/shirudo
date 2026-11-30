@@ -1006,8 +1006,9 @@ Config activation and system inputs
        root without its PCR is refused
    * - ``config-evidence-collect``
      - ``config_evidence_collect()``, ``collect_event()``
-     - Every journal of 0 to 2 records and every active selection, the
-       journal's reader a stub that may fail; SHA-256 as any result
+     - Every journal of 0 to 2 records and every active selection, each
+       naming no TPM or one of two, the journal's reader a stub that may
+       fail; SHA-256 as any result
      - Exports exactly the records of the selection's TPM boot, in order,
        when they are on its PCR from its initial value, one boot event
        then updates in sequence, and end at the selection; a refusal
