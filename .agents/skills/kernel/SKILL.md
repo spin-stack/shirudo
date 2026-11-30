@@ -231,7 +231,7 @@ The defaults:
 
 ```sh
 testing/kernel/build-kernel.sh --config-only   # patches and .config only
-testing/kernel/build-kernel.sh --llvm 20       # as CI builds, host arch
+testing/kernel/build-kernel.sh --llvm 23       # as CI builds, host arch
 testing/vm/kernel-artifact.sh stage build/test-kernel/pkgs/<arch>/<release>-<stamp>
 ```
 
