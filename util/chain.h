@@ -87,6 +87,7 @@ struct chain_init_info {
 	__u8		writer_public[TPM_NV_WRITER_BYTES];
 	bool		reused;		/* written and on record */
 	bool		initrd;		/* bound while the initrd ran */
+	__u8		ek_name[TPM_NAME_LEN];	/* the TPM's, for the record */
 	__u32		reset_count;	/* the TPM's, for the record */
 	__u8		value[CHAIN_DIGEST_LEN];
 	__u8		pcr_before[CHAIN_DIGEST_LEN];
@@ -123,12 +124,14 @@ int chain_read(__u8 out[CHAIN_DIGEST_LEN]);
 /* The register as the TPM reports it, over the session init pinned. */
 struct chain_live {
 	__u8		name[TPM_NAME_LEN];
+	__u8		ek_name[TPM_NAME_LEN];
 	__u32		reset_count;
 	__u8		value[CHAIN_DIGEST_LEN];
 };
 
 /*
- * The live register's name, value and TPM reset count. -ENODEV when no
+ * The live register's name and value, and the TPM's endorsement key name
+ * and reset count. -ENODEV when no
  * TPM answers or the index is not written this reset, -EIO when a read
  * fails.
  */

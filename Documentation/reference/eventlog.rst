@@ -155,6 +155,12 @@ Fields of an init record
    * - Field
      - Type
      - Value
+   * - ``tpm_ek_name``
+     - string
+     - Hex name of the TPM's endorsement key, the TPM the register was
+       bound on. A disk copied onto another TPM keeps the record, which
+       then names another TPM than the live one. Absent from records an
+       older shirudo wrote.
    * - ``tpm_reset_count``
      - integer
      - The TPM's reset count when the register was bound.
@@ -286,8 +292,11 @@ unload``, ``upatch reconcile`` and the ``UpatchesMeasured`` condition of
 namespace of its own, so they select the boot by the TPM instead:
 
 - They start at the last ``init`` record whose ``nv_name`` is the name
-  of the live index and whose ``tpm_reset_count`` is the TPM's reset
-  count, both read over the session ``init`` pinned.
+  of the live index, whose ``tpm_ek_name``, where it has one, is the
+  TPM's endorsement key name, and whose ``tpm_reset_count`` is the TPM's
+  reset count, all read over the session ``init`` pinned. The index has
+  the same name on every TPM booted alike, so on a copy of the disk only
+  the endorsement key tells its records from the source's.
 - They derive each record's digest from its fields, as the extend that
   wrote it computed it (see `Event digests`_), and refuse a record whose
   ``digest`` differs and a type no writer uses.
@@ -388,6 +397,7 @@ Its ``init`` record, indented here, with the 768 hex digits of
      "digest": "cb206abf8e514bc714fc69f372d464d2c7512f1489431aed2319551c5ed34b9a",
      "type": "init",
      "boot_id": "743acb26-a7ee-405d-b45a-600484470644",
+     "tpm_ek_name": "000b3f1c9a3e5b7d2e8c41f06a9d5e2b7c18f4a3d6e90b12c5f78a4e3d9b6c1f2a05",
      "tpm_reset_count": 1,
      "cert_sha256": "51a99fe89f5069a4d67131da3e1556dedbac7b2a1ec6702c51ca170c45d01d65",
      "certs": [
