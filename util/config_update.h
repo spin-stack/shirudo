@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "tpm_wire.h"
+
 #define CONFIG_UPDATE_PREFIX_MAX 4096u
 
 enum config_event_kind {
@@ -32,11 +34,28 @@ struct config_update_target {
 	__u8 root_hash[32];
 };
 
+/*
+ * A TPM boot: the TPM, by the name of its endorsement key, and its reset
+ * count. A disk moved onto another TPM starts a TPM boot whatever the
+ * count; a record that names no TPM is compared by its count alone.
+ */
+struct config_tpm_boot {
+	__u8 ek_name[TPM_NAME_LEN];
+	__u32 reset_count;
+};
+
+static inline bool config_tpm_boot_same(const struct config_tpm_boot *a,
+					const struct config_tpm_boot *b)
+{
+	return a->reset_count == b->reset_count &&
+	       !tpm_ek_names_differ(a->ek_name, b->ek_name);
+}
+
 struct config_update_record {
 	struct config_update_target target;
 	__u8 initial_pcr[32];
 	__u64 sequence;
-	__u32 reset_count;
+	struct config_tpm_boot boot;
 	__u32 restart_count;
 	__u32 pcr;
 	enum config_event_kind kind;
@@ -45,7 +64,8 @@ struct config_update_record {
 
 /* prepare verifies the signed mapping and contents before saving intent. */
 struct config_update_ops {
-	int (*boot_identity)(void *ctx, __u32 *reset, __u32 *restart);
+	int (*boot_identity)(void *ctx, struct config_tpm_boot *boot,
+			     __u32 *restart);
 	int (*pcr_read)(void *ctx, __u32 pcr, __u8 out[32]);
 	int (*pcr_extend)(void *ctx, __u32 pcr, const __u8 event[32]);
 	int (*prepare)(void *ctx,
@@ -79,7 +99,7 @@ int config_update_read(struct config_update *update,
 		       struct config_update_record *out);
 /*
  * next-boot uses the selection record format: its target is the candidate,
- * and its sequence and TPM counts identify the selection it was staged from.
+ * and its sequence and TPM boot identify the selection it was staged from.
  */
 int config_update_stage(struct config_update *update,
 			const struct config_update_target *target);
@@ -88,7 +108,8 @@ int config_update_stage_read(struct config_update *update,
 /* 1 selects an eligible staged target, 0 leaves the current selection. */
 int config_update_staged(struct config_update *update,
 			 const struct config_update_record *previous,
-			 __u32 reset, struct config_update_target *target);
+			 const struct config_tpm_boot *live,
+			 struct config_update_target *target);
 int config_update_clear_staged(struct config_update *update);
 int config_update_begin(struct config_update *update,
 			const struct config_update_target *t,

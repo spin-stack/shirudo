@@ -67,9 +67,12 @@ int keys_revoke_check(void)
 	return 0;
 }
 
-static int boot_count(void *opaque, __u32 *reset, __u32 *restart)
+static int boot_count(void *opaque, struct config_tpm_boot *boot,
+		      __u32 *restart)
 {
-	*reset = 1;
+	memset(boot->ek_name, 0x5a, TPM_NAME_LEN);
+	put_be16(boot->ek_name, TPM_ALG_SHA256);
+	boot->reset_count = 1;
 	*restart = 1;
 	return 0;
 }

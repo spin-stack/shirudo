@@ -958,8 +958,10 @@ Config activation and system inputs
        the first line
      - ``event_follows()`` accepts exactly what ``Follows`` of
        ``Shirudo.ConfigActivation`` does and refuses with ``EUCLEAN``;
-       ``same_event()`` is the equality of TPM boot, the reset count,
-       sequence, PCR, kind, initial value and root
+       ``same_event()`` is the equality of TPM boot, sequence, PCR,
+       kind, initial value and root; a TPM boot is the endorsement key
+       name and the reset count, a record that names no TPM agreeing
+       with any name
    * - ``config-evidence-event``
      - ``on_event()``, ``append_event()`` of :src:`util/config_attest.c`
      - Every event the JSON parser can hand over, into a history of 0, 1,
@@ -1004,9 +1006,10 @@ Config activation and system inputs
        root without its PCR is refused
    * - ``config-evidence-collect``
      - ``config_evidence_collect()``, ``collect_event()``
-     - Every journal of 0 to 2 records and every active selection, the
-       journal's reader a stub that may fail; SHA-256 as any result
-     - Exports exactly the records of the selection's reset count, in order,
+     - Every journal of 0 to 2 records and every active selection, each
+       naming no TPM or one of two, the journal's reader a stub that may
+       fail; SHA-256 as any result
+     - Exports exactly the records of the selection's TPM boot, in order,
        when they are on its PCR from its initial value, one boot event
        then updates in sequence, and end at the selection; a refusal
        returns nothing, with nothing left allocated
@@ -1860,12 +1863,14 @@ Config activation and system inputs
        TPM Restart; PCRs compared as their lists of extensions, which
        ``pcr_value_eq_iff`` justifies for the idealized hash of
        ``register_injective`` and SHA-256 meets unless it collides among
-       the values compared. The TPM boot is the reset count; the restart
-       count, which only refuses more, is left out. All but
+       the values compared. The TPM boot is the endorsement key name and
+       the reset count; the restart count, which only refuses more, is
+       left out. All but
        ``journal_wellformed``, ``mounted_selected``, ``boot_completion``,
        ``completion_by_complete``, ``extension_follows_save`` and
-       ``pending_until_reboot`` also take a calm TPM, whose reset count
-       changes only between commands and never to a value it had, and
+       ``pending_until_reboot`` also take a calm TPM, whose boot changes
+       only between commands and never to one it had, by a new reset
+       count or onto another TPM, and
        which restarts without a reboot only by a resume between commands,
        which root breaks with a suspend, a TPM restart or ``TPM2_Clear``
        (R4 of :doc:`/security/threat-model`)

@@ -1293,7 +1293,7 @@ Coverage by area
        ``attest-report``, ``tpm-wire``
    * - Eventlog
      - ``t4002``, ``t4007``, ``t4102``, ``t5007``, ``t6114``, ``t6128``.
-       Fuzz: ``eventlog``. Unit: ``eventlog``, ``io``
+       Fuzz: ``eventlog``. Unit: ``eventlog``, ``io``, ``measured``
    * - Boot and initrd
      - ``t1006``, ``t4002``, ``t4101``, ``t5006``, ``t6115``,
        ``t6126``, ``t6157``. Unit: ``kernel_prereq``
