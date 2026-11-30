@@ -680,6 +680,46 @@ __u32 prog_specs_xdp_classes(const struct prog_spec *specs, __u32 nr_progs)
 	return classes;
 }
 
+const char *upatch_attach_kind_name(__u32 kind)
+{
+	switch (kind) {
+	case UPATCH_ATTACH_RAW_TRACEPOINT:
+		return "raw_tracepoint";
+	case UPATCH_ATTACH_KPROBE:
+		return "kprobe";
+	case UPATCH_ATTACH_KRETPROBE:
+		return "kretprobe";
+	case UPATCH_ATTACH_CGROUP_SKB_INGRESS:
+		return "cgroup_skb/ingress";
+	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
+		return "cgroup_skb/egress";
+	case UPATCH_ATTACH_FMOD_RET:
+		return "fmod_ret";
+	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
+		return "netfilter/ipv6-pre-routing";
+	case UPATCH_ATTACH_UPROBE_MULTI:
+		return "uprobe.multi";
+	case UPATCH_ATTACH_XDP:
+		return "xdp";
+	case UPATCH_ATTACH_KPROBE_MULTI:
+		return "kprobe.multi";
+	case UPATCH_ATTACH_KRETPROBE_MULTI:
+		return "kretprobe.multi";
+	case UPATCH_ATTACH_URETPROBE_MULTI:
+		return "uretprobe.multi";
+	case UPATCH_ATTACH_UPROBE:
+		return "uprobe";
+	case UPATCH_ATTACH_URETPROBE:
+		return "uretprobe";
+	case UPATCH_ATTACH_TCX_INGRESS:
+		return "tcx/ingress";
+	case UPATCH_ATTACH_TCX_EGRESS:
+		return "tcx/egress";
+	default:
+		return "unknown";
+	}
+}
+
 bool kprobe_sym_valid(const char *sym, size_t len)
 {
 	size_t i;
