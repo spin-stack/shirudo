@@ -191,12 +191,14 @@ the label as foreign. In the initrd, ``init`` binds
    * - ``config-update/lock``, ``state``, ``events``
      - ``init``, ``image update``
      - ``0600``
-     - Config activation record and its event history.
+     - Config activation record and its event history, each with the
+       TPM boot it was written in: the endorsement key name and the reset
+       count.
    * - ``config-update/next-boot``
      - ``image stage``, ``init``
      - ``0600``
      - Candidate config for the next TPM boot and its parent activation
-       sequence and boot counts. Removed on cancellation, successful
+       sequence and TPM boot. Removed on cancellation, successful
        boot initialization or a live update to a different root.
    * - ``images/<root-hash>.img``, ``.verity``, ``.roothash``, ``.p7s``
      - ``image update``, ``image stage``
