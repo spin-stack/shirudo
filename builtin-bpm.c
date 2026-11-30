@@ -2700,6 +2700,7 @@ static const struct help_item bpm_subcmds[] = {
 	{ "pull", "download an OCI package into the current directory" },
 	{ "info", "print a local or OCI package README" },
 	{ "push", "publish an OCI package and its signed index entry" },
+	{ "import", "check another publisher's package and sign it again" },
 	{ "build", "build a signed OCI package from a Beefile" },
 	{ "install", "download and activate a repository or OCI package" },
 	{ "upgrade", "activate newer cached package versions" },
@@ -3540,7 +3541,8 @@ int cmd_bpm(int argc, const char **argv)
 		return bpm_exec_operator("config", argc, argv);
 	if (!strcmp(sub, "config"))
 		return cmd_bpm_config(argc - 1, argv + 1);
-	if (!strcmp(sub, "build") || !strcmp(sub, "push"))
+	if (!strcmp(sub, "build") || !strcmp(sub, "push") ||
+	    !strcmp(sub, "import"))
 		return bpm_exec_operator(sub, argc, argv);
 	if (!strcmp(sub, "key"))
 		return cmd_bpm_key(argc - 1, argv + 1);

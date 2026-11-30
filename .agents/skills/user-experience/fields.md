@@ -66,7 +66,10 @@ to that command brings in line.
 | Package name | `Name:` | NAME | `name` | `bpm list` | |
 | Package version | `Version:` | VERSION | `version` | `bpm list` | |
 | Where it came from | `Source:` | SOURCE | `source` | `bpm list` | |
-| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, the signed index | the options `--package-digest` and `--base-digest` take it |
+| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, `bpm import`, the signed index | the options `--package-digest` and `--base-digest` take it |
+| Digest of a package archive | | | `package_digest` | `bpm import`, the signed index | |
+| Fingerprint of the publisher a package came from | | | `publisher_fingerprint` | `bpm import` | |
+| Attach points the signed metadata names | | | `attach`, of `kind`, `target`, `path`, `offset`, `symbols` and `device_classes` | `bpm import` | |
 
 ## Results
 
