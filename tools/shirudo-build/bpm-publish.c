@@ -151,7 +151,7 @@ static int index_entry_compare(const void *left, const void *right)
 	return ret ? ret : strcmp(a->version, b->version);
 }
 
-static int index_repository_for_package(const char *repository, char *out, size_t out_sz)
+int build_index_repository(const char *repository, char *out, size_t out_sz)
 {
 	const char *name = strrchr(repository, '/');
 	size_t namespace_len;
@@ -165,10 +165,9 @@ static int index_repository_for_package(const char *repository, char *out, size_
 	return 0;
 }
 
-/* -ENOENT when the registry has no index there. */
-static int fetch_index(struct bpm_oci_client *c, const char *repository,
-		       const char *cert,
-		       struct bpm_index_entry *entries, int *n)
+int build_fetch_index(struct bpm_oci_client *c, const char *repository,
+		      const char *cert, const char *cmd,
+		      struct bpm_index_entry *entries, int *n)
 {
 	struct bpm_buffer manifest = {}, payload = {}, sig = {};
 	struct bpm_descriptor *layers = NULL;
@@ -224,8 +223,8 @@ static int fetch_index(struct bpm_oci_client *c, const char *repository,
 		goto out;
 	}
 	if (bpm_verify_cms(payload.data, payload.len, sig.data, sig.len, cert)) {
-		pr_err("bpm push: the published repository index is not signed by %s",
-		       cert);
+		pr_err("%s: the published repository index is not signed by %s",
+		       cmd, cert);
 		ret = -EKEYREJECTED;
 		goto out;
 	}
@@ -267,7 +266,8 @@ static int push_index(struct bpm_oci_client *c, const char *index_repository,
 	entries = xcalloc(BPM_MAX_ENTRIES, sizeof(*entries));
 	if (!entries)
 		return -ENOMEM;
-	ret = fetch_index(c, index_repository, cert, entries, &n);
+	ret = build_fetch_index(c, index_repository, cert, "bpm push", entries,
+				&n);
 	if (ret == -ENOENT && new_index) {
 		ret = 0;
 	} else if (ret == -ENOENT) {
@@ -433,7 +433,7 @@ static int push_package(const char *package_path, const char *raw_repository,
 	if (ret)
 		goto out;
 	if (index_key && index_cert) {
-		ret = index_repository_for_package(repository, index_repository, index_repo_sz);
+		ret = build_index_repository(repository, index_repository, index_repo_sz);
 		if (ret)
 			goto out;
 	}

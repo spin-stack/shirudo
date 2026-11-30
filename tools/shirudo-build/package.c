@@ -433,7 +433,34 @@ out:
 	return ret;
 }
 
+static int package_verify(const char *input, const char *cert_path,
+			  bool unload)
+{
+	struct upatch upatch = {};
+	int ret;
+
+	ret = upatch_open(input, &upatch);
+	if (ret)
+		return ret;
+	ret = upatch_is_unload(&upatch) != unload ? -EINVAL :
+	     verify_payload(&upatch, cert_path);
+	upatch_close(&upatch);
+	return ret;
+}
+
 int build_package_verify(const char *input, const char *cert_path)
+{
+	return package_verify(input, cert_path, false);
+}
+
+int build_package_verify_unload(const char *input, const char *cert_path)
+{
+	return package_verify(input, cert_path, true);
+}
+
+int build_package_import(const char *input, const char *signer_cert,
+			 const char *output, const char *pkey_path,
+			 const char *cert_path)
 {
 	struct upatch upatch = {};
 	int ret;
@@ -442,7 +469,10 @@ int build_package_verify(const char *input, const char *cert_path)
 	if (ret)
 		return ret;
 	ret = upatch_is_unload(&upatch) ? -EINVAL :
-	     verify_payload(&upatch, cert_path);
+	      verify_payload(&upatch, signer_cert);
+	if (!ret)
+		ret = resign_write(&upatch, output, input, input, pkey_path,
+				   cert_path);
 	upatch_close(&upatch);
 	return ret;
 }

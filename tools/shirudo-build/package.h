@@ -40,6 +40,17 @@ int build_package_patch_rodata(const char *input, const char *output,
 				      size_t value_len, const char *pkey_path,
 				      const char *cert_path);
 int build_package_verify(const char *input, const char *cert_path);
+int build_package_verify_unload(const char *input, const char *cert_path);
+
+/*
+ * Verifies the load at input against signer_cert and writes it to output
+ * with its loader and data unchanged, signed with pkey_path and
+ * cert_path, so its payload sha256 stays the one signer_cert signed.
+ * 0, or a negative errno with no output left behind.
+ */
+int build_package_import(const char *input, const char *signer_cert,
+			 const char *output, const char *pkey_path,
+			 const char *cert_path);
 int build_upatch_cli(int argc, const char **argv);
 
 #endif /* SHIRUDO_BUILD_PACKAGE_H */
