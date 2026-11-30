@@ -67,13 +67,13 @@ check_inputs()
 	done
 	check_image_options "$output" "$keys_dir" "$size"
 	require_command readelf 'install binutils (readelf)'
-	require_command ldd 'ldd is required on the operator'
 	require_command llvm-strip 'install LLVM (llvm-strip)'
 	LC_ALL=C readelf -h "$binary" >/dev/null || die 'target binary is not ELF'
 	interpreter=$(elf_interpreter "$binary")
 	if [ -n "$interpreter" ]; then
 		[ "${interpreter:0:1}" = / ] && [ -f "$interpreter" ] ||
 			die "interpreter not found: $interpreter"
+		require_command ldd 'ldd is required for a dynamic binary'
 	fi
 }
 
@@ -127,6 +127,7 @@ stage_extra_binaries()
 			printf '%s\n' "$extra_interpreter" >>"$work/interpreters"
 		fi
 		if LC_ALL=C readelf -d "$extra" | grep '(NEEDED)' >/dev/null; then
+			require_command ldd "ldd is required for a dynamic binary: $extra"
 			LC_ALL=C ldd "$extra" >>"$work/ldd" || die "could not resolve libraries: $extra"
 		fi
 	done
