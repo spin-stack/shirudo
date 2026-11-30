@@ -911,6 +911,22 @@ static void configs_go_last_to_load_and_first_to_unload(void)
 	unit_tmpdir_leave(&tmp);
 }
 
+static void attach_kinds_have_the_names_upatch_get_prints(void)
+{
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_RAW_TRACEPOINT),
+		     "raw_tracepoint");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_KPROBE_MULTI),
+		     "kprobe.multi");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_URETPROBE),
+		     "uretprobe");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_INGRESS),
+		     "tcx/ingress");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_EGRESS),
+		     "tcx/egress");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_EGRESS + 1),
+		     "unknown");
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(prog_specs_take_the_signed_counts),
 	UNIT_CASE(prog_specs_refuse_another_header_count),
@@ -942,6 +958,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(config_binding_names_a_upatch_and_a_pinned_map),
 	UNIT_CASE(config_section_names_its_own_map_and_no_program),
 	UNIT_CASE(configs_go_last_to_load_and_first_to_unload),
+	UNIT_CASE(attach_kinds_have_the_names_upatch_get_prints),
 	{}
 };
 
