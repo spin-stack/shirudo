@@ -116,9 +116,9 @@ settings pin. It holds:
 
 It prints the runtime invocation on standard error, for example
 ``/run/shirudo/runtime/usr/bin/shirudo init`` for a static binary. With
-``--unit-output`` it writes a systemd drop-in for ``shirudo.service``
-that clears ``EnvironmentFile=`` and ``ExecStart=`` and runs the runtime
-binary with ``init``. No drop-in is written for the other units.
+``--unit-output`` it writes a systemd drop-in, for ``shirudo.service``
+and ``shirudo-handover.service`` alike, that clears ``EnvironmentFile=``
+and ``ExecStart=`` and runs the runtime binary with ``init``. No drop-in is written for the other units.
 
 ``ldd`` runs the inputs' dynamic loader on the operator host: pass only
 trusted binaries. Requires ``readelf``, ``ldd`` and ``llvm-strip``.
@@ -242,10 +242,13 @@ generated ``dracut.conf`` that also leaves out the host's drop-ins.
 The check lists the archive with ``lsinitrd`` and fails unless it holds
 the shirudo binary, ``etc/shirudo/keys/cert.der``,
 ``etc/shirudo/shirudo.conf``, ``shirudo-initrd.service`` and its
-enablement, ``systemd-pcrphase-initrd.service`` and
-``etc/initrd-release``. After a build, the script warns when the running
-kernel's command line lacks ``bpf.keyring_unsealed=1`` or
-``dm_verity.keyring_unsealed=1``.
+enablement, ``systemd-pcrphase-initrd.service``,
+``etc/initrd-release``, and the libraries ``systemd-pcrextend`` loads to
+measure the boot phases: ``libtss2-esys``, ``libtss2-mu``,
+``libtss2-rc``, ``libtss2-tcti-device`` and ``libcrypto``. Without
+them the phase unit measures nothing and still succeeds. After a
+build, the script warns when the running kernel's command line lacks
+``bpf.keyring_unsealed=1`` or ``dm_verity.keyring_unsealed=1``.
 
 .. list-table::
    :header-rows: 1

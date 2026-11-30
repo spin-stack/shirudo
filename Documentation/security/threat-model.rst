@@ -1200,9 +1200,34 @@ certificate and the vouched config signers in ``.bpf`` and seals it,
 labels the state, attaches the guards, mounts the runtime image, restores the
 archived upatches and binds the register with exactly one init event.
 The pins and the identity map live under ``/run``, which systemd
-carries across the switch. ``shirudo.service`` then runs ``init`` again
-from the runtime image and adopts the initrd's eventlog record.
-:doc:`/internals/boot-flow` follows the sequence step by step.
+carries across the switch. :doc:`/internals/boot-flow` follows the
+sequence step by step.
+
+Once its run has completed, ``init`` marks ``/run/shirudo/initrd-complete``,
+and ``shirudo-handover.service`` runs ``init`` again from the runtime
+image with the boot's services, after ``sysinit.target``: it checks what
+the initrd left and adopts the initrd's eventlog record. That run
+attaches, enrolls, seals, labels and extends nothing, and a check it
+fails stops no unit, so the boot's services, the first login among
+them, run before its result as they run after a failed one. Its checks
+are userspace checks of state the hooks above already guard; ``shirudo
+status`` makes them again whenever it is asked, every measuring command
+checks the register before it extends it, and a verifier checks the
+register and the PCRs by the TPM's signature (T9), none of which reads
+the handover's result. Until the record is adopted, readers take it from
+``/run/shirudo/eventlog.pending`` beside the eventlog, and the first
+append adopts it.
+
+Without the mark, ``shirudo.service`` runs ``init`` before
+``sysinit.target``. A run the initrd stopped before its config selection
+was pending is finished there, its upatches restored and the register
+bound, before the boot's services start; past that point the selection
+stays pending until a reboot (T12). The mark is sealed state under
+``/run/shirudo``, which only a task with runtime authority creates or
+removes, and ``init`` does not read it: it decides only when the root
+file system runs ``init``. Root that keeps either unit from running, by
+masking it or by mounting over ``/run``, keeps the root file system's
+``init`` from running at all, as it could before the mark (R6, U11).
 
 A kexec would open that window again without closing this boot. It
 hands the machine to a kernel and an initrd of root's choosing with the
@@ -2148,7 +2173,8 @@ U7 The shipped timer units run the host binary
       ``shirudo-map-export.service``,
       ``shirudo-bpm-repo-update.service`` and
       ``shirudo-bpm-tree-sync.service``.
-   :Consequence: Only ``shirudo.service`` receives the drop-in that
+   :Consequence: Only ``shirudo.service`` and
+      ``shirudo-handover.service`` receive the drop-in that
       ``shirudo-gen-runtime --unit-output`` generates. The others start
       ``shirudo`` from the root file system, which has no runtime
       authority: it cannot open the identity pin, so the command fails
