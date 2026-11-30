@@ -302,9 +302,14 @@ never reboots it.
 The reboot is the recovery. At the next boot, ``init`` selects the
 config the record names, pending or not, maps and checks it again,
 records a fresh boot event in the config PCR and completes. It never
-repeats the previous boot's extension. A TPM boot is the TPM's reset
-count: a resume from suspend or a TPM restart keeps it, so neither ends a
-pending activation, and ``init`` run by hand after one records nothing.
+repeats the previous boot's extension. A TPM boot is the TPM, by the
+name of its endorsement key, and its reset count: a resume from suspend
+or a TPM restart keeps it, so neither ends a pending activation, and
+``init`` run by hand after one records nothing. A copy of the disk that
+boots on another TPM starts a TPM boot whatever its reset count, and its
+``init`` takes the copied selection as after a reboot. A record written
+before shirudo named the TPM, schema 1, names none and is compared by
+its reset count alone.
 
 A pending selection is one of three states in which every target
 command except ``shirudo status`` and ``shirudo image status`` refuses,
@@ -332,8 +337,9 @@ warning.
        the one the record names.
      - A reboot.
    * - Another TPM boot, ``ESTALE``
-     - The TPM's reset count differs from the record's, after a TPM
-       reset or ``TPM2_Clear`` without a reboot, or it or the restart
+     - The TPM's endorsement key or reset count differs from the
+       record's, after a TPM reset or ``TPM2_Clear`` without a reboot or
+       on a copy of the disk before its ``init``, or the reset or restart
        count changes while a command reads them.
      - ``init`` records a boot event for the new TPM boot, binds the
        register from the root file system and completes;
@@ -346,9 +352,10 @@ and never after an interruption, a pending or drifted state refuses
 every command but ``status`` and ``image status`` until the TPM boot
 changes, and after a reboot an uninterrupted ``init`` records the boot
 event and admits commands again. On any TPM, a pending activation stays
-pending through every resume and TPM restart until the reset count
-changes. The other theorems take a TPM whose reset count changes only
-between commands and never back to a value it had, and which restarts
+pending through every resume and TPM restart until the TPM boot
+changes. The other theorems take a TPM whose boot changes only between
+commands and never back to one it had, whether by a new reset count or
+onto another TPM, and which restarts
 without a reboot only by a resume between commands. Root can break that
 with a suspend in the middle of a command, a TPM restart or
 ``TPM2_Clear`` (R4 in :doc:`/security/threat-model`); then one activation
