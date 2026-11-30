@@ -18,7 +18,7 @@ set -eu
 base=${1:?usage: stack.sh <base, origin/main>}
 patches="stack pcr11-warning tpm-session eventlog-adoption initrd-handover
 agents-signoff tpm2-tss-libctx libbpf-core-btf cgroup-device tcx
-test-kernel-clang23 config-tpm-boot lockdown-preflight"
+test-kernel-clang23 config-tpm-boot lockdown-preflight gen-runtime-ldd"
 
 git config rerere.enabled true
 git switch -C spinbox "$base"
