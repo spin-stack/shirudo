@@ -17,7 +17,6 @@ libssl-dev
 libtpms-dev
 libtss2-dev
 libzstd-dev
-llvm
 openssl
 perl
 pkg-config
