@@ -117,19 +117,21 @@ int upatch_first_prog_id(const char *name, __u32 *out)
 	ret = upatch_pins_read(name, &pins);
 	if (ret)
 		return ret;
-	if (!pins.nr_xdp_progs)
+	if (!pins.nr_device_progs)
 		return -ENOENT;
-	fd = upatch_xdp_prog_open(name, pins.first_xdp_prog, out);
+	fd = upatch_device_prog_open(name, pins.first_device_prefix,
+				     pins.first_device_prog, out);
 	if (fd < 0)
 		return fd;
 	close(fd);
 	return *out ? 0 : -EINVAL;
 }
 
-struct xdp_links {
-	char	device[IF_NAMESIZE + 16];
-	__u32	lowest;
-	__u32	live;
+struct device_links {
+	char		device[IF_NAMESIZE + 16];
+	const char	*kind;
+	__u32		lowest;
+	__u32		live;
 };
 
 struct link_info_walk {
@@ -163,22 +165,42 @@ int upatch_each_link_info(const char *name,
 	return upatch_each_link(name, read_link_info, &w);
 }
 
-static int note_xdp_link(__u32 index, const char *pin,
-			 const struct bpf_link_info *info, void *ctx)
+/* The kind and device of a per-device link; NULL and 0 for any other. */
+static void device_link_site(const struct bpf_link_info *info,
+			     const char **kind, __u32 *ifindex)
 {
-	struct xdp_links *l = ctx;
-	char name[IF_NAMESIZE];
+	*kind = NULL;
+	*ifindex = 0;
+	if (info->type == BPF_LINK_TYPE_XDP) {
+		*kind = "xdp";
+		*ifindex = info->xdp.ifindex;
+	} else if (info->type == BPF_LINK_TYPE_TCX) {
+		*kind = info->tcx.attach_type == BPF_TCX_INGRESS ?
+			"tcx/ingress" : "tcx/egress";
+		*ifindex = info->tcx.ifindex;
+	}
+}
 
+static int note_device_link(__u32 index, const char *pin,
+			    const struct bpf_link_info *info, void *ctx)
+{
+	struct device_links *l = ctx;
+	char name[IF_NAMESIZE];
+	const char *kind;
+	__u32 ifindex;
+
+	device_link_site(info, &kind, &ifindex);
 	/* The kernel clears the ifindex when the device goes away. */
-	if (info->type != BPF_LINK_TYPE_XDP || !info->xdp.ifindex)
+	if (!ifindex)
 		return 0;
 	if (!l->live || index < l->lowest) {
 		l->lowest = index;
-		if (if_indextoname(info->xdp.ifindex, name)) {
+		l->kind = kind;
+		if (if_indextoname(ifindex, name)) {
 			if (strscpy(l->device, name, sizeof(l->device)) < 0)
 				return -E2BIG;
 		} else if (strsprintf(l->device, sizeof(l->device), "ifindex:%u",
-				      info->xdp.ifindex) < 0) {
+				      ifindex) < 0) {
 			return -E2BIG;
 		}
 	}
@@ -186,21 +208,24 @@ static int note_xdp_link(__u32 index, const char *pin,
 	return 0;
 }
 
-static int xdp_location(const char *name, char *out, size_t cap)
+static int device_location(const char *name, const struct upatch_pins *pins,
+			   char *out, size_t cap)
 {
-	struct xdp_links links = {};
+	struct device_links links = {};
 	int ret, n;
 
-	ret = upatch_each_link_info(name, note_xdp_link, &links);
+	ret = upatch_each_link_info(name, note_device_link, &links);
 	if (ret)
 		return ret;
 	if (!links.live)
-		n = strsprintf(out, cap, "xdp (waiting for a device)");
+		n = strsprintf(out, cap, "%s (waiting for a device)",
+			       strcmp(pins->first_device_prefix,
+				      TCX_PROG_PIN_PREFIX) ? "xdp" : "tcx");
 	else if (links.live == 1)
-		n = strsprintf(out, cap, "xdp/%s", links.device);
+		n = strsprintf(out, cap, "%s/%s", links.kind, links.device);
 	else
-		n = strsprintf(out, cap, "xdp/%s (+%u)", links.device,
-			       links.live - 1);
+		n = strsprintf(out, cap, "%s/%s (+%u)", links.kind,
+			       links.device, links.live - 1);
 	return n < 0 ? -E2BIG : 0;
 }
 
@@ -350,8 +375,8 @@ int upatch_resolve_location(struct btf *vbtf, const char *name,
 	ret = upatch_pins_read(name, &pins);
 	if (ret)
 		return ret;
-	if (pins.nr_xdp_progs)
-		return xdp_location(name, out, cap);
+	if (pins.nr_device_progs)
+		return device_location(name, &pins, out, cap);
 	link_fd = upatch_open_first_link(name);
 	if (link_fd < 0)
 		return link_fd;
@@ -515,11 +540,13 @@ void upatch_loaded_at(const char *name, char *out, size_t cap)
 	out[0] = '\0';
 	if (upatch_pin_path(dir, sizeof(dir), name, NULL))
 		return;
-	/* Later XDP links change the directory's ctime; a program pin stays. */
+	/* Later device links change the directory's ctime; a program pin stays. */
 	if (upatch_pins_read(name, &pins))
 		return;
-	if (pins.nr_xdp_progs &&
-	    upatch_xdp_prog_pin(dir, sizeof(dir), name, pins.first_xdp_prog))
+	if (pins.nr_device_progs &&
+	    upatch_device_prog_pin(dir, sizeof(dir), name,
+				   pins.first_device_prefix,
+				   pins.first_device_prog))
 		return;
 	if (stat(dir, &st) != 0)
 		return;

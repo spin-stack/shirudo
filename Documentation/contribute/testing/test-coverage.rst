@@ -258,6 +258,12 @@ signed config image.
        that is no jar, a jar without a ``Premain-Class``, ``--java``
        alone, rodata on a Java upatch and a header relabelled BPF are
        refused
+   * - ``t3015-tcx-metadata``
+     - Every device-class mask of ``tcx/ingress`` and ``tcx/egress``
+       signs with its direction and parses back, bit 4 fails, an object
+       input keeps it, and ``tc``, ``classifier``, ``action``,
+       ``tc/*``, a tcx section without a direction or a mask and a
+       malformed mask are refused
    * - ``t3101-target-fixtures``
      - Prebuilt fixtures load and unload, foreign and own-keyring
        fixtures are refused, a map fixture exports
@@ -375,6 +381,19 @@ signed config image.
        call. The ``fmod_ret.s`` program fails the one call it is written
        for, the caller gets its error, the other two programs see that
        call, another call runs, and the unload detaches all three
+   * - ``t3121-tcx``
+     - A ``tcx/egress/2`` upatch attaches to the host end of a veth pair
+       whose peer is in another namespace, alone on its egress chain and
+       not on ingress, drops a datagram with DSCP 21 and passes others,
+       names ``tcx/egress/<device>`` as its location, and leaves nothing
+       after unload. Root cannot take the program's descriptor by id
+       (``ObjGet``) or create, detach or replace a tcx link on the
+       device, and the chain stays as it was. Loaded with no device it
+       waits, ``status`` lists a device added later under
+       ``XdpCovered`` as ``not attached`` until ``upatch reconcile``
+       attaches it, and a second pass adds no pin or event. A device
+       that goes away loses its link pin, the program pin stays, and a
+       repeated ``init`` adds no event
 
 ``tpm`` (4)
 ~~~~~~~~~~~
@@ -712,6 +731,12 @@ signed config image.
        renamed or opened, and the second mount is not unmounted,
        remounted or mounted over; each refusal is counted, and nothing
        reaches the namespace of ``init``
+   * - ``t6160-cgroup-device``
+     - Unsigned cgroup device filters of runc's shape and constant ones
+       load, attach to a cgroup and decide its opens; a device program
+       with a call, a map load, a stack read, the context pointer in
+       its verdict, a jump back or CO-RE records is refused and counted
+       as ``LoadNotLoader``; a device program attaches as no other type
 
 ``bpm`` (7)
 ~~~~~~~~~~~
@@ -1066,7 +1091,7 @@ OCI registry. The macOS workflow checks the Lima template with
 Unit suites and fuzz targets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The unit suites in :src:`testing/unit/` cover 45 of the modules in
+The unit suites in :src:`testing/unit/` cover 46 of the modules in
 :src:`util/`: ``attest``, ``bpm_cleanup``, ``bpm_install``, ``bpm_oci``,
 ``bpm_package``, ``bpm_state``,
 ``bpm_tree``, ``bpm_tree_overlap``, ``bpm_tree_state``, ``chain``,
@@ -1076,7 +1101,7 @@ The unit suites in :src:`testing/unit/` cover 45 of the modules in
 ``keepalive``, ``keepalive_quote``, ``kernel_build_id``,
 ``kernel_prereq``, ``kernel_release``, ``keys``, ``log``, ``measured``,
 ``options``,
-``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``timefmt``, ``upatch``,
+``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``tcx``, ``timefmt``, ``upatch``,
 ``upatch_decode``, ``upatch_pins``, ``upatch_resolve``, ``upatch_verify``
 and ``xdp``, and
 ``overflow`` the arithmetic of
