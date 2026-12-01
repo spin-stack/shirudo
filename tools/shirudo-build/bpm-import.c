@@ -136,6 +136,39 @@ struct bpm_import {
 	size_t n_upatches;
 };
 
+/* The directory that holds the entry path names, and the entry's name. */
+static int entry_stat(const char *path, struct stat *dir, const char **base)
+{
+	const char *slash = strrchr(path, '/');
+	char parent[PATH_MAX] = ".";
+	size_t len;
+
+	*base = slash ? slash + 1 : path;
+	if (slash) {
+		len = slash == path ? 1 : (size_t)(slash - path);
+		if (len >= sizeof(parent))
+			return -ENAMETOOLONG;
+		memcpy(parent, path, len);
+		parent[len] = '\0';
+	}
+	return stat(parent, dir) ? -errno : 0;
+}
+
+/*
+ * Whether a and b name one entry of one directory. The package and the
+ * report land by rename(), which replaces the entry itself and follows
+ * no symbolic link, so only the same entry reached twice is one file.
+ */
+static bool same_entry(const char *a, const char *b)
+{
+	const char *base_a, *base_b;
+	struct stat dir_a, dir_b;
+
+	return !entry_stat(a, &dir_a, &base_a) &&
+	       !entry_stat(b, &dir_b, &base_b) && !strcmp(base_a, base_b) &&
+	       dir_a.st_dev == dir_b.st_dev && dir_a.st_ino == dir_b.st_ino;
+}
+
 static int import_parse(struct bpm_import *im, int argc, const char **argv)
 {
 	struct opt_parser p;
@@ -187,6 +220,12 @@ static int import_parse(struct bpm_import *im, int argc, const char **argv)
 	    !hex_is_lower(hex, 64)) {
 		opt_usage(&p, "--package-digest %s is not sha256:<64 lowercase hex>",
 			  im->package_digest);
+		return EXIT_USAGE;
+	}
+	if (im->report && strcmp(im->report, "-") &&
+	    same_entry(im->report, im->output)) {
+		opt_usage(&p, "--report %s is the file -o %s names",
+			  im->report, im->output);
 		return EXIT_USAGE;
 	}
 	return 0;
