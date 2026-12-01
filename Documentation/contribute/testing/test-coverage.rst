@@ -1152,7 +1152,8 @@ unit tests offline with the pinned Rust toolchain.
        ``cert.der`` other than ``--signer-cert``, one upatch another key
        signed, a header name other than the signed one, a upatch without
        a signed name and two upatches of one signed name are refused,
-       with neither package nor report written.
+       with neither package nor report written, and so is a ``--report``
+       that is the file ``-o`` names.
    * - ``t7015-bpm-tree-merge``
      - ``bpm tree create --merge-from`` publishes a merged tree whose
        first generation names its sources, each with a cursor at 0, a
