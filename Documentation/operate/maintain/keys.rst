@@ -111,7 +111,9 @@ table lists every key.
 The BPF signing keys and the config signing key are ML-DSA-87 keys from
 ``shirudo genkey``. The config signing key may be one of the BPF signing
 keys or a separate key. Keep the private signing keys on the operator
-host. A target needs none, and ``shirudo status --show-full`` on a
+host. A signer that holds a key in memory passes it to ``shirudo-build``
+on an inherited descriptor with ``--key-fd``, so that the key is never
+written to a file (:doc:`/reference/cli/build`). A target needs none, and ``shirudo status --show-full`` on a
 target reports ``keys/signing_key.pem absent``.
 
 What can change when
