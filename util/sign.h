@@ -45,4 +45,19 @@ int cms_sign(struct sign_io *io,
  */
 int open_signing_key(const char *pkey_path);
 
+/*
+ * The key path a command passes for the key --key-fd read: a key on a
+ * descriptor has no path, and cms_sign() knows this one by its address.
+ */
+extern const char *const sign_key_fd;
+
+/*
+ * Reads the PEM private key on the inherited descriptor value names,
+ * once, and closes it; the key stays in the process, which shirudo-build
+ * locks in memory, until it exits. 0, or -errno logged: -EBADF for a
+ * descriptor that is not open or not readable, -EINVAL for one that
+ * holds no private key, -EALREADY after an earlier call.
+ */
+int sign_key_read_fd(const char *value);
+
 #endif /* SHIRUDO_SIGN_H */

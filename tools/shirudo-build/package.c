@@ -28,6 +28,7 @@
 #include <shirudo/upatch.h>
 
 #include "bpf/lib/serializer.h"
+#include "bpm.h"
 #include "bpm_package.h"
 #include "elf_target.h"
 #include "io.h"
@@ -486,6 +487,7 @@ enum rewrite_opt {
 	REWRITE_DATA_RANGE,
 	REWRITE_KEYS_DIR,
 	REWRITE_KEY,
+	REWRITE_KEY_FD,
 	REWRITE_CERT,
 };
 
@@ -499,6 +501,8 @@ static const struct opt_spec rewrite_opts[] = {
 		"read signing_key.pem and cert.der from <dir>" },
 	[REWRITE_KEY] = { "--key", 0, 0, "<signing_key.pem>",
 		"the signing key, over --keys-dir" },
+	[REWRITE_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n>, over --keys-dir" },
 	[REWRITE_CERT] = { "--cert", 0, 0, "<cert.der>",
 		"the certificate, over --keys-dir" },
 };
@@ -542,7 +546,7 @@ static int parse_data_range(const char *range, struct data_range *out)
 int build_upatch_cli(int argc, const char **argv)
 {
 	const char *keys_dir = NULL, *original = NULL, *modified = NULL;
-	const char *output = NULL;
+	const char *output = NULL, *key_fd = NULL;
 	const char *pkey = SIGNING_KEY_PATH;
 	const char *cert = CERT_PATH;
 	struct data_range ranges[16] = {};
@@ -579,6 +583,9 @@ int build_upatch_cli(int argc, const char **argv)
 			break;
 		case REWRITE_KEY:
 			pkey = p.value;
+			break;
+		case REWRITE_KEY_FD:
+			key_fd = p.value;
 			break;
 		case REWRITE_CERT:
 			cert = p.value;
@@ -620,6 +627,11 @@ int build_upatch_cli(int argc, const char **argv)
 				return 2;
 			cert = cert_buf;
 		}
+	}
+	if (key_fd) {
+		ret = build_key_fd(&p, REWRITE_KEY, key_fd, &pkey);
+		if (ret)
+			return ret;
 	}
 	ret = build_package_resign(original, modified, output,
 				   ranges, nr_ranges, pkey, cert);
