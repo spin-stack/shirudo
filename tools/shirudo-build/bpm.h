@@ -179,6 +179,16 @@ int build_tree_fetch_sealed(struct bpm_oci_client *c, const char *repository,
 
 int build_check_keys(const char *pkey, const char *cert);
 
+struct opt_parser;
+
+/*
+ * --key-fd <value> of a command whose --key is key_opt: reads the key on
+ * that descriptor and points *pkey at it. EXIT_USAGE when --key is given
+ * too, 1 when the descriptor gives no key, else 0.
+ */
+int build_key_fd(struct opt_parser *p, int key_opt, const char *value,
+		 const char **pkey);
+
 /*
  * Downloads the package layer of the manifest at reference, an
  * oci://host/repository:tag, into a new file made from the mkstemp()

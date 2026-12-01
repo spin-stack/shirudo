@@ -11,7 +11,8 @@ usage()
 	cat <<'EOF'
 usage: shirudo image build <filesystem.img> -o <prefix>
        [--kind config|runtime] [--keys-dir <dir>]
-       [--key <private.pem>] [--cert <cert.der>] [--salt <64-hex>]
+       [--key <private.pem> | --key-fd <n>] [--cert <cert.der>]
+       [--salt <64-hex>]
 
 Use veritysetup to build the hash tree, then sign its root with shirudo-build.
 Writes <prefix>.img, <prefix>.verity, <prefix>.roothash and <prefix>.p7s.
@@ -26,6 +27,7 @@ parse_args()
 		-o|--output) output=${2:?}; shift 2 ;;
 		--keys-dir) keys_dir=${2:?}; shift 2 ;;
 		--key) key=${2:?}; shift 2 ;;
+		--key-fd) key_fd=${2:?}; shift 2 ;;
 		--cert) cert=${2:?}; shift 2 ;;
 		--salt) salt=${2:?}; shift 2 ;;
 		--kind) kind=${2:?}; shift 2 ;;
@@ -54,7 +56,12 @@ check_inputs()
 	for suffix in .img .verity .roothash .p7s; do
 		require_new_output "$output$suffix"
 	done
-	key=${key:-$keys_dir/signing_key.pem}
+	if [ -n "$key_fd" ]; then
+		[ -z "$key" ] || die '--key and --key-fd name the same key; give one'
+		key_option=(--key-fd "$key_fd")
+	else
+		key_option=(--key "${key:-$keys_dir/signing_key.pem}")
+	fi
 	cert=${cert:-$keys_dir/cert.der}
 	check_filesystem_size "$input"
 }
@@ -101,7 +108,7 @@ format_and_sign()
 	[[ $root =~ ^[0-9a-f]{64}$ ]] || die 'veritysetup returned an invalid root hash'
 	printf '%s' "$root" >"$work/image.roothash"
 	"$builder" image sign-root "$work/image.roothash" -o "$work/image.p7s" \
-		--key "$key" --cert "$cert"
+		"${key_option[@]}" --cert "$cert"
 	"$builder" image verify "$work/image" --cert "$cert" >"$work/verified-root"
 }
 
@@ -141,6 +148,8 @@ main()
 input=
 output=
 key=
+key_fd=
+key_option=()
 cert=
 salt=
 kind=config

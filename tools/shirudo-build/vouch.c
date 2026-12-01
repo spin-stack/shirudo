@@ -34,6 +34,7 @@ enum vouch_opt {
 	VOUCH_OUTPUT,
 	VOUCH_KEYS_DIR,
 	VOUCH_KEY,
+	VOUCH_KEY_FD,
 	VOUCH_CERT,
 };
 
@@ -44,6 +45,8 @@ static const struct opt_spec vouch_opts[] = {
 		"read signing_key.pem and cert.der from <dir>" },
 	[VOUCH_KEY] = { "--key", 0, 0, "<signing_key.pem>",
 		"the signing key (overrides --keys-dir)" },
+	[VOUCH_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n> (overrides --keys-dir)" },
 	[VOUCH_CERT] = { "--cert", 0, 0, "<cert.der>",
 		"the signing certificate (overrides --keys-dir)" },
 };
@@ -55,7 +58,7 @@ static const struct help_section vouch_sections[] = {
 static const struct help vouch_help = {
 	.usage	    = "shirudo keys vouch <cert.der> [-o <file>] "
 		      "[--keys-dir <dir>]\n"
-		      "                          [--key <signing_key.pem>] "
+		      "                          [--key <signing_key.pem> | --key-fd <n>] "
 		      "[--cert <cert.der>]",
 	.summary    = "Sign a vouch for another operator's certificate with "
 		      "this operator's key,\nfor `shirudo keys add --vouch` on "
@@ -106,6 +109,7 @@ int build_keys_vouch(int argc, const char **argv)
 {
 	const char *pkey = SIGNING_KEY_PATH, *cert = CERT_PATH;
 	const char *keys_dir_arg = NULL, *input = NULL, *output = NULL;
+	const char *key_fd = NULL;
 	__u8 *der = NULL, *own = NULL, *payload = NULL;
 	size_t der_sz = 0, own_sz = 0, payload_sz = 0;
 	struct sign_io io = {};
@@ -132,6 +136,10 @@ int build_keys_vouch(int argc, const char **argv)
 			pkey = p.value;
 			pkey_explicit = 1;
 			break;
+		case VOUCH_KEY_FD:
+			key_fd = p.value;
+			pkey_explicit = 1;
+			break;
 		case VOUCH_CERT:
 			cert = p.value;
 			cert_explicit = 1;
@@ -153,6 +161,11 @@ int build_keys_vouch(int argc, const char **argv)
 	if (!input) {
 		opt_usage(&p, "takes <cert.der>");
 		return EXIT_USAGE;
+	}
+	if (key_fd) {
+		ret = build_key_fd(&p, VOUCH_KEY, key_fd, &pkey);
+		if (ret)
+			return ret;
 	}
 	keys_dir = keys_dir_resolve(keys_dir_arg);
 	if (keys_dir) {

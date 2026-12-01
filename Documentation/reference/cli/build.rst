@@ -23,13 +23,13 @@ Usage
 
    shirudo build <input> [-o <output> | --output <output>] [--name <name>]
                  [--keys-dir <dir> | --keys-dir=<dir>]
-                 [--key <signing-key>] [--cert <certificate>]
+                 [--key <signing-key> | --key-fd <n>] [--cert <certificate>]
                  [--vmlinux <vmlinux-h>] [--extra-cflags <flags>]
                  [--emit-artifacts]
    shirudo build --unload <name> [-o <output> | --output <output>]
                  [--payload-sha256 <digest> [--java]]
                  [--keys-dir <dir> | --keys-dir=<dir>]
-                 [--key <signing-key>] [--cert <certificate>]
+                 [--key <signing-key> | --key-fd <n>] [--cert <certificate>]
    shirudo build --help
    shirudo-build --help
 
@@ -50,11 +50,12 @@ Description
 Building a upatch
 ~~~~~~~~~~~~~~~~~
 
-#. The helper resolves the signing key and the certificate: ``--key`` and
-   ``--cert``, else ``signing_key.pem`` and ``cert.der`` in the keys
-   directory, which is ``--keys-dir``, else ``$SHIRUDO_KEYS_DIR``, else
-   ``/var/lib/shirudo/keys``. The key must be a regular file with mode
-   0600 and the certificate readable.
+#. The helper resolves the signing key and the certificate: ``--key`` or
+   ``--key-fd``, and ``--cert``, else ``signing_key.pem`` and
+   ``cert.der`` in the keys directory, which is ``--keys-dir``, else
+   ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``. A key file must
+   be a regular file with mode 0600 and the certificate readable. A key
+   on a descriptor never touches a file system.
 #. It selects the output: ``-o``, else the input path with a trailing
    ``.c``, ``.o`` or ``.jar`` replaced by ``.upatch``, beside the input
    (``fix.bpf.c`` becomes ``fix.bpf.upatch``, ``agent.jar``
@@ -138,10 +139,12 @@ tooling call:
 .. code-block:: none
 
    shirudo-build image sign-root <root-hash-file> -o <signature>
-                 [--keys-dir <dir>] [--key <signing-key>] [--cert <certificate>]
+                 [--keys-dir <dir>] [--key <signing-key> | --key-fd <n>]
+                 [--cert <certificate>]
    shirudo-build upatch rewrite-rodata <original> <modified> -o <output>
                  --data-range <offset>:<length> [--data-range ...]
-                 [--keys-dir <dir>] [--key <signing-key>] [--cert <certificate>]
+                 [--keys-dir <dir>] [--key <signing-key> | --key-fd <n>]
+                 [--cert <certificate>]
 
 ``image sign-root`` signs the 64 lowercase hexadecimal characters of a
 dm-verity root hash. ``shirudo-gen-verity`` calls it. ``upatch
@@ -175,6 +178,14 @@ Options
      - ``<signing-key>``
      - from the keys directory
      - Private key, PEM, mode 0600. Overrides ``--keys-dir``.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - Private key, PEM, read once from the inherited descriptor ``<n>``,
+       a file or a pipe, which the helper then closes. Overrides
+       ``--keys-dir``; ``--key`` with it is a usage error. A descriptor
+       that is not open, not readable or holds no private key fails
+       with status 1 before anything is written.
    * - ``--cert``
      - ``<certificate>``
      - from the keys directory
