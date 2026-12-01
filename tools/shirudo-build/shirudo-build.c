@@ -41,6 +41,7 @@ enum build_opt {
 	BUILD_NAME,
 	BUILD_KEYS_DIR,
 	BUILD_KEY,
+	BUILD_KEY_FD,
 	BUILD_CERT,
 	BUILD_VMLINUX,
 	BUILD_EXTRA_CFLAGS,
@@ -64,6 +65,8 @@ static const struct opt_spec build_opts[] = {
 	[BUILD_KEY] = { "--key", 0, 0, "<signing_key.pem>",
 		"the signing key, over --keys-dir (default "
 		SIGNING_KEY_PATH ")" },
+	[BUILD_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n>, over --keys-dir" },
 	[BUILD_CERT] = { "--cert", 0, 0, "<cert.der>",
 		"the certificate, over --keys-dir (default " CERT_PATH ")" },
 	[BUILD_VMLINUX] = { "--vmlinux", 0, 0, "<vmlinux.h>",
@@ -172,16 +175,32 @@ static int compile_to_temp(const char *source, const char *vmlinux_h,
 	return 0;
 }
 
+int build_key_fd(struct opt_parser *p, int key_opt, const char *value,
+		 const char **pkey)
+{
+	if (opt_given(p, key_opt)) {
+		opt_usage(p, "--key and --key-fd name the same key; give one");
+		return EXIT_USAGE;
+	}
+	if (sign_key_read_fd(value))
+		return 1;
+	*pkey = sign_key_fd;
+	return 0;
+}
+
 int build_check_keys(const char *pkey, const char *cert)
 {
-	int fd = open_signing_key(pkey);
+	int fd;
 
-	if (fd < 0) {
-		if (fd != -EPERM)
-			pr_err("run `shirudo genkey` on the operator (or pass --key).");
-		return 1;
+	if (pkey != sign_key_fd) {
+		fd = open_signing_key(pkey);
+		if (fd < 0) {
+			if (fd != -EPERM)
+				pr_err("run `shirudo genkey` on the operator (or pass --key).");
+			return 1;
+		}
+		close(fd);
 	}
-	close(fd);
 	if (access(cert, R_OK) != 0) {
 		pr_err("cert not readable: %s: %s",
 		       cert, strerror(errno));
@@ -195,6 +214,7 @@ static int build_upatch_main(int argc, const char **args,
 			     struct uprobe_source *usrc)
 {
 	const char *pkey = SIGNING_KEY_PATH;
+	const char *key_fd = NULL;
 	const char *payload_sha256_hex = NULL;
 	const char *cert = CERT_PATH;
 	const char *keys_dir_arg = NULL;
@@ -236,6 +256,10 @@ static int build_upatch_main(int argc, const char **args,
 			break;
 		case BUILD_KEY:
 			pkey = p.value;
+			pkey_explicit = 1;
+			break;
+		case BUILD_KEY_FD:
+			key_fd = p.value;
 			pkey_explicit = 1;
 			break;
 		case BUILD_CERT:
@@ -310,6 +334,11 @@ static int build_upatch_main(int argc, const char **args,
 	    (unload_name || name_has_suffix(input, strlen(input), ".jar"))) {
 		opt_usage(&p, "--sysroot and --uprobe-file go with a .bpf.c or .bpf.o input");
 		return EXIT_USAGE;
+	}
+	if (key_fd) {
+		ret = build_key_fd(&p, BUILD_KEY, key_fd, &pkey);
+		if (ret)
+			return ret;
 	}
 
 	keys_dir = keys_dir_resolve(keys_dir_arg);

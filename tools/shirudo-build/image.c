@@ -41,6 +41,7 @@ enum image_sign_opt {
 	IMAGE_SIGN_OUTPUT,
 	IMAGE_SIGN_KEYS_DIR,
 	IMAGE_SIGN_KEY,
+	IMAGE_SIGN_KEY_FD,
 	IMAGE_SIGN_CERT,
 };
 
@@ -51,6 +52,8 @@ static const struct opt_spec image_sign_opts[] = {
 		"read signing_key.pem and cert.der from <dir>" },
 	[IMAGE_SIGN_KEY] = { "--key", 0, 0, "<private.pem>",
 		"the signing key, over --keys-dir" },
+	[IMAGE_SIGN_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n>, over --keys-dir" },
 	[IMAGE_SIGN_CERT] = { "--cert", 0, 0, "<cert.der>",
 		"the certificate, over --keys-dir" },
 };
@@ -63,7 +66,7 @@ static const struct help image_help = {
 	.usage	    = "shirudo image build <filesystem.img> -o <prefix> "
 		      "[--kind config|runtime]\n"
 		      "                     [--keys-dir <dir>] "
-		      "[--key <private.pem>] [--cert <cert.der>]\n"
+		      "[--key <private.pem> | --key-fd <n>] [--cert <cert.der>]\n"
 		      "                     [--salt <64-hex>]\n"
 		      "       shirudo image verify <prefix> --cert <cert.der>",
 	.summary    = "build writes <prefix>.img, .verity, .roothash and .p7s "
@@ -303,7 +306,7 @@ static int image_verify_cmd(int argc, const char **argv)
 static int image_sign_root_cmd(int argc, const char **argv)
 {
 	char pkey_path[PATH_MAX], cert_path[PATH_MAX];
-	const char *input = NULL, *signature = NULL;
+	const char *input = NULL, *signature = NULL, *key_fd = NULL;
 	const char *pkey = SIGNING_KEY_PATH;
 	const char *cert = CERT_PATH;
 	const char *keys_dir = NULL;
@@ -321,6 +324,9 @@ static int image_sign_root_cmd(int argc, const char **argv)
 			break;
 		case IMAGE_SIGN_KEY:
 			pkey = p.value;
+			break;
+		case IMAGE_SIGN_KEY_FD:
+			key_fd = p.value;
 			break;
 		case IMAGE_SIGN_CERT:
 			cert = p.value;
@@ -353,6 +359,11 @@ static int image_sign_root_cmd(int argc, const char **argv)
 			pkey = pkey_path;
 		if (!opt_given(&p, IMAGE_SIGN_CERT))
 			cert = cert_path;
+	}
+	if (key_fd) {
+		ret = build_key_fd(&p, IMAGE_SIGN_KEY, key_fd, &pkey);
+		if (ret)
+			return ret;
 	}
 	ret = sign_root(input, signature, pkey, cert);
 	if (ret)

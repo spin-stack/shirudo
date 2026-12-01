@@ -49,6 +49,7 @@ BUILD_BUG_ON(BPM_BUILD_MAX_ENTRIES > TREE_MAX_OPS);
 enum tree_append_opt {
 	TREE_APPEND_KEYS_DIR,
 	TREE_APPEND_KEY,
+	TREE_APPEND_KEY_FD,
 	TREE_APPEND_CERT,
 	TREE_APPEND_PREVIOUS_CERT,
 	TREE_APPEND_TREE_ID,
@@ -63,6 +64,8 @@ static const struct opt_spec tree_append_opts[] = {
 		"read signing_key.pem and cert.der from <dir>" },
 	[TREE_APPEND_KEY] = { "--key", 0, 0, "<signing_key.pem>",
 		"the signing key, over --keys-dir" },
+	[TREE_APPEND_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n>, over --keys-dir" },
 	[TREE_APPEND_CERT] = { "--cert", 0, 0, "<cert.der>",
 		"the certificate, over --keys-dir" },
 	[TREE_APPEND_PREVIOUS_CERT] = { "--previous-cert", 0, 0, "<cert.der>",
@@ -1281,6 +1284,7 @@ static int tree_append_parse(struct tree_append *ta, int argc,
 			     const char **argv)
 {
 	int opt, op_delete = false;
+	const char *key_fd = NULL;
 	struct opt_parser p;
 	__u64 n_ops;
 
@@ -1293,6 +1297,9 @@ static int tree_append_parse(struct tree_append *ta, int argc,
 			break;
 		case TREE_APPEND_KEY:
 			ta->key = p.value;
+			break;
+		case TREE_APPEND_KEY_FD:
+			key_fd = p.value;
 			break;
 		case TREE_APPEND_CERT:
 			ta->cert = p.value;
@@ -1353,7 +1360,7 @@ static int tree_append_parse(struct tree_append *ta, int argc,
 		return EXIT_USAGE;
 	}
 	ta->unload = op_delete;
-	return 0;
+	return key_fd ? build_key_fd(&p, TREE_APPEND_KEY, key_fd, &ta->key) : 0;
 }
 
 static int tree_append_signing_keys(struct tree_append *ta)

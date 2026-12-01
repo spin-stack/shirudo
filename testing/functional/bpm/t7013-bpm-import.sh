@@ -337,4 +337,19 @@ test_expect_success 'bpm import refuses a --report that is the file -o names' '
 	test ! -e "$WORK/same.bee" && ! ls "$WORK"/same.bee.* 2>/dev/null
 '
 
+test_expect_success 'bpm import signs with the key on a descriptor' '
+	mkdir "$WORK/certonly" &&
+	cp "$WORK/install/cert.der" "$WORK/certonly/cert.der" &&
+	"$S" bpm import "oci://$REGISTRY/ns/t7013:1.0.0" \
+		--package-digest "$DIGEST" \
+		--index-cert "$WORK/publisher/cert.der" \
+		--signer-cert "$WORK/publisher/cert.der" \
+		--keys-dir "$WORK/certonly" --key-fd 3 -o "$WORK/fd.bee" \
+		3<"$WORK/install/signing_key.pem" >&2 &&
+	mkdir "$WORK/out-fd" &&
+	tar -xzf "$WORK/fd.bee" -C "$WORK/out-fd" &&
+	split_upatch "$WORK/out-fd/$PKG/upatches/t7013-a.upatch" "$WORK/fd-a" &&
+	cms_verify "$WORK/fd-a" "$WORK/install.pem"
+'
+
 test_done
