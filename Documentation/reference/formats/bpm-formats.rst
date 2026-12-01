@@ -372,7 +372,8 @@ signed again, so that a policy can refuse a upatch without parsing it:
    * - ``upatches``
      - One object per load, in the order of the archive.
    * - ``upatches[].name``
-     - The signed name of the upatch.
+     - The signed name of the upatch, which its header carries as well.
+       No two upatches of a package share one.
    * - ``upatches[].payload_type``
      - ``bpf`` or ``java``.
    * - ``upatches[].payload_sha256``
