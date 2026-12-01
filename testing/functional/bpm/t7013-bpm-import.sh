@@ -9,8 +9,8 @@
 # manifest other than the pinned one, a cert.der other than --signer-cert,
 # one upatch signed by another key, a header name other than the signed
 # one, a upatch without a signed name and two upatches of one signed name
-# are refused, and nothing is written for them. t7117 loads the import on
-# a target.
+# are refused, and nothing is written for them; so is a --report that is
+# the file -o names. t7117 loads the import on a target.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -322,6 +322,19 @@ test_expect_success 'bpm import refuses two upatches of one signed name' '
 	refused ns-twin "$DIGEST_TWIN" twin-import &&
 	grep -q "upatches/t7013-a.upatch and upatches/t7013-b.upatch both carry the signed name t7013-a" \
 		"$WORK/twin-import.err"
+'
+
+test_expect_success 'bpm import refuses a --report that is the file -o names' '
+	! "$S" bpm import "oci://$REGISTRY/ns/t7013:1.0.0" \
+		--package-digest "$DIGEST" \
+		--index-cert "$WORK/publisher/cert.der" \
+		--signer-cert "$WORK/publisher/cert.der" \
+		--keys-dir "$WORK/install" -o "$WORK/same.bee" \
+		--report "$WORK/../$(basename "$WORK")/same.bee" \
+		>/dev/null 2>"$WORK/same.err" &&
+	cat "$WORK/same.err" >&2 &&
+	grep -q "is the file -o .*same.bee names" "$WORK/same.err" &&
+	test ! -e "$WORK/same.bee" && ! ls "$WORK"/same.bee.* 2>/dev/null
 '
 
 test_done
