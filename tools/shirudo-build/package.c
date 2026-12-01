@@ -28,6 +28,7 @@
 #include <shirudo/upatch.h>
 
 #include "bpf/lib/serializer.h"
+#include "bpm.h"
 #include "bpm_package.h"
 #include "elf_target.h"
 #include "io.h"
@@ -172,6 +173,87 @@ static int verify_payload(const struct upatch *u,
 	return ret;
 }
 
+/*
+ * Signs the loader and the data of u again with the key at pkey_path and
+ * writes them under the header u carries, so the payload digest stays
+ * the one u was signed for. output is refused when it is original or
+ * modified under another name.
+ */
+static int resign_write(const struct upatch *u, const char *output,
+			const char *original, const char *modified,
+			const char *pkey_path, const char *cert_path)
+{
+	char name[UPATCH_NAME_MAX + 1];
+	__u32 loader_off, sig_off, data_off, end;
+	struct upatch_header hdr;
+	struct sign_io sio = {};
+	__u8 *sig_buf;
+	bool wrote = false;
+	int fd = -1;
+	int ret;
+
+	sig_buf = xmalloc(MAX_SIG_SIZE);
+	if (!sig_buf)
+		return -ENOMEM;
+	sio.insns = upatch_loader(u);
+	sio.insns_sz = u->hdr.loader_insns_len;
+	sio.data = upatch_data(u);
+	sio.data_sz = u->hdr.data_len;
+	sio.signature = sig_buf;
+	sio.signature_sz = MAX_SIG_SIZE;
+	ret = cms_sign(&sio, pkey_path, cert_path);
+	if (ret)
+		goto out;
+	loader_off = sizeof(hdr);
+	if (check_add_overflow(loader_off, sio.insns_sz, &sig_off) ||
+	    check_add_overflow(sig_off, sio.signature_sz, &data_off) ||
+	    check_add_overflow(data_off, sio.data_sz, &end)) {
+		ret = -EOVERFLOW;
+		goto out;
+	}
+	if (end > UPATCH_FILE_MAX) {
+		ret = -E2BIG;
+		goto out;
+	}
+	upatch_header_name(u, name);
+	/* A Java upatch has no loader, and its header says so with a 0. */
+	ret = pack_header(&hdr, name, u->hdr.type, u->hdr.flags,
+			  sio.payload_sha256,
+			  sio.insns_sz ? loader_off : 0, (__u32)sio.insns_sz,
+			  sig_off, (__u32)sio.signature_sz,
+			  sio.data_sz ? data_off : 0, (__u32)sio.data_sz,
+			  u->hdr.log_buf_sz, u->hdr.rodata_data_off,
+			  u->hdr.nr_maps, u->hdr.nr_progs);
+	if (ret)
+		goto out;
+	fd = open(output, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+	if (fd < 0) {
+		ret = -errno;
+		goto out;
+	}
+	ret = output_is_input(fd, original, modified) ? -EINVAL : 0;
+	if (!ret && ftruncate(fd, 0))
+		ret = -errno;
+	wrote = !ret;
+	if (!ret)
+		ret = write_complete(fd, &hdr, sizeof(hdr));
+	if (!ret)
+		ret = write_complete(fd, sio.insns, sio.insns_sz);
+	if (!ret)
+		ret = write_complete(fd, sig_buf, sio.signature_sz);
+	if (!ret && sio.data_sz)
+		ret = write_complete(fd, sio.data, sio.data_sz);
+	if (!ret && fsync(fd) != 0)
+		ret = -errno;
+out:
+	if (fd >= 0)
+		close(fd);
+	if (ret && wrote)
+		unlink(output);
+	xfree(sig_buf, MAX_SIG_SIZE);
+	return ret;
+}
+
 static int package_resign_symbols(const char *original,
 				  const char *modified, const char *output,
 				  const struct data_range *ranges,
@@ -179,18 +261,11 @@ static int package_resign_symbols(const char *original,
 				  size_t nr_symbols, const char *pkey_path,
 				  const char *cert_path)
 {
-	struct upatch_header hdr;
-	struct sign_io sio = {};
 	struct upatch src = {}, mod = {};
 	struct rodata_range expected[16] = {};
 	const __u8 *src_data, *mod_data;
 	bool range_found[16] = {};
-	char name[UPATCH_NAME_MAX + 1];
-	__u32 loader_off, sig_off, data_off, end;
-	__u8 *sig_buf = NULL;
 	size_t i, j;
-	bool wrote = false;
-	int fd = -1;
 	int ret;
 
 	if (!original || !modified || !output || !ranges || !symbols ||
@@ -266,66 +341,9 @@ static int package_resign_symbols(const char *original,
 			goto out;
 		}
 	}
-	sig_buf = xmalloc(MAX_SIG_SIZE);
-	if (!sig_buf) {
-		ret = -ENOMEM;
-		goto out;
-	}
-	sio.insns = upatch_loader(&mod);
-	sio.insns_sz = mod.hdr.loader_insns_len;
-	sio.data = upatch_data(&mod);
-	sio.data_sz = mod.hdr.data_len;
-	sio.signature = sig_buf;
-	sio.signature_sz = MAX_SIG_SIZE;
-	ret = cms_sign(&sio, pkey_path, cert_path);
-	if (ret)
-		goto out;
-	loader_off = sizeof(hdr);
-	if (check_add_overflow(loader_off, sio.insns_sz, &sig_off) ||
-	    check_add_overflow(sig_off, sio.signature_sz, &data_off) ||
-	    check_add_overflow(data_off, sio.data_sz, &end)) {
-		ret = -EOVERFLOW;
-		goto out;
-	}
-	if (end > UPATCH_FILE_MAX) {
-		ret = -E2BIG;
-		goto out;
-	}
-	upatch_header_name(&mod, name);
-	ret = pack_header(&hdr, name, mod.hdr.type, mod.hdr.flags,
-			  sio.payload_sha256,
-			  loader_off, (__u32)sio.insns_sz,
-			  sig_off, (__u32)sio.signature_sz,
-			  sio.data_sz ? data_off : 0, (__u32)sio.data_sz,
-			  mod.hdr.log_buf_sz, mod.hdr.rodata_data_off,
-			  mod.hdr.nr_maps, mod.hdr.nr_progs);
-	if (ret)
-		goto out;
-	fd = open(output, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-	if (fd < 0) {
-		ret = -errno;
-		goto out;
-	}
-	ret = output_is_input(fd, original, modified) ? -EINVAL : 0;
-	if (!ret && ftruncate(fd, 0))
-		ret = -errno;
-	wrote = !ret;
-	if (!ret)
-		ret = write_complete(fd, &hdr, sizeof(hdr));
-	if (!ret)
-		ret = write_complete(fd, sio.insns, sio.insns_sz);
-	if (!ret)
-		ret = write_complete(fd, sig_buf, sio.signature_sz);
-	if (!ret && sio.data_sz)
-		ret = write_complete(fd, sio.data, sio.data_sz);
-	if (!ret && fsync(fd) != 0)
-		ret = -errno;
+	ret = resign_write(&mod, output, original, modified, pkey_path,
+			   cert_path);
 out:
-	if (fd >= 0)
-		close(fd);
-	if (ret && wrote)
-		unlink(output);
-	xfree(sig_buf, MAX_SIG_SIZE);
 	upatch_close(&mod);
 	upatch_close(&src);
 	return ret;
@@ -415,7 +433,8 @@ out:
 	return ret;
 }
 
-int build_package_verify(const char *input, const char *cert_path)
+static int package_verify(const char *input, const char *cert_path,
+			  bool unload)
 {
 	struct upatch upatch = {};
 	int ret;
@@ -423,8 +442,41 @@ int build_package_verify(const char *input, const char *cert_path)
 	ret = upatch_open(input, &upatch);
 	if (ret)
 		return ret;
-	ret = upatch_is_unload(&upatch) ? -EINVAL :
+	ret = upatch_is_unload(&upatch) != unload ? -EINVAL :
 	     verify_payload(&upatch, cert_path);
+	upatch_close(&upatch);
+	return ret;
+}
+
+int build_package_verify(const char *input, const char *cert_path)
+{
+	return package_verify(input, cert_path, false);
+}
+
+int build_package_verify_unload(const char *input, const char *cert_path)
+{
+	return package_verify(input, cert_path, true);
+}
+
+int build_package_verify_load(const struct upatch *u, const char *cert_path)
+{
+	return upatch_is_unload(u) ? -EINVAL : verify_payload(u, cert_path);
+}
+
+int build_package_import(const char *input, const char *signer_cert,
+			 const char *output, const char *pkey_path,
+			 const char *cert_path)
+{
+	struct upatch upatch = {};
+	int ret;
+
+	ret = upatch_open(input, &upatch);
+	if (ret)
+		return ret;
+	ret = build_package_verify_load(&upatch, signer_cert);
+	if (!ret)
+		ret = resign_write(&upatch, output, input, input, pkey_path,
+				   cert_path);
 	upatch_close(&upatch);
 	return ret;
 }
@@ -434,6 +486,7 @@ enum rewrite_opt {
 	REWRITE_DATA_RANGE,
 	REWRITE_KEYS_DIR,
 	REWRITE_KEY,
+	REWRITE_KEY_FD,
 	REWRITE_CERT,
 };
 
@@ -447,6 +500,8 @@ static const struct opt_spec rewrite_opts[] = {
 		"read signing_key.pem and cert.der from <dir>" },
 	[REWRITE_KEY] = { "--key", 0, 0, "<signing_key.pem>",
 		"the signing key, over --keys-dir" },
+	[REWRITE_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n>, over --keys-dir" },
 	[REWRITE_CERT] = { "--cert", 0, 0, "<cert.der>",
 		"the certificate, over --keys-dir" },
 };
@@ -490,7 +545,7 @@ static int parse_data_range(const char *range, struct data_range *out)
 int build_upatch_cli(int argc, const char **argv)
 {
 	const char *keys_dir = NULL, *original = NULL, *modified = NULL;
-	const char *output = NULL;
+	const char *output = NULL, *key_fd = NULL;
 	const char *pkey = SIGNING_KEY_PATH;
 	const char *cert = CERT_PATH;
 	struct data_range ranges[16] = {};
@@ -527,6 +582,9 @@ int build_upatch_cli(int argc, const char **argv)
 			break;
 		case REWRITE_KEY:
 			pkey = p.value;
+			break;
+		case REWRITE_KEY_FD:
+			key_fd = p.value;
 			break;
 		case REWRITE_CERT:
 			cert = p.value;
@@ -568,6 +626,11 @@ int build_upatch_cli(int argc, const char **argv)
 				return 2;
 			cert = cert_buf;
 		}
+	}
+	if (key_fd) {
+		ret = build_key_fd(&p, REWRITE_KEY, key_fd, &pkey);
+		if (ret)
+			return ret;
 	}
 	ret = build_package_resign(original, modified, output,
 				   ranges, nr_ranges, pkey, cert);

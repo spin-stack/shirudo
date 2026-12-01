@@ -11,7 +11,7 @@ usage()
 	cat <<'EOF'
 usage: shirudo-gen-image --source <directory> --output <prefix>
        --keys-dir <operator-key-directory> [--kind config|runtime] [--size <MiB>]
-       [--builder <shirudo-build>]
+       [--key-fd <n>] [--builder <shirudo-build>]
 
 Build an ext4 image and detached signed dm-verity metadata on the operator.
 Writes <prefix>.img, <prefix>.verity, <prefix>.roothash and <prefix>.p7s.
@@ -27,6 +27,7 @@ parse_args()
 		--source) source_dir=${2:?}; shift 2 ;;
 		--output) output=${2:?}; shift 2 ;;
 		--keys-dir) keys_dir=${2:?}; shift 2 ;;
+		--key-fd) key_fd_option=(--key-fd "${2:?}"); shift 2 ;;
 		--kind) kind=${2:?}; shift 2 ;;
 		--size) size=${2:?}; shift 2 ;;
 		--builder) builder=${2:?}; shift 2 ;;
@@ -82,7 +83,7 @@ build_filesystem()
 build_signed_image()
 {
 	"$here/shirudo-gen-verity" --builder "$builder" "$work/filesystem.img" -o "$output" \
-		--kind "$kind" --keys-dir "$keys_dir"
+		--kind "$kind" --keys-dir "$keys_dir" "${key_fd_option[@]}"
 }
 
 main()
@@ -99,6 +100,7 @@ main()
 source_dir=
 output=
 keys_dir=
+key_fd_option=()
 kind=config
 size=1
 builder=${SHIRUDO_BUILD:-shirudo-build}

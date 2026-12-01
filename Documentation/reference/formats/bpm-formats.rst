@@ -322,6 +322,74 @@ version again with a different ``manifest_digest`` or ``package_digest``.
 The target keeps the verified document as
 ``/var/lib/shirudo/bpm/repos/<source>/index.json``.
 
+.. _bpm-import-report:
+
+Import report
+-------------
+
+``bpm import --report`` writes one JSON object about the package it
+signed again, so that a policy can refuse a upatch without parsing it:
+
+.. code-block:: text
+
+   {"schema": 1,
+    "name": "<package>", "version": "<version>",
+    "reference": "oci://<registry>/<repository>:<version>",
+    "manifest_digest": "sha256:<hex>",
+    "package_digest": "sha256:<hex>",
+    "publisher_fingerprint": "<hex>",
+    "fingerprint": "<hex>",
+    "output": "<path>",
+    "upatches": [
+      {"name": "<upatch>", "payload_type": "bpf",
+       "payload_sha256": "<hex>",
+       "publisher_fingerprint": "<hex>",
+       "attach": [
+         {"kind": "kprobe", "target": "<symbol>", "path": null,
+          "offset": 0, "symbols": [], "device_classes": 0}]}]}
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 74
+
+   * - Key
+     - Value
+   * - ``name``, ``version``
+     - Package name and version, as the publisher's index lists them.
+   * - ``reference``
+     - The reference ``bpm import`` was given.
+   * - ``manifest_digest``, ``package_digest``
+     - The digests of the publisher's manifest and package layer that
+       the index pins.
+   * - ``publisher_fingerprint``
+     - SHA-256 of the SPKI of ``--signer-cert``, which signed every
+       upatch of the publisher's package.
+   * - ``fingerprint``
+     - SHA-256 of the SPKI of the certificate the package is signed with
+       now.
+   * - ``output``
+     - The path of the package written.
+   * - ``upatches``
+     - One object per load, in the order of the archive.
+   * - ``upatches[].name``
+     - The signed name of the upatch, which its header carries as well.
+       No two upatches of a package share one.
+   * - ``upatches[].payload_type``
+     - ``bpf`` or ``java``.
+   * - ``upatches[].payload_sha256``
+     - SHA-256 of ``loader_insns || data``, the same before and after the
+       import.
+   * - ``upatches[].attach``
+     - The attach points of the signed attach metadata, one per program
+       that attaches; empty for a Java upatch. ``kind`` is the name
+       ``upatch get`` prints. ``target`` is the probe symbol or glob, or
+       ``null`` for a kind the metadata gives none: ``fentry``,
+       ``fexit``, ``lsm``, ``tp_btf`` and ``fmod_ret`` programs are
+       ``raw_tracepoint`` or ``fmod_ret`` with no target, as the loader
+       resolves their hook. ``path`` is the binary of a uprobe,
+       ``offset`` the probe offset, ``symbols`` the names of a kprobe
+       multi and ``device_classes`` the classes of an XDP program.
+
 Limits
 ------
 
