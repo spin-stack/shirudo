@@ -432,6 +432,15 @@ PY
 			-outform DER -out "$payloads-$reference.sig" \
 			-nosmimecap -nocerts -keyid
 	done
+	# t7128: the stable publication signed by the boot signer, which the
+	# scope of config-tree-scoped allows no tree publications.
+	cp "$payloads-stable.json" "$payloads-scoped.json"
+	openssl cms -sign -binary -md sha512 \
+		-in "$payloads-scoped.json" \
+		-signer "$FIXTURE_WORK/own/cert.der" \
+		-inkey "$FIXTURE_WORK/own/signing_key.pem" \
+		-outform DER -out "$payloads-scoped.sig" \
+		-nosmimecap -nocerts -keyid
 
 	python3 - "$registry_dir" "$payloads" <<'PY'
 import hashlib
@@ -454,7 +463,7 @@ empty_config = b"{}"
 for reference in ("stable", "updated", "deleted", "restored", "kconfig",
                   "reloaded", "outcomes", "stopped", "fetched", "fixes",
                   "keepalive", "unmatched", "java-added", "java-deleted",
-                  "move-stable", "move-accepting"):
+                  "move-stable", "move-accepting", "scoped"):
     # The second tree has a repository of its own.
     repo = registry / "shirudo" / "upatch-tree"
     tag = reference
