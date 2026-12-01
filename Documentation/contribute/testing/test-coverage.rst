@@ -1149,8 +1149,10 @@ unit tests offline with the pinned Rust toolchain.
        ``cert.der`` and ``build-environment.json`` name the import key,
        and the report lists each upatch with its attach points. An index
        another key signed, a manifest the index does not pin, a
-       ``cert.der`` other than ``--signer-cert`` and one upatch another
-       key signed are refused, with neither package nor report written.
+       ``cert.der`` other than ``--signer-cert``, one upatch another key
+       signed, a header name other than the signed one, a upatch without
+       a signed name and two upatches of one signed name are refused,
+       with neither package nor report written.
    * - ``t7015-bpm-tree-merge``
      - ``bpm tree create --merge-from`` publishes a merged tree whose
        first generation names its sources, each with a cursor at 0, a
@@ -1159,11 +1161,11 @@ unit tests offline with the pinned Rust toolchain.
        source the reference does not hold, one that holds another tree
        or that another key signed, and one that merges the new tree in
        turn, at any depth, each without writing to the registry; ``bpm
-       tree append`` refuses a merged tree and still extends its sources.
-       ``bpm tree merge`` copies what its sources hold by name, each
-       copy with its ``from``, ``fixes`` and artifact, and moves the
-       cursors; leaves the registry as it was when the tree holds the
-       union; copies a merged tree into another, through a sealed
+       tree append`` refuses a merged tree and still extends its
+       sources. ``bpm tree merge`` copies what its sources hold by name,
+       each copy with its ``from``, ``fixes`` and artifact, and moves
+       the cursors; leaves the registry as it was when the tree holds
+       the union; copies a merged tree into another, through a sealed
        segment and its snapshot too; deletes what a source deleted, with
        the directive under the ``add``'s unload tag; takes an operation
        two sources hold alike once and keeps it while one holds it;
