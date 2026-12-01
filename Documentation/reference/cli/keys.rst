@@ -23,7 +23,7 @@ Usage
    shirudo keys [--keys-dir <dir>] [--json]
    shirudo keys add <cert.der> --vouch <file> [--keys-dir <dir>]
    shirudo keys vouch <cert.der> [-o <file>] [--keys-dir <dir>]
-                      [--key <signing_key.pem>] [--cert <cert.der>]
+                      [--key <signing_key.pem> | --key-fd <n>] [--cert <cert.der>]
    shirudo keys revoke [<fingerprint>]
    shirudo keys --list-cmds
 
@@ -148,6 +148,11 @@ Options
      - ``<signing_key.pem>``
      - from the keys directory
      - ``vouch``: the signing key.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - ``vouch``: the signing key, read from the inherited descriptor
+       ``<n>`` as :doc:`build` describes. Not with ``--key``.
    * - ``--cert``
      - ``<cert.der>``
      - from the keys directory
