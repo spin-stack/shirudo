@@ -522,7 +522,10 @@ the registry. In order, it:
    its ``cert.der`` has the public key of ``--signer-cert``, then
    verifies every ``upatches/<x>.upatch`` and ``upatches/<x>.unload.upatch``
    against that certificate. Each load needs its unload directive beside
-   it, and the other way round.
+   it, and the other way round. A load must carry a signed name, its
+   header must name it as the signed one does, since a target refuses a
+   load whose two names differ, and no two loads of the package may
+   carry one name.
 #. Signs each load again with the key of ``--keys-dir``, else
    ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``, and signs a new
    unload directive for the name and payload of each, as read from the

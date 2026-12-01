@@ -6,9 +6,11 @@
 # A signed is imported with key B. The upatches keep A's payload sha256
 # and carry B's signature, cert.der and build-environment.json name B,
 # and the report lists each upatch. An index signed by another key, a
-# manifest other than the pinned one, a cert.der other than --signer-cert
-# and one upatch signed by another key are refused, and nothing is
-# written for them. t7117 loads the import on a target.
+# manifest other than the pinned one, a cert.der other than --signer-cert,
+# one upatch signed by another key, a header name other than the signed
+# one, a upatch without a signed name and two upatches of one signed name
+# are refused, and nothing is written for them. t7117 loads the import on
+# a target.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -112,32 +114,67 @@ push() {
 		--new-index | cut -d' ' -f2
 }
 
-# Publisher A's own package with one upatch taken from the build of the
-# other key, as a registry that holds A's index key could serve it.
-python3 - "$WORK/a/$PKG.bee" "$WORK/c/$PKG.bee" "$WORK/mixed.bee" <<'PY'
-import io, sys, tarfile
-foreign = tarfile.open(sys.argv[2])
-swap = "t7013-1.0.0/upatches/t7013-b.upatch"
-with tarfile.open(sys.argv[1]) as src, \
-     tarfile.open(sys.argv[3], "w:gz", format=tarfile.USTAR_FORMAT) as out:
+# $1 publisher A's package, $2 the package to write, $3 how A's
+# t7013-b.upatch changes in it, $4 the package of the other key for
+# "foreign". A registry that holds A's index key could serve any of them.
+repack() {
+	python3 - "$@" <<'PY'
+import io, struct, sys, tarfile
+src_path, out_path, mode = sys.argv[1:4]
+src = tarfile.open(src_path)
+b_load = "t7013-1.0.0/upatches/t7013-b.upatch"
+a_load = "t7013-1.0.0/upatches/t7013-a.upatch"
+
+def changed(body):
+    if mode == "foreign":
+        return tarfile.open(sys.argv[4]).extractfile(b_load).read()
+    if mode == "twin":
+        return src.extractfile(a_load).read()
+    header = bytearray(body[:360])
+    if mode == "header-name":
+        header[16:16 + 256] = b"t7013-x".ljust(256, b"\0")
+        return bytes(header) + body[360:]
+    # The header is not signed: giving the loader's last instruction to
+    # the data keeps the signed bytes and their digest, and loses the
+    # signed sections, the name among them.
+    ioff, ilen, soff, slen = struct.unpack_from("<4I", body, 304)
+    doff, dlen = struct.unpack_from("<2I", body, 328)
+    content = body[ioff:ioff + ilen] + body[doff:doff + dlen]
+    loader, data = content[:ilen - 8], content[ilen - 8:]
+    struct.pack_into("<4I", header, 304, 360, len(loader),
+                     360 + len(content), slen)
+    struct.pack_into("<2I", header, 328, 360 + len(loader), len(data))
+    return bytes(header) + loader + data + body[soff:soff + slen]
+
+with tarfile.open(out_path, "w:gz", format=tarfile.USTAR_FORMAT) as out:
     for m in src.getmembers():
-        f = foreign if m.name == swap else src
-        data = f.extractfile(f.getmember(m.name)) if m.isfile() else None
-        if data:
-            body = data.read()
-            m.size = len(body)
-            out.addfile(m, io.BytesIO(body))
-        else:
+        data = src.extractfile(m).read() if m.isfile() else None
+        if data is None:
             out.addfile(m)
+            continue
+        if m.name == b_load:
+            data = changed(data)
+        m.size = len(data)
+        out.addfile(m, io.BytesIO(data))
 PY
+}
+
+for mode in foreign header-name split twin; do
+	repack "$WORK/a/$PKG.bee" "$WORK/$mode.bee" "$mode" "$WORK/c/$PKG.bee" ||
+		test_skip_all "cannot repack the package ($mode)"
+done
 
 DIGEST=$(push "$WORK/a/$PKG.bee" ns publisher)
 DIGEST_OTHER_INDEX=$(push "$WORK/a/$PKG.bee" ns-other-index other)
 DIGEST_OTHER_CERT=$(push "$WORK/c/$PKG.bee" ns-other-cert publisher)
-DIGEST_MIXED=$(push "$WORK/mixed.bee" ns-mixed publisher)
+DIGEST_MIXED=$(push "$WORK/foreign.bee" ns-mixed publisher)
+DIGEST_HEADER_NAME=$(push "$WORK/header-name.bee" ns-header-name publisher)
+DIGEST_SPLIT=$(push "$WORK/split.bee" ns-split publisher)
+DIGEST_TWIN=$(push "$WORK/twin.bee" ns-twin publisher)
 [ -n "$DIGEST" ] && [ -n "$DIGEST_OTHER_INDEX" ] &&
-	[ -n "$DIGEST_OTHER_CERT" ] && [ -n "$DIGEST_MIXED" ] ||
-	test_skip_all "bpm push failed"
+	[ -n "$DIGEST_OTHER_CERT" ] && [ -n "$DIGEST_MIXED" ] &&
+	[ -n "$DIGEST_HEADER_NAME" ] && [ -n "$DIGEST_SPLIT" ] &&
+	[ -n "$DIGEST_TWIN" ] || test_skip_all "bpm push failed"
 
 # $1 the namespace, $2 the digest, $3 the output stem; the rest goes on.
 import() {
@@ -267,6 +304,24 @@ test_expect_success 'bpm import refuses a package with one upatch another key si
 	refused ns-mixed "$DIGEST_MIXED" mixed-import &&
 	grep -q "upatches/t7013-b.upatch is not a upatch signed by --signer-cert" \
 		"$WORK/mixed-import.err"
+'
+
+test_expect_success 'bpm import refuses a upatch whose header names another than its signed name' '
+	refused ns-header-name "$DIGEST_HEADER_NAME" header-name-import &&
+	grep -q "the header of upatches/t7013-b.upatch names another upatch than its signed name" \
+		"$WORK/header-name-import.err"
+'
+
+test_expect_success 'bpm import refuses a upatch without a signed name' '
+	refused ns-split "$DIGEST_SPLIT" split-import &&
+	grep -q "upatches/t7013-b.upatch carries no signed name" \
+		"$WORK/split-import.err"
+'
+
+test_expect_success 'bpm import refuses two upatches of one signed name' '
+	refused ns-twin "$DIGEST_TWIN" twin-import &&
+	grep -q "upatches/t7013-a.upatch and upatches/t7013-b.upatch both carry the signed name t7013-a" \
+		"$WORK/twin-import.err"
 '
 
 test_done
