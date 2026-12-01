@@ -903,7 +903,8 @@ signed config image.
        ``cert.der`` other than ``--signer-cert``, one upatch another key
        signed, a header name other than the signed one, a upatch without
        a signed name and two upatches of one signed name are refused,
-       with neither package nor report written
+       with neither package nor report written, and so is a ``--report``
+       that is the file ``-o`` names
    * - ``t7101-bpm-tree``
      - Tree sync with a selector
    * - ``t7102-bpm-tree-sequential``
