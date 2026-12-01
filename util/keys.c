@@ -26,10 +26,15 @@
 #include "malloc.h"
 #include "paths.h"
 #include "seal.h"
+#include "upatch.h"
 
 /* Files under trusted/ a load looks at, members or not. */
 #define KEYS_SCAN_MAX	64
 
+/*
+ * out_of_scope: the vouch verified under voucher, a member whose scope
+ * allows no vouching.
+ */
 struct keys_candidate {
 	char		path[PATH_MAX];
 	char		name[256];	/* in dirfd, when that is not -1 */
@@ -37,9 +42,177 @@ struct keys_candidate {
 	size_t		der_sz;
 	__u8		sha256[32];
 	__u8		fingerprint[32];
+	__u8		voucher[32];
+	const struct key_scope	*scope;
 	int		dirfd;
 	bool		done;
+	bool		out_of_scope;
 };
+
+static bool scope_pattern_valid(const char *pattern)
+{
+	size_t len = strlen(pattern);
+	char prefix[NAME_MAX + 1];
+
+	if (!len || pattern[len - 1] != '*')
+		return upatch_name_valid(pattern);
+	if (len == 1)
+		return true;
+	return span_to_str(prefix, sizeof(prefix), pattern, len - 1) >= 0 &&
+	       upatch_name_valid(prefix);
+}
+
+static bool scope_pattern_matches(const char *pattern, const char *name)
+{
+	size_t len = strlen(pattern);
+
+	if (len && pattern[len - 1] == '*')
+		return strlen(name) >= len - 1 && !memcmp(name, pattern, len - 1);
+	return !strcmp(pattern, name);
+}
+
+static int scope_line(const char *line, size_t len, struct key_scope *scope)
+{
+	static const char upatch[] = "upatch ";
+	struct key_scope_rule *rule;
+
+	if (!len || line[0] == '#')
+		return 0;
+	if (span_equals(line, len, "vouch")) {
+		scope->vouch = true;
+		return 0;
+	}
+	if (span_equals(line, len, "tree")) {
+		scope->tree = true;
+		return 0;
+	}
+	if (len < sizeof(upatch) || memcmp(line, upatch, sizeof(upatch) - 1) ||
+	    scope->n >= KEYS_SCOPE_RULES_MAX)
+		return -EINVAL;
+	line += sizeof(upatch) - 1;
+	len -= sizeof(upatch) - 1;
+	rule = &scope->rules[scope->n];
+	rule->deny = line[0] == '!';
+	if (rule->deny) {
+		line++;
+		len--;
+	}
+	if (span_to_str(rule->pattern, sizeof(rule->pattern), line, len) < 0 ||
+	    !scope_pattern_valid(rule->pattern)) {
+		memset(rule, 0, sizeof(*rule));
+		return -EINVAL;
+	}
+	scope->n++;
+	return 0;
+}
+
+int keys_scope_parse(const char *text, size_t len, struct key_scope *scope,
+		     size_t *bad_line)
+{
+	size_t pos = 0, line_len;
+	int ret;
+
+	memset(scope, 0, sizeof(*scope));
+	*bad_line = 0;
+	while (pos < len) {
+		line_len = span_until(text + pos, len - pos, "\n");
+		++*bad_line;
+		ret = scope_line(text + pos, line_len, scope);
+		if (ret) {
+			memset(scope, 0, sizeof(*scope));
+			return ret;
+		}
+		pos += line_len + 1;
+	}
+	*bad_line = 0;
+	return 0;
+}
+
+bool keys_may_sign_name(const struct trusted_cert *c, const char *name)
+{
+	bool allowed = false;
+	size_t i;
+
+	if (!c)
+		return false;
+	if (!c->scope)
+		return true;
+	for (i = 0; i < c->scope->n; i++) {
+		const struct key_scope_rule *rule = &c->scope->rules[i];
+
+		if (!scope_pattern_matches(rule->pattern, name))
+			continue;
+		if (rule->deny)
+			return false;
+		allowed = true;
+	}
+	return allowed;
+}
+
+bool keys_may_vouch(const struct trusted_cert *c)
+{
+	return c && (!c->scope || c->scope->vouch);
+}
+
+bool keys_may_publish_tree(const struct trusted_cert *c)
+{
+	return c && (!c->scope || c->scope->tree);
+}
+
+bool keys_set_scoped(const struct trusted_set *set)
+{
+	size_t i;
+
+	for (i = 0; i < set->n; i++) {
+		if (set->certs[i].scope)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * The scopes the sets of this process took, one per distinct file,
+ * kept for the life of the process as der_store keeps the DER: a member
+ * points at its own.
+ */
+static struct key_scope *scope_store[8 * KEYS_MAX];
+static __u8 scope_digest[8 * KEYS_MAX][32];
+static size_t scopes_stored;
+
+static int scope_keep(const char *text, size_t len, const char *path,
+		      const struct key_scope **out)
+{
+	struct key_scope *scope;
+	size_t i, bad_line;
+	__u8 sha256[32];
+	int ret;
+
+	ret = sha256_buffer(text, len, sha256);
+	if (ret)
+		return ret;
+	for (i = 0; i < scopes_stored; i++) {
+		if (!memcmp(scope_digest[i], sha256, 32)) {
+			*out = scope_store[i];
+			return 0;
+		}
+	}
+	if (scopes_stored >= ARRAY_SIZE(scope_store))
+		return -E2BIG;
+	scope = xmalloc(sizeof(*scope));
+	if (!scope)
+		return -ENOMEM;
+	ret = keys_scope_parse(text, len, scope, &bad_line);
+	if (ret) {
+		pr_err("keys: %s: line %zu is not a scope rule", path, bad_line);
+		xfree(scope, sizeof(*scope));
+		return ret;
+	}
+	scope_store[scopes_stored] = scope;
+	memcpy(scope_digest[scopes_stored], sha256, 32);
+	scopes_stored++;
+	*out = scope;
+	return 0;
+}
 
 int keys_read_der_fd(int fd, __u8 **out, size_t *out_sz)
 {
@@ -446,13 +619,52 @@ static size_t count_der_at(int dirfd)
 	return (size_t)n;
 }
 
-static int vouch_path_for(const char *der_path, char *out, size_t cap)
+/* The file beside a certificate: <name>.der becomes <name><suffix>. */
+static int sibling_path_for(const char *der_path, const char *suffix,
+			    char *out, size_t cap)
 {
 	size_t n = strlen(der_path) - 4;
 
-	if (strsprintf(out, cap, "%.*s.vouch", (int)n, der_path) < 0)
+	if (strsprintf(out, cap, "%.*s%s", (int)n, der_path, suffix) < 0)
 		return -ENAMETOOLONG;
 	return 0;
+}
+
+/* The scope of the .scope file beside the candidate, NULL without one. */
+static int scope_take(struct keys_candidate *c)
+{
+	char name[PATH_MAX], display[PATH_MAX];
+	char *text = NULL;
+	size_t len = 0;
+	int fd, ret;
+
+	c->scope = NULL;
+	if (sibling_path_for(c->dirfd >= 0 ? c->name : c->path, ".scope",
+			     name, sizeof(name)) ||
+	    sibling_path_for(c->path, ".scope", display, sizeof(display)))
+		return -ENAMETOOLONG;
+	fd = c->dirfd >= 0 ? open_beneath(c->dirfd, name, O_RDONLY) :
+			     open_trusted(name, O_RDONLY);
+	if (fd == -ENOENT)
+		return 0;
+	if (fd < 0)
+		return fd;
+	ret = read_fd(fd, "scope", KEYS_SCOPE_MAX, &text, &len);
+	close(fd);
+	if (ret)
+		return ret;
+	ret = scope_keep(text, len, display, &c->scope);
+	xfree(text, len + 1);
+	return ret;
+}
+
+static void report_out_of_scope(const struct keys_candidate *c)
+{
+	char hex[65];
+
+	hex_encode(c->voucher, 32, hex);
+	pr_err("keys: %s is vouched for by %s, whose scope allows no vouching",
+	       c->path, hex);
 }
 
 /*
@@ -481,8 +693,8 @@ static int admit_vouched(struct trusted_set *set,
 				c->done = true;
 				continue;
 			}
-			if (vouch_path_for(c->dirfd >= 0 ? c->name : c->path,
-					   vouch, sizeof(vouch)) ||
+			if (sibling_path_for(c->dirfd >= 0 ? c->name : c->path,
+					     ".vouch", vouch, sizeof(vouch)) ||
 			    (c->dirfd >= 0 ?
 			     keys_read_der_at(c->dirfd, vouch, &sig, &sig_sz) :
 			     keys_read_der(vouch, &sig, &sig_sz)))
@@ -492,17 +704,26 @@ static int admit_vouched(struct trusted_set *set,
 			xfree(sig, sig_sz);
 			if (ret)
 				continue;
+			if (!keys_may_vouch(keys_member(set, voucher))) {
+				memcpy(c->voucher, voucher, 32);
+				c->out_of_scope = true;
+				continue;
+			}
 			ret = set_add(set, c->path, c->sha256, c->fingerprint,
 				      voucher, c->der, c->der_sz);
 			if (ret)
 				return ret;
+			set->certs[set->n - 1].scope = c->scope;
 			c->done = true;
 			progress = true;
 		}
 	}
 	for (i = 0; i < n_cand; i++) {
-		if (!cand[i].done)
-			set->n_unvouched++;
+		if (cand[i].done)
+			continue;
+		if (cand[i].out_of_scope)
+			report_out_of_scope(&cand[i]);
+		set->n_unvouched++;
 	}
 	return 0;
 }
@@ -552,6 +773,8 @@ static int scan_trusted(const char *keys_dir, const char *revoked_dir,
 			break;
 		ret = member_digest_der(c->path, c->der, c->der_sz, c->sha256,
 					c->fingerprint);
+		if (!ret)
+			ret = scope_take(c);
 		if (ret) {
 			xfree(c->der, c->der_sz);
 			c->der = NULL;
@@ -610,6 +833,8 @@ static int scan_trusted_at(int keys_fd, const char *display,
 			break;
 		ret = member_digest_der(c->path, c->der, c->der_sz, c->sha256,
 					c->fingerprint);
+		if (!ret)
+			ret = scope_take(c);
 		if (ret) {
 			xfree(c->der, c->der_sz);
 			c->der = NULL;
