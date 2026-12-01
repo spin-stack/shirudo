@@ -33,6 +33,7 @@
 #include "options.h"
 #include "package.h"
 #include "paths.h"
+#include "sign.h"
 #include "upatch.h"
 
 /* A ustar name field, the most a member name of a package takes. */
@@ -45,6 +46,7 @@ enum import_opt {
 	IMPORT_INDEX_CERT,
 	IMPORT_SIGNER_CERT,
 	IMPORT_KEYS_DIR,
+	IMPORT_KEY_FD,
 	IMPORT_OUTPUT,
 	IMPORT_REPORT,
 };
@@ -58,6 +60,8 @@ static const struct opt_spec import_opts[] = {
 		"the certificate the publisher's upatches are signed with" },
 	[IMPORT_KEYS_DIR] = { "--keys-dir", 0, 0, "<dir>",
 		"read signing_key.pem and cert.der to sign with from <dir>" },
+	[IMPORT_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the key to sign with in PEM on inherited descriptor <n>, over --keys-dir" },
 	[IMPORT_OUTPUT] = { "--output", 'o', 0, "<package.bee>",
 		"where to write the imported package" },
 	[IMPORT_REPORT] = { "--report", 0, 0, "<path>",
@@ -120,7 +124,8 @@ struct bpm_import {
 	const char *keys_arg;
 	const char *output;
 	const char *report;
-	char pkey[PATH_MAX];
+	const char *pkey;
+	char pkey_path[PATH_MAX];
 	char cert[PATH_MAX];
 	char fingerprint[IMPORT_FINGERPRINT_LEN];
 	char publisher_fingerprint[IMPORT_FINGERPRINT_LEN];
@@ -189,6 +194,11 @@ static int import_parse(struct bpm_import *im, int argc, const char **argv)
 			break;
 		case IMPORT_KEYS_DIR:
 			im->keys_arg = p.value;
+			break;
+		case IMPORT_KEY_FD:
+			if (sign_key_read_fd(p.value))
+				return 1;
+			im->pkey = sign_key_fd;
 			break;
 		case IMPORT_OUTPUT:
 			im->output = p.value;
@@ -259,10 +269,12 @@ static int import_keys(struct bpm_import *im)
 		pr_err("bpm import: keys directory %s is not usable", keys_dir);
 		return -ENOENT;
 	}
-	ret = key_paths(keys_abs, im->pkey, sizeof(im->pkey), im->cert,
-			sizeof(im->cert));
+	ret = key_paths(keys_abs, im->pkey_path, sizeof(im->pkey_path),
+			im->cert, sizeof(im->cert));
 	if (ret)
 		return ret;
+	if (!im->pkey)
+		im->pkey = im->pkey_path;
 	if (build_check_keys(im->pkey, im->cert))
 		return -EACCES;
 	ret = cert_fingerprint(im->cert, im->fingerprint);
