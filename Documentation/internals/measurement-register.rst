@@ -688,8 +688,10 @@ A config PCR is a shared register.
     whatever it held. The config NvPCR is Shirudo's alone and starts at a
     known value.
 
-PCR 11 needs a measured UKI boot.
-    systemd measures the initrd phases only on a measured UKI boot.
+PCR 11 needs a measured boot.
+    systemd measures the initrd phases only on a measured UKI boot or,
+    from systemd 262, with ``systemd.tpm2_measured_os=1`` on the kernel
+    command line.
     Without them PCR 11 does not move, ``init`` warns, and a verifier has
     only the anchor in PCR 9 to tell an initrd binding from a later one.
 
