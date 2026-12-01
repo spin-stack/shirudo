@@ -550,7 +550,9 @@ the registry. In order, it:
    other member is copied as it is.
 #. Writes the package to ``-o`` and, with ``--report``, the JSON report
    of :ref:`bpm-import-report` to that path, or to standard output for
-   ``-``. Without ``--report`` it prints the path of the package.
+   ``-``. Without ``--report`` it prints the path of the package. A
+   ``--report`` that names the file ``-o`` names, under any spelling of
+   its directory, is a usage error.
 
 Nothing is signed until every check has passed, and a refused import
 writes neither the package nor the report. The keys you import with
