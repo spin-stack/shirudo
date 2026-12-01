@@ -22,7 +22,8 @@ Usage
 .. code-block:: none
 
    shirudo image build <filesystem.img> -o <prefix> [--kind config|runtime]
-                       [--keys-dir <dir>] [--key <signing_key.pem>]
+                       [--keys-dir <dir>]
+                       [--key <signing_key.pem> | --key-fd <n>]
                        [--cert <cert.der>] [--salt <hex>] [--builder <path>]
    shirudo image verify <prefix> --cert <cert.der>
    shirudo image update <prefix>
@@ -235,6 +236,12 @@ Options
      - ``<signing_key.pem>``
      - ``<dir>/signing_key.pem``
      - ``build``: the signing key.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - ``build``: the signing key, read from the inherited descriptor
+       ``<n>`` by ``image sign-root`` as :doc:`build` describes. Not with
+       ``--key``.
    * - ``--cert``
      - ``<cert.der>``
      - ``<dir>/cert.der`` for ``build``, required for ``verify``

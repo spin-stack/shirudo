@@ -22,7 +22,8 @@ Usage
 .. code-block:: none
 
    shirudo build <input.bpf.c|.bpf.rs|.bpf.o|.jar> [-o <path>] [--name <upatch-name>]
-                 [--keys-dir <dir>] [--key <signing_key.pem>] [--cert <cert.der>]
+                 [--keys-dir <dir>] [--key <signing_key.pem> | --key-fd <n>]
+                 [--cert <cert.der>]
                  [--vmlinux <vmlinux.h>] [--extra-cflags '<flags>']
                  [--sysroot <dir>] [--uprobe-file <path>=<file>]...
                  [--rust-sysroot <dir>] [--experimental-rust-core]
@@ -31,7 +32,8 @@ Usage
                   --config-key <n>]
    shirudo build --unload <upatch-name> [-o <path>]
                  [--payload-sha256 <hex> [--java]]
-                 [--keys-dir <dir>] [--key <signing_key.pem>] [--cert <cert.der>]
+                 [--keys-dir <dir>] [--key <signing_key.pem> | --key-fd <n>]
+                 [--cert <cert.der>]
    shirudo build --help
    shirudo-build --help
 
@@ -51,12 +53,13 @@ Description
 Building a upatch
 ~~~~~~~~~~~~~~~~~
 
-#. For signed artifacts, the helper resolves the signing key and
-   certificate from ``--key`` and ``--cert``, else ``signing_key.pem`` and
-   ``cert.der`` in the keys
-   directory, which is ``--keys-dir``, else ``$SHIRUDO_KEYS_DIR``, else
-   ``/var/lib/shirudo/keys``. The key must be a regular file with mode
-   0600 and the certificate readable.
+#. For signed artifacts, the helper resolves the signing key and the
+   certificate: ``--key`` or ``--key-fd``, and ``--cert``, else
+   ``signing_key.pem`` and ``cert.der`` in the keys directory, which is
+   ``--keys-dir``, else ``$SHIRUDO_KEYS_DIR``, else
+   ``/var/lib/shirudo/keys``. A key file must be a regular file with mode
+   0600 and the certificate readable. A key on a descriptor never touches
+   a file system.
 #. It selects the output: ``-o``, else the input path with a trailing
    ``.c``, ``.rs``, ``.o`` or ``.jar`` replaced by ``.upatch``, beside the input.
    For example, ``foo.bpf.c`` and ``foo.bpf.rs`` each produce
@@ -251,7 +254,8 @@ and tooling call:
 
    shirudo-build keys check <cert.der>...
    shirudo-build image sign-root <root-hash-file> -o <signature>
-                 [--keys-dir <dir>] [--key <signing_key.pem>] [--cert <cert.der>]
+                 [--keys-dir <dir>] [--key <signing_key.pem> | --key-fd <n>]
+                 [--cert <cert.der>]
 
 ``keys check`` exits 0 when every DER certificate named holds an
 ML-DSA-87 key and 1 otherwise, after a line for each that does not or
@@ -287,6 +291,14 @@ Options
      - ``<signing-key>``
      - from the keys directory
      - Private key, PEM, mode 0600. Overrides ``--keys-dir``.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - Private key, PEM, read once from the inherited descriptor ``<n>``,
+       a file or a pipe, which the helper then closes. Overrides
+       ``--keys-dir``; ``--key`` with it is a usage error. A descriptor
+       that is not open, not readable or holds no private key fails
+       with status 1 before anything is written.
    * - ``--cert``
      - ``<certificate>``
      - from the keys directory

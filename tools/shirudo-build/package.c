@@ -29,6 +29,7 @@
 #include <shirudo/upatch.h>
 
 #include "bpf/lib/serializer.h"
+#include "bpm.h"
 #include "bpm_package.h"
 #include "elf_target.h"
 #include "io.h"
