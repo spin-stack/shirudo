@@ -457,6 +457,11 @@ int build_package_verify_unload(const char *input, const char *cert_path)
 	return package_verify(input, cert_path, true);
 }
 
+int build_package_verify_load(const struct upatch *u, const char *cert_path)
+{
+	return upatch_is_unload(u) ? -EINVAL : verify_payload(u, cert_path);
+}
+
 int build_package_import(const char *input, const char *signer_cert,
 			 const char *output, const char *pkey_path,
 			 const char *cert_path)
@@ -467,8 +472,7 @@ int build_package_import(const char *input, const char *signer_cert,
 	ret = upatch_open(input, &upatch);
 	if (ret)
 		return ret;
-	ret = upatch_is_unload(&upatch) ? -EINVAL :
-	      verify_payload(&upatch, signer_cert);
+	ret = build_package_verify_load(&upatch, signer_cert);
 	if (!ret)
 		ret = resign_write(&upatch, output, input, input, pkey_path,
 				   cert_path);
