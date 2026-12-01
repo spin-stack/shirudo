@@ -1086,7 +1086,7 @@ static int import_run(struct bpm_import *im)
 int build_bpm_import(int argc, const char **argv)
 {
 	struct bpm_import *im;
-	int ret;
+	int ret, stage_ret = 0;
 
 	im = xcalloc(1, sizeof(*im));
 	if (!im) {
@@ -1111,7 +1111,10 @@ int build_bpm_import(int argc, const char **argv)
 	else if (ret < 0)
 		pr_err("bpm import: nothing was imported: %s", strerror(-ret));
 	if (im->stage[0])
-		build_remove_tree(im->stage);
+		stage_ret = build_remove_tree(im->stage);
+	if (stage_ret)
+		pr_err("bpm import: cannot remove the stage directory %s: %s",
+		       im->stage, strerror(-stage_ret));
 	xfree(im->members, BPM_MAX_PACKAGE_ENTRIES * sizeof(*im->members));
 	xfree(im->upatches, im->n_members * sizeof(*im->upatches));
 	ret = ret ? 1 : 0;
