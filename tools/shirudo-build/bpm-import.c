@@ -529,41 +529,50 @@ static int import_verify_unload(const struct bpm_import *im,
 	return ret;
 }
 
+/* The name and type of the load parsed, from the bytes that were verified. */
+static int import_take_upatch(struct bpm_import *im,
+			      const struct import_member *m,
+			      const struct upatch *parsed)
+{
+	struct import_upatch *u = &im->upatches[im->n_upatches];
+	const char *name = upatch_signed_name(parsed);
+
+	if (!name || !upatch_name_valid(name)) {
+		pr_err("bpm import: %s carries no valid signed name", m->rel);
+		return -EINVAL;
+	}
+	memcpy(u->load, m->rel, sizeof(u->load));
+	if (strscpy(u->name, name, sizeof(u->name)) < 0)
+		return -ENAMETOOLONG;
+	u->type = parsed->hdr.type;
+	memcpy(u->payload_sha256, parsed->hdr.payload_sha256,
+	       sizeof(u->payload_sha256));
+	im->n_upatches++;
+	return 0;
+}
+
 static int import_verify_load(struct bpm_import *im,
 			      struct import_member *m)
 {
-	struct import_upatch *u = &im->upatches[im->n_upatches];
 	struct upatch parsed = {};
 	char path[PATH_MAX];
-	const char *name;
+	bool opened;
 	int ret;
 
 	ret = import_member_path(im, m->rel, path, sizeof(path));
 	if (ret)
 		return ret;
-	if (build_package_verify(path, im->signer_cert)) {
+	opened = !upatch_open(path, &parsed);
+	if (opened && !build_package_verify_load(&parsed, im->signer_cert)) {
+		m->upatch = (__u32)im->n_upatches;
+		ret = import_take_upatch(im, m, &parsed);
+	} else {
 		pr_err("bpm import: %s is not a upatch signed by --signer-cert %s",
 		       m->rel, im->signer_cert);
-		return -EKEYREJECTED;
+		ret = -EKEYREJECTED;
 	}
-	ret = upatch_open(path, &parsed);
-	if (ret)
-		return ret;
-	name = upatch_signed_name(&parsed);
-	if (!name || !upatch_name_valid(name)) {
-		pr_err("bpm import: %s carries no valid signed name",
-		       m->rel);
-		ret = -EINVAL;
-	} else {
-		memcpy(u->load, m->rel, sizeof(u->load));
-		if (strscpy(u->name, name, sizeof(u->name)) < 0)
-			ret = -ENAMETOOLONG;
-		u->type = parsed.hdr.type;
-		memcpy(u->payload_sha256, parsed.hdr.payload_sha256,
-		       sizeof(u->payload_sha256));
-		m->upatch = (__u32)im->n_upatches++;
-	}
-	upatch_close(&parsed);
+	if (opened)
+		upatch_close(&parsed);
 	return ret;
 }
 
@@ -609,6 +618,33 @@ static int import_signed_path(const struct bpm_import *im, __u32 i,
 	       -ENAMETOOLONG : 0;
 }
 
+/*
+ * The load signed again at path must be the upatch verified: its unload
+ * directive and the report name it from what the verification read.
+ */
+static int import_check_signed(const struct import_upatch *u,
+			       const char *path)
+{
+	char name[UPATCH_NAME_MAX + 1];
+	struct upatch signed_load = {};
+	int ret;
+
+	ret = upatch_open(path, &signed_load);
+	if (ret)
+		return ret;
+	upatch_header_name(&signed_load, name);
+	if (!upatch_name_signed(&signed_load) || strcmp(name, u->name) ||
+	    signed_load.hdr.type != u->type ||
+	    memcmp(signed_load.hdr.payload_sha256, u->payload_sha256,
+		   sizeof(u->payload_sha256))) {
+		pr_err("bpm import: %s, signed again, is not the upatch verified",
+		       u->load);
+		ret = -EBADMSG;
+	}
+	upatch_close(&signed_load);
+	return ret;
+}
+
 static int import_sign_upatch(const struct bpm_import *im, __u32 i)
 {
 	const struct import_upatch *u = &im->upatches[i];
@@ -623,6 +659,8 @@ static int import_sign_upatch(const struct bpm_import *im, __u32 i)
 	if (!ret)
 		ret = build_package_import(input, im->signer_cert, load,
 					   im->pkey, im->cert);
+	if (!ret)
+		ret = import_check_signed(u, load);
 	if (ret)
 		return ret;
 	if (u->type == UPATCH_TYPE_JAVA)
@@ -821,18 +859,9 @@ static int report_upatch(const struct bpm_import *im, struct json_emit *e,
 {
 	const struct import_upatch *u = &im->upatches[i];
 	char payload[CRYPTO_SHA256_LEN * 2 + 1], path[PATH_MAX];
-	struct upatch signed_load = {};
 	int ret;
 
 	ret = import_signed_path(im, i, false, path, sizeof(path));
-	if (!ret)
-		ret = upatch_open(path, &signed_load);
-	if (ret)
-		return ret;
-	if (memcmp(signed_load.hdr.payload_sha256, u->payload_sha256,
-		   sizeof(u->payload_sha256)))
-		ret = -EBADMSG;
-	upatch_close(&signed_load);
 	if (ret)
 		return ret;
 	hex_encode(u->payload_sha256, sizeof(u->payload_sha256), payload);
