@@ -48,11 +48,12 @@ the registry. In order, it:
    against that certificate. Each load needs its unload directive beside
    it, and the other way round.
 #. Signs each load again with the key of ``--keys-dir``, else
-   ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``, and signs a new
-   unload directive for the name and payload of each. It replaces
-   ``cert.der`` with that key's certificate and the publisher's
-   fingerprint in ``build-environment.json`` with its fingerprint. Every
-   other member is copied as it is.
+   ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``, and signs a
+   new unload directive for the name and payload of each, as read from
+   the bytes that were verified. It replaces ``cert.der`` with that
+   key's certificate and the publisher's fingerprint in
+   ``build-environment.json`` with its fingerprint. Every other member
+   is copied as it is.
 #. Writes the package to ``-o`` and, with ``--report``, the JSON report
    of :ref:`bpm-import-report` to that path, or to standard output for
    ``-``. Without ``--report`` it prints the path of the package.
