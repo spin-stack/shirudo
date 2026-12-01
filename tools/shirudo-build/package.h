@@ -10,6 +10,7 @@
 
 #include <shirudo/misc.h>
 
+struct upatch;
 struct upatch_policy_label_entry;
 struct uprobe_source;
 
@@ -41,6 +42,8 @@ int build_package_patch_rodata(const char *input, const char *output,
 				      const char *cert_path);
 int build_package_verify(const char *input, const char *cert_path);
 int build_package_verify_unload(const char *input, const char *cert_path);
+/* Whether u, already open, is a load cert_path signed: 0 or -errno. */
+int build_package_verify_load(const struct upatch *u, const char *cert_path);
 
 /*
  * Verifies the load at input against signer_cert and writes it to output
