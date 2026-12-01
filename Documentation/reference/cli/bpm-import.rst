@@ -22,7 +22,7 @@ Usage
 
    shirudo bpm import oci://<registry>/<repository>:<version> --package-digest sha256:<manifest>
                       --index-cert <cert.der> --signer-cert <cert.der> --output <file.bee>
-                      [--keys-dir <dir>] [--report <path>]
+                      [--keys-dir <dir>] [--key-fd <n>] [--report <path>]
 
 ``-o`` is ``--output``.
 
@@ -50,13 +50,13 @@ the registry. In order, it:
    must carry a signed name, its header must name it as the signed one
    does, since a target refuses a load whose two names differ, and no
    two loads of the package may carry one name.
-#. Signs each load again with the key of ``--keys-dir``, else
-   ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``, and signs a
-   new unload directive for the name and payload of each, as read from
-   the bytes that were verified. It replaces ``cert.der`` with that
-   key's certificate and the publisher's fingerprint in
-   ``build-environment.json`` with its fingerprint. Every other member
-   is copied as it is.
+#. Signs each load again with the key on ``--key-fd`` or the key of
+   ``--keys-dir``, else ``$SHIRUDO_KEYS_DIR``, else
+   ``/var/lib/shirudo/keys``, and signs a new unload directive for the
+   name and payload of each, as read from the bytes that were verified.
+   It replaces ``cert.der`` with that key's certificate and the
+   publisher's fingerprint in ``build-environment.json`` with its
+   fingerprint. Every other member is copied as it is.
 #. Writes the package to ``-o`` and, with ``--report``, the JSON report
    of :ref:`bpm-import-report` to that path, or to standard output for
    ``-``. Without ``--report`` it prints the path of the package. A

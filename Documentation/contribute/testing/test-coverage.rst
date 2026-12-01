@@ -221,6 +221,11 @@ signed config image.
    * - ``t2005-keys-signer``
      - Signer identification for a revocation purge, prediction of a
        revoke event
+   * - ``t2006-key-fd``
+     - ``--key-fd`` from a file and from a pipe for ``build``, ``keys
+       vouch`` and ``shirudo-gen-image``, each result verified under the
+       certificate; a descriptor that is not open, open only for writing
+       or without a private key, and ``--key`` with ``--key-fd``
    * - ``t2101-keys``
      - Two enrolled certificates, both keyrings as ``keys`` lists them
        in text and JSON, a upatch signed by the second loads
@@ -1061,7 +1066,8 @@ signed config image.
        signed, a header name other than the signed one, a upatch without
        a signed name and two upatches of one signed name are refused,
        with neither package nor report written, and so is a ``--report``
-       that is the file ``-o`` names.
+       that is the file ``-o`` names. With ``--key-fd`` and a keys
+       directory that holds only ``cert.der`` it signs as well.
    * - ``t7015-bpm-tree-merge``
      - ``bpm tree create --merge-from`` publishes a merged tree whose
        first generation names its sources, each with a cursor at 0, a
@@ -1944,7 +1950,7 @@ Coverage by area
        ``t5106``, ``t5107``, ``t6004``, ``t6104``, ``t6112``, ``t6129``,
        ``t6140``
    * - Signing keys and the trusted set
-     - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t2005``,
+     - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t2005``, ``t2006``,
        ``t2104``, ``t5003``, ``t5010``, ``t5101``, ``t7128``. Unit:
        ``crypto_openssl``, ``io``, ``keys``
    * - TPM register
