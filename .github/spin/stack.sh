@@ -2,27 +2,30 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Rebuilds spinbox: the fork's main, which follows shirudo-dev/shirudo's main,
-# with each patch branch merged on it in the order below. A patch that suits
-# everyone also goes upstream as a pull request; once upstream takes it, its
-# branch is deleted and leaves this list. Run it from a clone of the fork with
-# every patch/* branch at hand, read from git rather than the tree it switches
-# away from:
+# with each patch branch merged on it in the order below. A patch branch holds
+# one area's changes; a change goes on the branch of its area, so a new one
+# changes no list here. A change that suits everyone also goes upstream as a
+# pull request, cherry-picked from its branch; once upstream takes it, the fork's
+# main brings it and the next rebase of the branch drops it. Run it from a clone
+# of the fork with every patch/* branch at hand, read from git rather than the
+# tree it switches away from:
 #
-#   git show origin/patch/stack:.github/spin/stack.sh | sh -s origin/main
+#   git show origin/patch/fork:.github/spin/stack.sh | sh -s origin/main
 #
-# To follow upstream, rebase each patch onto the new main first: tcx onto
-# cgroup-device, bpm-import onto tcx, scoped-signers onto bpm-import,
-# key-descriptor onto scoped-signers and
-# config-tpm-boot onto tpm-session,
-# the others onto main.
-# A patch that conflicts with another stops the stack: resolve it, commit, and
+#   fork      this script and the fork's own process: never goes upstream
+#   tpm       TPM sessions, the config's TPM-bound boot, the event log, TPM2-TSS
+#   boot      the initrd's handover and the lockdown pre-flight
+#   bpf       libbpf, the cgroup device filters container runtimes load, tcx
+#   registry  bpm import, signer scopes, the key on a descriptor, gen-runtime;
+#             rests on bpf
+#   test      the test kernel's build
+#
+# To follow upstream, rebase registry onto bpf and the others onto main first.
+# A branch that conflicts with another stops the stack: resolve it, commit, and
 # run again; with rerere on, git replays the resolution next time.
 set -eu
 base=${1:?usage: stack.sh <base, origin/main>}
-patches="stack pcr11-warning tpm-session eventlog-adoption initrd-handover
-agents-signoff tpm2-tss-libctx libbpf-core-btf cgroup-device tcx
-test-kernel-clang23 config-tpm-boot lockdown-preflight gen-runtime-ldd
-bpm-import scoped-signers key-descriptor"
+patches="fork tpm boot bpf registry test"
 
 git config rerere.enabled true
 git switch -C spinbox "$base"
