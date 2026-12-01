@@ -118,6 +118,30 @@ test_expect_success 'an unvouched additional signer is refused before mutation' 
 	invalid unvouched
 '
 
+test_expect_success 'a signer whose scope does not say vouch admits no other' '
+	fresh scope-novouch && vouch scope-novouch b "$fp_b" a &&
+	printf "upatch shirudo-test-scoped\n" \
+		>"$W/scope-novouch/keys/trusted/$fp_b.scope" &&
+	vouch scope-novouch c "$fp_c" b &&
+	! "$H" "$W/a/cert.der" "$W/scope-novouch" >"$W/result" 2>"$W/err" &&
+	grep -q "mutations=0" "$W/result" &&
+	grep -q "vouched for by $fp_b, whose scope allows no vouching" "$W/err"
+'
+
+test_expect_success 'a signer whose scope says vouch admits another' '
+	fresh scope-vouch && vouch scope-vouch b "$fp_b" a &&
+	printf "vouch\n" >"$W/scope-vouch/keys/trusted/$fp_b.scope" &&
+	vouch scope-vouch c "$fp_c" b &&
+	valid scope-vouch && grep -q "signers=3" "$W/result"
+'
+
+test_expect_success 'a scope with a line that is no rule fails before mutation' '
+	fresh scope-bad && vouch scope-bad b "$fp_b" a &&
+	printf "upatch a\nupatch a b\n" >"$W/scope-bad/keys/trusted/$fp_b.scope" &&
+	! "$H" "$W/a/cert.der" "$W/scope-bad" >"$W/result" 2>"$W/err" &&
+	grep -q "$fp_b.scope: line 2 is not a scope rule" "$W/err"
+'
+
 test_expect_success 'a corrupt vouch is refused before mutation' '
 	fresh bad-vouch && vouch bad-vouch b "$fp_b" a &&
 	printf "bad vouch" >"$W/bad-vouch/keys/trusted/$fp_b.vouch" && invalid bad-vouch

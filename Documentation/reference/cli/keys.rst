@@ -66,9 +66,10 @@ directory, so that ``init`` enrolls it at the next boot:
    :doc:`/operate/maintain/keys`).
 #. It requires an ML-DSA-87 certificate and a trusted set under the keys
    directory, and refuses a certificate listed under ``<dir>/revoked``.
-#. The vouch must verify under a certificate already in the set. With the
-   default keys directory, that certificate must also be in the ``.bpf``
-   keyring this boot.
+#. The vouch must verify under a certificate already in the set, one
+   without a ``.scope`` file or whose scope says ``vouch``
+   (:ref:`signer-scope`). With the default keys directory, that
+   certificate must also be in the ``.bpf`` keyring this boot.
 #. A certificate already in the set is reported and left alone. The set
    holds at most 16 certificates.
 #. It installs the certificate and its vouch under ``<dir>/trusted``,
