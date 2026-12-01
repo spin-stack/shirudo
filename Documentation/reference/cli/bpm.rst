@@ -45,7 +45,8 @@ Usage
    shirudo bpm import oci://<registry>/<repository>:<version>
                       --package-digest sha256:<manifest>
                       --index-cert <certificate> --signer-cert <certificate>
-                      -o <package> [--keys-dir <dir>] [--report <path>]
+                      -o <package> [--keys-dir <dir>] [--key-fd <n>]
+                      [--report <path>]
    shirudo bpm build [<context>] --version <version> [--file <beefile>]
                      [--keys-dir <dir>] [--vmlinux <vmlinux-h>]
                      [--rodata-input <name>=<path>]...
@@ -256,6 +257,10 @@ package as the next operations of the signed tree at
    * - ``--key``, ``--cert``
      - from the keys directory
      - Signing key and certificate.
+   * - ``--key-fd``
+     - none
+     - The signing key, read from the inherited descriptor ``<n>`` as
+       :doc:`build` describes. Not with ``--key``.
    * - ``--previous-cert``
      - the signing certificate
      - Certificate that verifies the existing publication. Use the old
@@ -541,7 +546,8 @@ the registry. In order, it:
    header must name it as the signed one does, since a target refuses a
    load whose two names differ, and no two loads of the package may
    carry one name.
-#. Signs each load again with the key of ``--keys-dir``, else
+#. Signs each load again with the key on ``--key-fd`` or the key of
+   ``--keys-dir``, else
    ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``, and signs a new
    unload directive for the name and payload of each, as read from the
    bytes that were verified. It replaces

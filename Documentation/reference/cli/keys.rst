@@ -25,7 +25,7 @@ Usage
                     [--keys-dir <dir> | --keys-dir=<dir>]
    shirudo keys vouch <certificate> [-o <vouch> | --output <vouch>]
                       [--keys-dir <dir> | --keys-dir=<dir>]
-                      [--key <signing-key>] [--cert <certificate>]
+                      [--key <signing-key> | --key-fd <n>] [--cert <certificate>]
    shirudo keys revoke
    shirudo keys --list-cmds
 
@@ -143,6 +143,11 @@ Options
      - ``<signing-key>``
      - from the keys directory
      - ``vouch``: the signing key.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - ``vouch``: the signing key, read from the inherited descriptor
+       ``<n>`` as :doc:`build` describes. Not with ``--key``.
    * - ``--cert``
      - ``<certificate>``
      - from the keys directory
@@ -152,7 +157,8 @@ Options
      -
      - Print ``add``, ``revoke`` and ``vouch``, one per line.
 
-``vouch`` takes ``-o``, ``--output``, ``--key`` and ``--cert`` with the
+``vouch`` takes ``-o``, ``--output``, ``--key``, ``--key-fd`` and
+``--cert`` with the
 value as the next argument only.
 
 Exit status
