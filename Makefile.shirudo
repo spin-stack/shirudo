@@ -1276,7 +1276,11 @@ $(FUZZ_OUT)/fuzz-serializer: testing/fuzz/fuzz-serializer.c $(FUZZ_BASE) \
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-cms: testing/fuzz/fuzz-cms.c $(FUZZ_BASE) util/keys.c \
-                       util/crypto_openssl.c util/io.c $(FUZZ_SEAL)
+                       util/upatch.c util/crypto_openssl.c util/io.c \
+                       $(FUZZ_SEAL)
+$(FUZZ_OUT)/fuzz-key-scope: testing/fuzz/fuzz-key-scope.c $(FUZZ_BASE) \
+                             util/keys.c util/upatch.c util/crypto_openssl.c \
+                             util/io.c $(FUZZ_SEAL)
 $(FUZZ_OUT)/fuzz-decoder: testing/fuzz/fuzz-decoder.c $(FUZZ_BASE) \
                            util/upatch_decode.c util/upatch.c util/io.c \
                            util/crypto_openssl.c $(FUZZ_SEAL)

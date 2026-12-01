@@ -123,6 +123,47 @@ int java_upatch_verify(const struct upatch *u)
 	return java_signature_verify(u);
 }
 
+/* The bytes the signature covers, loader and data, in one buffer. */
+static int signed_bytes(const struct upatch *u, __u8 **out, size_t *len)
+{
+	size_t loader_len = u->hdr.loader_insns_len;
+
+	*len = size_add(loader_len, u->hdr.data_len);
+	*out = xmalloc(*len);
+	if (!*out)
+		return -ENOMEM;
+	memcpy(*out, upatch_loader(u), loader_len);
+	memcpy(*out + loader_len, upatch_data(u), u->hdr.data_len);
+	return 0;
+}
+
+int upatch_signer_scope(const struct upatch *u, const char *name,
+			__u8 signer[32])
+{
+	struct trusted_set *set;
+	__u8 *bytes = NULL;
+	size_t len = 0;
+	int ret;
+
+	set = xcalloc(1, sizeof(*set));
+	if (!set)
+		return -ENOMEM;
+	ret = keys_load(RUNTIME_DIR "/keys", KEYS_REVOKED_DIR, true, set);
+	if (ret || !keys_set_scoped(set))
+		goto out;
+	ret = signed_bytes(u, &bytes, &len);
+	if (!ret)
+		ret = keys_verify_signature(set, bytes, len,
+					    upatch_signature(u),
+					    u->hdr.signature_len, signer);
+	if (!ret && !keys_may_sign_name(keys_member(set, signer), name))
+		ret = -EACCES;
+	xfree(bytes, len);
+out:
+	xfree(set, sizeof(*set));
+	return ret;
+}
+
 int upatch_verify_fd(int fd, const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
 		     struct upatch *out)
 {

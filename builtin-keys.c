@@ -695,6 +695,12 @@ static int keys_add(int argc, const char **argv)
 		goto out;
 	}
 	hex_encode(by, 32, by_hex);
+	if (!keys_may_vouch(keys_member(&set, by))) {
+		pr_err("keys add: %s is vouched for by %s, whose scope allows no vouching",
+		       fp_hex, by_hex);
+		ret = -EKEYREJECTED;
+		goto out;
+	}
 	if (!strcmp(keys_dir, KEYS_DIR)) {
 		ret = check_voucher_live(&set, by);
 		if (ret) {

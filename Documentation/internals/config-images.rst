@@ -187,7 +187,9 @@ A config image holds:
 - ``etc/shirudo/bpm/upatch-tree.conf``, the tree subscription;
 - ``etc/shirudo/node.labels``, the labels tree selectors match;
 - ``keys/trusted/``, further BPF certificates, each with a ``.vouch``
-  signature by a certificate already in the set;
+  signature by a certificate already in the set and, for a certificate
+  that may sign only some upatches, a ``.scope`` file
+  (:ref:`signer-scope`);
 - ``keys/revoked/``, revoked certificates named
   ``<fingerprint>.der``.
 
@@ -198,7 +200,8 @@ descriptor, never through a path string.
 
 The BPF trust set of a config is the runtime image's ``keys/cert.der``
 plus every certificate in ``keys/trusted/`` that a member of the set
-vouches for, less the revoked ones.
+vouches for, less the revoked ones. A vouch counts only from a member
+without a scope or one whose scope says ``vouch``.
 
 Activation
 ----------

@@ -2471,6 +2471,41 @@ static int upatch_payload_check(const struct signed_load *sl)
 }
 
 /*
+ * A key the config image scopes may sign only the names its scope
+ * allows, unload directives and loads alike. The kernel admits any
+ * loader a key of the .bpf keyring signed, so the check is here.
+ */
+static int signer_scope_check(const struct upatch *u, const char *name,
+			      struct op_report *rep)
+{
+	__u8 signer[32];
+	char hex[65];
+	int ret;
+
+	ret = upatch_signer_scope(u, name, signer);
+	if (!ret)
+		return 0;
+	if (ret == -EACCES) {
+		hex_encode(signer, sizeof(signer), hex);
+		pr_err("upatch: %s is signed by %s, whose scope in the config image leaves out that name",
+		       name, hex);
+		rep_fail(rep, "signer_scope", "scope_rejected", EACCES,
+			 "name outside the signer's scope");
+	} else if (ret == -EKEYREJECTED) {
+		pr_err("upatch: no trusted certificate verifies the signature of %s",
+		       name);
+		rep_fail(rep, "signer_scope", "signature_rejected", EKEYREJECTED,
+			 "no trusted certificate verifies the signature");
+	} else {
+		pr_err("upatch: cannot check the scope of the signer of %s: %s",
+		       name, strerror(-ret));
+		rep_fail(rep, "signer_scope", "unknown", -ret,
+			 "cannot read the trusted set");
+	}
+	return 1;
+}
+
+/*
  * The attach metadata is signed with the data, which the kernel has
  * not verified yet at this point: parsing it strictly here keeps a
  * malformed artifact from the keyring, the load that follows keeps
@@ -2793,6 +2828,7 @@ static int signed_load_run(struct signed_load *sl)
 	if (refuse_unload_directive(sl) ||
 	    trust_anchor_keyring(&sl->keyring, &sl->serial, sl->rep) ||
 	    upatch_signed_name_check(sl) || upatch_payload_check(sl) ||
+	    signer_scope_check(u, sl->upatch_name, sl->rep) ||
 	    upatch_attach_prepare(sl) || loader_map_prepare(sl) ||
 	    loader_prog_load(sl))
 		return 1;
@@ -2882,7 +2918,7 @@ static int java_apply(const struct upatch *u, const char *label,
 			 "unsafe upatch name");
 		return 1;
 	}
-	if (java_verify(u, label, rep))
+	if (java_verify(u, label, rep) || signer_scope_check(u, name, rep))
 		return 1;
 	if (verify_only)
 		return 0;

@@ -43,6 +43,9 @@ both in signed sections (see :doc:`build`). ``unload``:
 #. Takes the register lock, which it holds to the end, and undoes the
    pins and archives this boot's records do not cover, or refuses when
    it cannot, as ``load`` does.
+#. Refuses a directive whose signer has a scope in the config image
+   that leaves out the upatch's name (``signer_scope`` phase,
+   ``scope_rejected``), as ``load`` does.
 #. Loads the directive's loader with ``BPF_PROG_LOAD`` against the
    ``.bpf`` keyring, so that the kernel verifies its signature before
    anything is removed.

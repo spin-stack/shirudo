@@ -23,13 +23,39 @@
  */
 #define KEYS_VOUCH_PREFIX	"shirudo-key-vouch"
 
-/* voucher is the admitting member's fingerprint, zero for the primary. */
+#define KEYS_SCOPE_MAX		4096	/* bytes of a .scope file */
+#define KEYS_SCOPE_RULES_MAX	32
+
+/* A upatch name, or a prefix of one ending in '*', which alone is any. */
+struct key_scope_rule {
+	char		pattern[NAME_MAX + 1];
+	bool		deny;
+};
+
+/*
+ * What a certificate of keys/trusted may sign when a .scope file lies
+ * beside it: a upatch whose name a rule allows and no rule denies, and
+ * vouches and tree publications only when the file says so.
+ */
+struct key_scope {
+	struct key_scope_rule	rules[KEYS_SCOPE_RULES_MAX];
+	size_t			n;
+	bool			vouch;
+	bool			tree;
+};
+
+/*
+ * voucher is the admitting member's fingerprint, zero for the primary.
+ * scope is NULL for a member without a .scope file, which may sign
+ * anything the primary may; the store of the loader owns it.
+ */
 struct trusted_cert {
 	char		path[PATH_MAX];
 	__u8		sha256[32];		/* of the DER file */
 	__u8		fingerprint[32];	/* of the public key */
 	__u8		voucher[32];
 	bool		primary;		/* cert.der */
+	const struct key_scope	*scope;
 };
 
 /*
@@ -48,9 +74,27 @@ struct trusted_set {
 };
 
 /*
+ * The lines of a .scope file: "upatch <pattern>", "upatch !<pattern>",
+ * "vouch", "tree", a comment starting with '#' or nothing. -EINVAL with
+ * the number of the first line that is none of these in *bad_line.
+ */
+int keys_scope_parse(const char *text, size_t len, struct key_scope *scope,
+		     size_t *bad_line);
+
+/* What a member may do; NULL is no member and may do nothing. */
+bool keys_may_sign_name(const struct trusted_cert *c, const char *name);
+bool keys_may_vouch(const struct trusted_cert *c);
+bool keys_may_publish_tree(const struct trusted_cert *c);
+/* Whether a member of the set has a scope. */
+bool keys_set_scoped(const struct trusted_set *set);
+
+/*
  * Load cert.der and, when with_trusted, trusted/<fingerprint>.der from
  * the keys directory, leaving out the keys revoked_dir names; NULL
- * means revoked/ beside them. -ENOENT when there is no cert.der.
+ * means revoked/ beside them. A member takes the scope of the .scope
+ * file beside it, and one that does not parse fails the load with
+ * -EINVAL. A certificate vouched for by a member whose scope allows no
+ * vouching is counted in n_unvouched. -ENOENT when there is no cert.der.
  */
 int keys_load(const char *keys_dir, const char *revoked_dir,
 	      bool with_trusted, struct trusted_set *set);
