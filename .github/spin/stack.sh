@@ -11,7 +11,8 @@
 #   git show origin/patch/stack:.github/spin/stack.sh | sh -s origin/main
 #
 # To follow upstream, rebase each patch onto the new main first: tcx onto
-# cgroup-device, bpm-import onto tcx, scoped-signers onto bpm-import and
+# cgroup-device, bpm-import onto tcx, scoped-signers onto bpm-import,
+# key-descriptor onto scoped-signers and
 # config-tpm-boot onto tpm-session,
 # the others onto main.
 # A patch that conflicts with another stops the stack: resolve it, commit, and
@@ -21,7 +22,7 @@ base=${1:?usage: stack.sh <base, origin/main>}
 patches="stack pcr11-warning tpm-session eventlog-adoption initrd-handover
 agents-signoff tpm2-tss-libctx libbpf-core-btf cgroup-device tcx
 test-kernel-clang23 config-tpm-boot lockdown-preflight gen-runtime-ldd
-bpm-import scoped-signers"
+bpm-import scoped-signers key-descriptor"
 
 git config rerere.enabled true
 git switch -C spinbox "$base"
