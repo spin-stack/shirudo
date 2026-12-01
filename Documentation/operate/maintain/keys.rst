@@ -68,6 +68,9 @@ table lists every key.
        joins the set when its
        vouch verifies under a certificate already in the set, starting
        from the runtime primary. The set holds at most 16 certificates.
+       A ``keys/trusted/<name>.scope`` beside a certificate limits it to
+       the upatch names it lists, and to vouches and tree publications
+       only when it says so (:ref:`signer-scope`).
    * - Revocation records
      - ``keys/revoked/<fingerprint>.der`` in the config image
      - Nothing. Each record removes the certificate it holds from the

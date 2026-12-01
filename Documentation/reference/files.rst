@@ -334,7 +334,8 @@ name under ``/etc/shirudo``.
    * - ``etc/shirudo/node.labels``
      - Labels that tree selectors match.
    * - ``keys/trusted/``
-     - Vouched BPF signing certificates.
+     - Vouched BPF signing certificates, with the scope of each that
+       has one.
    * - ``keys/revoked/``
      - Revoked certificates.
 

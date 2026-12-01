@@ -21,8 +21,10 @@ load runs the ``--expect-version-id`` check of ``pre_flight``, reads the
 artifact and checks its header in ``parse``, runs the other
 ``pre_flight`` checks, refuses a name that is loaded in ``pin``, checks
 the rest of the artifact in ``parse``, and then goes from
-``target_verify`` to ``done``. An unload passes ``parse`` and
-``pre_flight``, verifies the directive's signature in
+``target_verify`` to ``done``; ``signer_scope`` runs between the
+signed name and the attach metadata of ``parse``, or after
+``java_verify``. An unload passes ``parse``, ``pre_flight`` and
+``signer_scope``, verifies the directive's signature in
 ``signed_loader_load``, compares the payload in ``pin``, measures in
 ``tpm_extend`` and removes the pins in ``pin``.
 
@@ -43,6 +45,11 @@ the rest of the artifact in ``parse``, and then goes from
      - Reading and staging the artifact, the header checks, the upatch
        name, the signed name, ``payload_sha256`` against the loader and
        data, and the signed attach metadata.
+   * - ``signer_scope``
+     - Only when a certificate of the trust set has a ``.scope`` file in
+       the config image: finding the member whose signature over the
+       loader and data verifies, and checking that its scope allows the
+       upatch's name.
    * - ``pin``
      - Load: refusing a name that is loaded. Unload: comparing the
        payload recorded on the pin directory, or the archive of a Java
@@ -196,11 +203,20 @@ Categories
        while it was opened, or its build ID differs from the recorded one.
      - Rebuild the upatch against the installed binary.
    * - ``signature_rejected``
-     - ``signed_loader_load``, ``java_verify``
+     - ``signer_scope``, ``signed_loader_load``, ``java_verify``
      - ``EKEYREJECTED``. The kernel rejected the loader's signature, or
-       no enrolled certificate verifies a Java upatch's signature.
+       no enrolled certificate verifies a Java upatch's signature, or,
+       in ``signer_scope``, no certificate of the trust set verifies the
+       signature on its own.
      - Fetch or rebuild the artifact. Check that the file was not
        modified after signing.
+   * - ``scope_rejected``
+     - ``signer_scope``
+     - ``EACCES``. The certificate that signed the upatch or the unload
+       directive has a ``.scope`` file in the config image that leaves
+       out the upatch's name.
+     - Sign the upatch with a key whose scope names it, or change the
+       scope in a new signed config.
    * - ``signature_unsupported``
      - ``signed_loader_load``
      - ``ENOPKG``. The kernel cannot verify ML-DSA signatures.
@@ -277,7 +293,7 @@ Categories
      - Check ``shirudo status``. A register ahead of the eventlog shows as
        ``tampered``; handle that as an incident.
    * - ``unknown``
-     - ``pre_flight``, ``parse``, ``target_verify``,
+     - ``pre_flight``, ``parse``, ``signer_scope``, ``target_verify``,
        ``signed_loader_load``, ``java_verify``, ``java_install``,
        ``payload_load``, ``link_create``, ``persist``, ``pin``
      - The errno of the call. Any other failure: out of memory, a failed
@@ -291,7 +307,8 @@ Categories
        that cannot be opened for a reason that says nothing about the pin,
        such as ``EMFILE`` or ``ENOMEM``, or the pin directory of a upatch
        that cannot be read for a reason other than its absence: the pass
-       stops before it attaches anything.
+       stops before it attaches anything. In ``signer_scope``, a trust
+       set that cannot be read.
      - Read ``message`` and the journal. For ``persist``, check the space
        on the file system that holds ``/var/lib/shirudo``.
 

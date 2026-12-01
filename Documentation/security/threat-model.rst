@@ -512,8 +512,14 @@ ADV-F, holder of a compromised or revoked signing key
    disabling enforcement included. Keys it vouched for stay admitted
    where a config lists them (U13). Tree publications require a
    non-revoked member of the active config's BPF signer set.
-   A key that signs configs (A7) chooses repositories, vouched signers
-   and revocations.
+   A ``.scope`` file beside a vouched key in the config image narrows
+   what shirudo's own commands take from it: the upatch names of its
+   loads and unload directives, and vouches and tree publications only
+   when the scope grants them. The kernel does not know scopes, so a
+   root that holds a scoped key's private half loads any loader the key
+   signed with ``BPF_PROG_LOAD`` itself.
+   A key that signs configs (A7) chooses repositories, vouched signers,
+   their scopes and revocations.
 
 ADV-G, physical access and TPM hardware
    Out of scope: bus interposers, TPM fault injection, cold boot, and
@@ -1740,8 +1746,9 @@ R1 Unload runs in userspace, and directives are reusable
    time. A directive is not bound to the signer of the load either. Any
    key in the ``.bpf`` keyring that signed a directive with the right
    name and payload digest, both visible in ``shirudo status`` and the
-   eventlog, unloads the upatch. Detection: every application is an
-   unload event in the register. Mitigation: D5.
+   eventlog, unloads the upatch, unless the config image gives that key
+   a scope that leaves out the name (t2104). Detection: every
+   application is an unload event in the register. Mitigation: D5.
 
 R2 The command interface of the runtime binary is the boundary
    Root can run any command of the runtime binary. It can load any
