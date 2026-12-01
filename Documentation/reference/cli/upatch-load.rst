@@ -69,8 +69,13 @@ Description
    archive anew without the record.
 #. It parses the artifact: a LOAD artifact, a safe and signed name, a
    payload digest that matches the payload, valid attach metadata
-   (``parser_rejected``). For a uprobe or a usdt program it checks each
-   target binary against its recorded build ID (``target_verify``
+   (``parser_rejected``). When a certificate of the trust set has a
+   scope in the config image (:ref:`signer-scope`), it finds the
+   certificate that signed the loader and data and refuses a name its
+   scope leaves out (``signer_scope`` phase, ``scope_rejected``), or a
+   signature no certificate of the set verifies alone
+   (``signature_rejected``). For a uprobe or a usdt program it checks
+   each target binary against its recorded build ID (``target_verify``
    phase).
 #. For a config upatch, one with a ``UCFG`` section, it checks that the
    base the section names is loaded and pins the outer map the section
@@ -112,8 +117,9 @@ A Java upatch (see :doc:`/upatches/write/java-agents`) takes these steps
 in place of loading, running and attaching a loader: ``load`` checks its
 signature over the signed data against the certificates of the
 runtime that the ``.bpf`` keyring holds (``java_verify`` phase,
-``signature_rejected``), its signed name, type and payload digest, and
-that its jar names no ``Shirudo-Agent-Version`` other than ``1``
+``signature_rejected``), and its signed name, type and payload digest
+(``parser_rejected``), then the scope of its signer as above, then that
+its jar names no ``Shirudo-Agent-Version`` other than ``1``
 (``parser_rejected``), then writes its jar
 to ``/run/shirudo-java/<name>.jar`` (``java_install`` phase). It
 archives and extends as above, with the ``java_load`` event, then

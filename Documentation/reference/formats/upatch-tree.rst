@@ -80,7 +80,8 @@ What is signed
    * - Publication at ``<reference>``
      - Detached CMS signature over the exact document bytes.
      - ``bpm tree sync``, against the active config's non-revoked BPF
-       signer set.
+       signer set, by a member whose scope, if it has one, says ``tree``
+       (:ref:`signer-scope`).
    * - Segment and snapshot
      - The digest of its manifest, which the publication after it
        names. ``bpm tree append`` and ``bpm tree merge`` sign no
@@ -666,7 +667,8 @@ Target acceptance
    matching its descriptor's digest and size. A segment fetched by its
    digest may have the document layer alone.
 #. The signature of the publication ``<reference>`` names verifies
-   against the active config's non-revoked BPF signer set. A segment
+   against the active config's non-revoked BPF signer set, under a
+   member without a scope or whose scope says ``tree``. A segment
    fetched by its digest hashes to that digest instead, and the node
    reads no signature of it.
 #. The document parses with the rules above, ``tree_id`` is a package

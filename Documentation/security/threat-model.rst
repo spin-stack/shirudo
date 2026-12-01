@@ -623,9 +623,15 @@ ADV-F, holder of a compromised or revoked signing key
    config lists them (:ref:`U13 <tm-u13>`). The tree publication a sync
    starts from, at the tag, requires a non-revoked member of the active
    config's BPF signer set; the segments it names by digest are taken on
-   that signature, whichever key signed them. A key that signs configs
-   (:ref:`A7 <tm-a7>`) chooses repositories, vouched signers and
-   revocations.
+   that signature, whichever key signed them. A ``.scope`` file beside a
+   vouched key in the config image narrows what shirudo's own commands
+   take from it: the upatch names of its loads and unload directives, and
+   vouches and the tree publication at the tag only when the scope
+   grants them. The kernel does not know scopes, so a root that holds a
+   scoped key's private half loads any loader the key signed with
+   ``BPF_PROG_LOAD`` itself. A key that signs configs
+   (:ref:`A7 <tm-a7>`) chooses repositories, vouched signers, their
+   scopes and revocations.
 
 .. _tm-adv-g:
 
@@ -2177,19 +2183,20 @@ R1 Unload runs in userspace, and directives are reusable
    signed, so root cannot aim it at another upatch. A directive is bound
    neither to the signer of the load nor to a tree. For a upatch no tree
    loaded, root can apply any directive ever published, at any time, and
-   any key in the ``.bpf`` keyring that signed a directive with the right
-   name and payload digest, both visible in ``shirudo status`` and the
-   eventlog, unloads it. A upatch a tree loaded is unloaded by a
-   directive only as a delete of a tree with that tree's ID, applied by
-   the node's own tree sync (:ref:`T4 <tm-t4>`), so root chooses only the
-   moment of those deletes, as of every operation a registry withholds
-   (:ref:`R8 <tm-r8>`).
-   It cannot have one count as applied while the upatch's archive stays,
-   nor bring the upatch back once one is: the delete reaches the archive
-   and the tree's state through directories that refuse a mount on the
-   way (:ref:`R22 <tm-r22>`), and the state drops the add in the write
-   that applies the delete. A signed config can unload without a
-   directive in two ways: a revocation purges what the revoked key
+   any key in the ``.bpf`` keyring that signed a directive with the
+   right name and payload digest, both visible in ``shirudo status`` and
+   the eventlog, unloads it, unless the config image gives that key a
+   scope that leaves out the name (``t2104``). A upatch a tree loaded is
+   unloaded by a directive only as a delete of a tree with that tree's
+   ID, applied by the node's own tree sync (:ref:`T4 <tm-t4>`), so root
+   chooses only the moment of those deletes, as of every operation a
+   registry withholds (:ref:`R8 <tm-r8>`). It cannot have one count as
+   applied while the upatch's archive stays, nor bring the upatch back
+   once one is: the delete reaches the archive and the tree's state
+   through directories that refuse a mount on the way (:ref:`R22
+   <tm-r22>`), and the state drops the add in the write that applies the
+   delete. A signed config can unload without a directive in two ways: a
+   revocation purges what the revoked key
    signed, and a config whose ``upatch-tree.conf`` names another tree by
    ``tree_id`` makes the target leave its tree, which unloads what that
    tree loaded (``t7118``). Two reboots take it off without either: one

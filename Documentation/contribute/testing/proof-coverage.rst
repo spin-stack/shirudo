@@ -716,7 +716,9 @@ Package tree
        manifest and a blob that hash to either digest; every failure of
        the registry, the parser and the signature check, or none.
      - A publication at a tag is taken only after its signature check
-       passed. One named by digest checks no signature, reads no
+       passed, and with a signer set only when the scope of the member
+       that signed allows trees. One named by digest checks no
+       signature, reads no
        signature layer, and is taken only under the digest that named
        it, its document the blob of a document layer held to that
        layer's digest. The canonical form of the manifest, which the

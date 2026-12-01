@@ -147,6 +147,7 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-tree-segments-none config-tree-segments-named \
 	config-tree-segments-otel \
 	config-tree-empty config-tree-limit config-tree-bound \
+	config-tree-scoped config-scope \
 	config-otel config-jsonl config-jsonl-bad config-interrupted config-end2end \
 	config-edge config-core config-assign \
 	config-enroll-local config-enroll-badtoken \
@@ -328,6 +329,13 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	"$builder" keys vouch "$output/public/boot.der" \
 		-o "$root/keys/trusted/$boot_fp.vouch" --keys-dir "$keys_dir" \
 		>"$output/$name-boot-vouch.log" 2>&1
+	# t2104 and t7128: the boot signer may sign one name and nothing else.
+	case "$name" in
+	config-scope|config-tree-scoped)
+		printf 'upatch shirudo-test-scoped\n' \
+			>"$root/keys/trusted/$boot_fp.scope"
+		;;
+	esac
 	if [[ "$name" == config-live-new-key || "$name" == config-live-revoke-a ]]; then
 		cp "$output/public/live.der" "$root/keys/trusted/$live_fp.der"
 		"$builder" keys vouch "$output/public/live.der" \
@@ -393,6 +401,24 @@ done
 	--extra-cflags "-I$source_dir/vendor/libbpf" \
 	--key "$output/private/boot/signing_key.pem" \
 	--cert "$output/public/boot.der"
+
+"$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
+	-o "$output/public/shirudo-test-scoped.upatch" \
+	--name shirudo-test-scoped \
+	--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+	--extra-cflags "-I$source_dir/vendor/libbpf" \
+	--key "$output/private/boot/signing_key.pem" \
+	--cert "$output/public/boot.der"
+
+# t2104 unloads with the boot signer a name inside its scope and one outside.
+for name in shirudo-test-scoped shirudo-test-revoked-key; do
+	payload=$("$operator" upatch info "$output/public/$name.upatch" --json |
+		python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')
+	"$builder" --unload "$name" --payload-sha256 "$payload" \
+		-o "$output/public/$name.unload.upatch" \
+		--key "$output/private/boot/signing_key.pem" \
+		--cert "$output/public/boot.der" >/dev/null
+done
 
 "$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
 	-o "$output/public/shirudo-test-live-key.upatch" \

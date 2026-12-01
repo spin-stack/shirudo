@@ -7,7 +7,9 @@
  * anything or fail. A chain of publications is held to a signature only
  * where it starts. bpm_tree_fetch_document(), of the publication at a tag,
  * returns a document only after a check of its signature against the
- * signer set or the certificate passed. bpm_tree_fetch_named_document(),
+ * signer set or the certificate passed, and with a signer set only when
+ * the scope of the member that signed allows trees.
+ * bpm_tree_fetch_named_document(),
  * of a publication another names by digest, checks no signature and reads
  * no signature layer, and returns a document only under the manifest
  * digest that named it: the blob of a document layer, held to that layer's
@@ -47,7 +49,8 @@
 /* A literal into an array that holds it, without a loop to unwind. */
 #define COPY(dst, lit)	memcpy(dst, lit, sizeof(lit))
 
-static bool at_tag, checked, passed, matched, document_layer;
+static bool at_tag, checked, passed, may_publish, matched, document_layer;
+static __u8 signed_by;
 static __u8 *blob;
 
 /* A digest of the two, as the registry's bytes may hash to either. */
@@ -220,8 +223,41 @@ int keys_verify_signature(const struct trusted_set *set,
 			  const __u8 *payload, size_t payload_sz,
 			  const __u8 *sig, size_t sig_sz, __u8 signer[32])
 {
+	__u8 id;
+
 	signature_checked();
+	signed_by = id;
+	signer[0] = id;
 	return passed ? 0 : -EKEYREJECTED;
+}
+
+/* The signer is a member, or has left the set since. */
+const struct trusted_cert *keys_member(const struct trusted_set *set,
+				       const __u8 fingerprint[32])
+{
+	static struct trusted_cert member;
+	bool gone;
+
+	__CPROVER_assert(passed && fingerprint[0] == signed_by,
+			 "the scope read is that of the member that signed");
+	return gone ? NULL : &member;
+}
+
+bool keys_may_publish_tree(const struct trusted_cert *c)
+{
+	bool allowed;
+
+	may_publish = c && allowed;
+	return may_publish;
+}
+
+void hex_encode(const __u8 *in, size_t n, char *out)
+{
+	out[0] = '\0';
+}
+
+void pr_err(const char *fmt, ...)
+{
 }
 
 int cert_read_file(const char *path, struct cert *cert)
@@ -284,6 +320,8 @@ void harness(void)
 					      sizeof(digest));
 		__CPROVER_assert(ret || (checked && passed),
 				 "the publication at a tag is taken only after its signature passed");
+		__CPROVER_assert(ret || !with_set || may_publish,
+				 "and from a signer set only when its signer's scope allows trees");
 		return;
 	}
 	ret = bpm_tree_fetch_named_document(&c, "r", NAMED, &payload, digest,
