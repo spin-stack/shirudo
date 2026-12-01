@@ -1054,6 +1054,25 @@ static int tree_manifest_canonical(const struct bpm_buffer *manifest,
 	return ret;
 }
 
+/* A publication verifies under a member whose scope allows trees. */
+static int tree_signature_verify(const struct trusted_set *trusted,
+				 const struct bpm_buffer *payload,
+				 const struct bpm_buffer *sig)
+{
+	__u8 signer[32];
+	char hex[65];
+	int ret;
+
+	ret = keys_verify_signature(trusted, payload->data, payload->len,
+				    sig->data, sig->len, signer);
+	if (ret || keys_may_publish_tree(keys_member(trusted, signer)))
+		return ret;
+	hex_encode(signer, sizeof(signer), hex);
+	pr_err("bpm tree: the publication is signed by %s, whose scope in the config image allows no tree publications",
+	       hex);
+	return -EKEYREJECTED;
+}
+
 int bpm_tree_fetch_document(struct bpm_oci_client *c,
 			    const char *repository, const char *reference,
 			    const char *cert_path,
@@ -1095,9 +1114,7 @@ int bpm_tree_fetch_document(struct bpm_oci_client *c,
 				 BPM_TREE_SIG_MEDIA, payload, &sig);
 	if (ret)
 		goto out;
-	ret = trusted ? keys_verify_signature(trusted, payload->data,
-					      payload->len, sig.data, sig.len,
-					      NULL) :
+	ret = trusted ? tree_signature_verify(trusted, payload, &sig) :
 	      bpm_verify_cms(payload->data, payload->len, sig.data, sig.len,
 			     cert_path);
 out:
