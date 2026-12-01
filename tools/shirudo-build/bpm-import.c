@@ -529,21 +529,40 @@ static int import_verify_unload(const struct bpm_import *im,
 	return ret;
 }
 
-/* The name and type of the load parsed, from the bytes that were verified. */
+/*
+ * The name and type of the load parsed, taken from the bytes that were
+ * verified. A target loads a upatch only when its header names it as its
+ * signed sections do, and one package cannot install two upatches of one
+ * name, so both are refused here rather than at the first target.
+ */
 static int import_take_upatch(struct bpm_import *im,
 			      const struct import_member *m,
 			      const struct upatch *parsed)
 {
 	struct import_upatch *u = &im->upatches[im->n_upatches];
-	const char *name = upatch_signed_name(parsed);
 
-	if (!name || !upatch_name_valid(name)) {
+	if (!upatch_signed_name(parsed)) {
+		pr_err("bpm import: %s carries no signed name", m->rel);
+		return -EKEYREJECTED;
+	}
+	if (!upatch_name_signed(parsed)) {
+		pr_err("bpm import: the header of %s names another upatch than its signed name",
+		       m->rel);
+		return -EKEYREJECTED;
+	}
+	upatch_header_name(parsed, u->name);
+	if (!upatch_name_valid(u->name)) {
 		pr_err("bpm import: %s carries no valid signed name", m->rel);
-		return -EINVAL;
+		return -EKEYREJECTED;
+	}
+	for (size_t i = 0; i < im->n_upatches; i++) {
+		if (strcmp(im->upatches[i].name, u->name))
+			continue;
+		pr_err("bpm import: %s and %s both carry the signed name %s",
+		       im->upatches[i].load, m->rel, u->name);
+		return -EKEYREJECTED;
 	}
 	memcpy(u->load, m->rel, sizeof(u->load));
-	if (strscpy(u->name, name, sizeof(u->name)) < 0)
-		return -ENAMETOOLONG;
 	u->type = parsed->hdr.type;
 	memcpy(u->payload_sha256, parsed->hdr.payload_sha256,
 	       sizeof(u->payload_sha256));
