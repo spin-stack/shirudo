@@ -377,7 +377,8 @@ name under ``/etc/shirudo``.
      - Environment file that systemd reads for ``shirudo-keepalive.service``
        and ``shirudo-map-export.service``.
    * - ``keys/trusted/``
-     - Vouched BPF signing certificates.
+     - Vouched BPF signing certificates, with the scope of each that
+       has one.
    * - ``keys/revoked/``
      - Revoked certificates.
 
