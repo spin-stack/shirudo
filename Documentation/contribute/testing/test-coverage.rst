@@ -400,7 +400,9 @@ signed config image.
        and rejection of an incomplete snapshot. Runs in the register VM
    * - ``t4005-tpm-session``
      - Salted HMAC and policy sessions, ECC and RSA credential
-       activation, rejected key pins, forged and replayed extension
+       activation, an open that joins the held connection without a TPM
+       command and one refused for another frozen key name, rejected
+       key pins, forged and replayed extension
        replies, forged NV, PCR, clock and policy-digest readbacks, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
@@ -1262,7 +1264,7 @@ Coverage by area
        ``attest-report``, ``tpm-wire``
    * - Eventlog
      - ``t4002``, ``t4007``, ``t4102``, ``t5007``, ``t6114``, ``t6128``.
-       Fuzz: ``eventlog``. Unit: ``eventlog``, ``io``
+       Fuzz: ``eventlog``. Unit: ``eventlog``, ``io``, ``measured``
    * - Boot and initrd
      - ``t1006``, ``t4002``, ``t4101``, ``t5006``, ``t6115``,
        ``t6126``, ``t6157``. Unit: ``kernel_prereq``

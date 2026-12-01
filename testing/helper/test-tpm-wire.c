@@ -37,16 +37,16 @@ static int gethex(const char *hex, __u8 *out, size_t cap, size_t *len)
 
 int main(int argc, char **argv)
 {
-	__u8 public[TPM_NV_RSA_BYTES];
+	__u8 public[TPM_NV_WRITER_BYTES];
 	__u8 a[32], b[32], out[32], buf[2048];
 	size_t len;
 
 	if (argc < 2)
 		return 2;
 	if (strcmp(argv[1], "writer-public") == 0 && argc == 3) {
-		__u8 area[TPM_NV_RSA_PUBLIC_AREA_LEN];
+		__u8 area[TPM_NV_WRITER_PUBLIC_AREA_LEN];
 
-		if (hex_decode(argv[2], buf, TPM_NV_RSA_BYTES))
+		if (hex_decode(argv[2], buf, TPM_NV_WRITER_BYTES))
 			return 2;
 		tpm_writer_public(buf, area);
 		puthex(area, sizeof(area));

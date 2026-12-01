@@ -1145,6 +1145,7 @@ build/unit/%: testing/unit/%.c testing/unit/unit.c testing/unit/unit.h \
 
 build/unit/curl: LDFLAGS += -Wl,--wrap=curl_slist_free_all
 build/unit/upatch_pins: LDFLAGS += -Wl,--wrap=opendir,--wrap=readdir64
+build/unit/measured: LDFLAGS += -Wl,--wrap=chain_live
 
 unit-tests: $(UNIT_TESTS)
 

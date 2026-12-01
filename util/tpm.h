@@ -23,6 +23,12 @@
 struct tpm;
 
 int tpm_tcti(char *buf, size_t size);
+/*
+ * The opens of a process share one connection: an open while another is
+ * held makes the checks of a first one and returns that connection, and
+ * the last tpm_close() ends it. What tpm_nv_set_writer() set stays with
+ * the connection.
+ */
 int tpm_open(struct tpm **out);
 int tpm_open_quiet(struct tpm **out);
 void tpm_close(struct tpm *t);
@@ -30,10 +36,10 @@ void tpm_ek_name(struct tpm *t, __u8 out[TPM_NAME_LEN]);
 
 int tpm_writer_create(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      __u8 public[TPM_NV_RSA_BYTES]);
+		      __u8 public[TPM_NV_WRITER_BYTES]);
 int tpm_nv_set_writer(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      const __u8 public[TPM_NV_RSA_BYTES]);
+		      const __u8 public[TPM_NV_WRITER_BYTES]);
 
 int tpm_pcr_read(struct tpm *t, __u32 pcr,
 		 __u8 out[TPM_DIGEST_LEN]);

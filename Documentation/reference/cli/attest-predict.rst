@@ -24,7 +24,7 @@ Usage
                           [--expect=[java:]<name>=<digest>]... [--tree-root=<digest>]
                           [--event=<event>]...
                           [--bind-pcr=9=<value> --bind-pcr=11=<value>
-                           --writer-public=<modulus>] [--json]
+                           --writer-public=<point>] [--json]
 
 Every option takes its value after ``=`` or as the next argument. On a
 host where enforcement is up the image gate refuses ``--cert``.
@@ -138,8 +138,8 @@ Options
      - ``9=<value>`` or ``11=<value>``
      - PCR values the register was bound under. Give both.
    * - ``--writer-public``
-     - ``<modulus>``, 768 hex characters
-     - The 384-byte RSA modulus of the init record's writer key. Required
+     - ``<point>``, 128 hex characters
+     - The init record's writer key, its 64-byte P-256 point. Required
        with ``--bind-pcr``.
 
 Exit status

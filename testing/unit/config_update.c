@@ -2,18 +2,24 @@
 /* Copyright (c) 2026 Authors of shirudo */
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
+#include <shirudo/byteorder.h>
 #include <shirudo/string.h>
 
 #include "chain.h"
+#include "config_measure.h"
 #include "config_update.h"
+#include "hex.h"
 #include "unit.h"
 
 #define PCR	12
 
 static struct {
+	__u8 ek_name[TPM_NAME_LEN];
 	__u32 reset;
 	__u32 restart;
 	__u8 pcr[32];
@@ -23,9 +29,11 @@ static struct {
 
 static char dir[4096];
 
-static int fake_identity(void *ctx, __u32 *reset, __u32 *restart)
+static int fake_identity(void *ctx, struct config_tpm_boot *boot,
+			 __u32 *restart)
 {
-	*reset = tpm.reset;
+	memcpy(boot->ek_name, tpm.ek_name, TPM_NAME_LEN);
+	boot->reset_count = tpm.reset;
 	*restart = tpm.restart;
 	return 0;
 }
@@ -40,6 +48,14 @@ static int fake_pcr_extend(void *ctx, __u32 pcr, const __u8 event[32])
 {
 	tpm.extends++;
 	return chain_fold(tpm.pcr, event);
+}
+
+static int prepared;
+
+static int fake_prepare(void *ctx, const struct config_update_target *target)
+{
+	prepared++;
+	return 0;
 }
 
 static int fake_target(void *ctx, const struct config_update_target *target)
@@ -61,7 +77,7 @@ static const struct config_update_ops ops = {
 	.boot_identity = fake_identity,
 	.pcr_read = fake_pcr_read,
 	.pcr_extend = fake_pcr_extend,
-	.prepare = fake_target,
+	.prepare = fake_prepare,
 	.activate = fake_target,
 	.seal = fake_seal,
 	.checkpoint = fake_checkpoint,
@@ -77,12 +93,20 @@ static struct config_update_target target(char id)
 	return t;
 }
 
+/* The name of the endorsement key of the TPM numbered id. */
+static void ek_name(__u8 id, __u8 out[TPM_NAME_LEN])
+{
+	memset(out, id, TPM_NAME_LEN);
+	put_be16(out, TPM_ALG_SHA256);
+}
+
 /* A fresh journal and a TPM in its first boot. */
 static void use_journal(void)
 {
 	const char *tmp = getenv("TMPDIR");
 
 	memset(&tpm, 0, sizeof(tpm));
+	ek_name(1, tpm.ek_name);
 	tpm.reset = 1;
 	ASSERT_TRUE(strsprintf(dir, sizeof(dir),
 			       "%s/shirudo-unit-config-XXXXXX",
@@ -170,6 +194,8 @@ static int staged(void)
 	struct config_update_record previous;
 	struct config_update_target t;
 	struct config_update update;
+	struct config_tpm_boot live;
+	__u32 restart;
 	int ret;
 
 	ret = config_update_open(dir, &ops, NULL, &update);
@@ -177,7 +203,9 @@ static int staged(void)
 		return ret;
 	ret = config_update_read(&update, &previous);
 	if (!ret)
-		ret = config_update_staged(&update, &previous, tpm.reset, &t);
+		ret = fake_identity(NULL, &live, &restart);
+	if (!ret)
+		ret = config_update_staged(&update, &previous, &live, &t);
 	config_update_close(&update);
 	return ret;
 }
@@ -213,7 +241,57 @@ static void reboot(void)
 	memset(tpm.pcr, 0, sizeof(tpm.pcr));
 }
 
-/* An activation stopped after its extension stays pending across a resume. */
+/*
+ * The disk boots on another TPM, as a copy onto a fresh one does: its
+ * PCRs empty and its reset count the one the journal's last record has.
+ */
+static void move_to_tpm(__u8 id)
+{
+	ek_name(id, tpm.ek_name);
+	tpm.restart = 0;
+	memset(tpm.pcr, 0, sizeof(tpm.pcr));
+}
+
+static void write_journal_file(const char *name, const char *data)
+{
+	char path[4200];
+	FILE *file;
+
+	ASSERT_TRUE(strsprintf(path, sizeof(path), "%s/%s", dir, name) > 0);
+	file = fopen(path, "w");
+	ASSERT_TRUE(file);
+	ASSERT_TRUE(fputs(data, file) >= 0);
+	ASSERT_EQ(fclose(file), 0);
+	ASSERT_EQ(chmod(path, 0600), 0);
+}
+
+/*
+ * The journal a shirudo from before it named the TPM leaves after its
+ * first init selected id, at the TPM's reset count, and the PCR it left.
+ */
+static void unnamed_journal(char id)
+{
+	char root[65], record[512], line[640];
+	__u8 hash[32], event[32];
+
+	memset(hash, id, sizeof(hash));
+	hex_encode(hash, sizeof(hash), root);
+	ASSERT_TRUE(strsprintf(record, sizeof(record),
+			       "{\"schema\":1,\"sequence\":1,"
+			       "\"reset_count\":%u,\"restart_count\":0,"
+			       "\"pcr\":%d,\"kind\":%d,\"root_hash\":\"%s\","
+			       "\"initial_pcr\":\"%064d\"",
+			       tpm.reset, PCR, CONFIG_EVENT_BOOT, root, 0) > 0);
+	ASSERT_TRUE(strsprintf(line, sizeof(line), "%s}\n", record) > 0);
+	write_journal_file("events", line);
+	ASSERT_TRUE(strsprintf(line, sizeof(line),
+			       "%s,\"prefix\":\"/verified/config-%c\","
+			       "\"pending\":false}\n", record, id) > 0);
+	write_journal_file("state", line);
+	ASSERT_EQ(config_measure_event(CONFIG_EVENT_BOOT, hash, event), 0);
+	ASSERT_EQ(fake_pcr_extend(NULL, PCR, event), 0);
+}
+
 static void resume_keeps_pending_activation(void)
 {
 	__u32 extends;
@@ -289,11 +367,83 @@ static void stage_waits_for_reboot(void)
 	drop_journal();
 }
 
+/*
+ * A copy onto a fresh TPM at the source's reset count is another TPM boot:
+ * init activates the source's selection again, as after a reboot, and
+ * refuses the runtime image's own config the record does not select.
+ */
+static void another_tpm_is_another_boot(void)
+{
+	use_journal();
+	ASSERT_EQ(init('A'), 0);
+	ASSERT_EQ(update('B'), 0);
+	move_to_tpm(2);
+	EXPECT_EQ(check(), -ESTALE);
+	prepared = 0;
+	EXPECT_EQ(init('A'), -EUCLEAN);
+	EXPECT_EQ(init('B'), 0);
+	EXPECT_EQ(prepared, 1);
+	EXPECT_EQ(check(), 0);
+	EXPECT_EQ(sequence(), 3);
+	drop_journal();
+}
+
+/* A stage made on the source is taken by the copy's first init. */
+static void another_tpm_takes_the_stage(void)
+{
+	use_journal();
+	ASSERT_EQ(init('A'), 0);
+	ASSERT_EQ(stage('B'), 0);
+	move_to_tpm(2);
+	EXPECT_EQ(staged(), 1);
+	EXPECT_EQ(init('B'), 0);
+	EXPECT_EQ(check(), 0);
+	drop_journal();
+}
+
+/* An activation pending on the source completes on the copy's first boot. */
+static void another_tpm_ends_a_pending_activation(void)
+{
+	use_journal();
+	ASSERT_EQ(init('A'), 0);
+	tpm.fail_at = CONFIG_CHECK_EXTEND;
+	ASSERT_EQ(update('B'), -ECANCELED);
+	tpm.fail_at = 0;
+	move_to_tpm(2);
+	EXPECT_EQ(init('B'), 0);
+	EXPECT_EQ(check(), 0);
+	drop_journal();
+}
+
+/*
+ * A record that names no TPM is compared by its reset count alone: on the
+ * same count it is of this boot, whatever the TPM, as before.
+ */
+static void unnamed_record_is_of_its_count(void)
+{
+	use_journal();
+	unnamed_journal('A');
+	EXPECT_EQ(check(), 0);
+	EXPECT_EQ(init('A'), 0);
+	EXPECT_EQ(sequence(), 1);
+	move_to_tpm(2);
+	EXPECT_EQ(init('A'), -EUCLEAN);
+	reboot();
+	EXPECT_EQ(init('A'), 0);
+	EXPECT_EQ(check(), 0);
+	EXPECT_EQ(sequence(), 2);
+	drop_journal();
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(resume_keeps_pending_activation),
 	UNIT_CASE(resume_keeps_completed_selection),
 	UNIT_CASE(restart_refuses_until_reboot),
 	UNIT_CASE(stage_waits_for_reboot),
+	UNIT_CASE(another_tpm_is_another_boot),
+	UNIT_CASE(another_tpm_takes_the_stage),
+	UNIT_CASE(another_tpm_ends_a_pending_activation),
+	UNIT_CASE(unnamed_record_is_of_its_count),
 	{}
 };
 
