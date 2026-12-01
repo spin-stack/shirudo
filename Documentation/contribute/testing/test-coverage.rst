@@ -831,8 +831,10 @@ signed config image.
        ``cert.der`` and ``build-environment.json`` name the import key,
        and the report lists each upatch with its attach points. An index
        another key signed, a manifest the index does not pin, a
-       ``cert.der`` other than ``--signer-cert`` and one upatch another
-       key signed are refused, with neither package nor report written
+       ``cert.der`` other than ``--signer-cert``, one upatch another key
+       signed, a header name other than the signed one, a upatch without
+       a signed name and two upatches of one signed name are refused,
+       with neither package nor report written
    * - ``t7101-bpm-tree``
      - Tree sync with a selector
    * - ``t7102-bpm-tree-sequential``
