@@ -25,13 +25,12 @@ diff shows what changed, so leave that out.
    files take and how recent messages there read.
 4. Write the message as "The message" below says, and read it through
    the `writing` skill and its check.
-5. Add the tags of "Tags". An agent never adds a `Signed-off-by:`, on
-   its own or anyone else's behalf: only a person can certify the
-   Developer's Certificate of Origin, and that line is left to the
-   human who reviews and submits the work.
-6. Check the commits, and reword until `check-style.sh` and the `awk`
-   line pass and `check-dco.sh` reports nothing but the missing
-   `Signed-off-by:`:
+5. Add the tags of "Tags". In this fork (spin-stack/shirudo) an agent
+   signs off as the repository's configured user, with `git commit -s`,
+   on the owner's authorization in AGENTS.md ("Commits"); it never
+   signs off as anyone else, and never as itself.
+6. Check the commits, and reword until `check-style.sh`, the `awk`
+   line and `check-dco.sh` all pass:
 
    ```sh
    git log --reverse --format='--- %h%n%B' origin/main..HEAD |
