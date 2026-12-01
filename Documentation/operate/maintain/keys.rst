@@ -70,6 +70,9 @@ table lists every key.
        from the runtime primary. The set holds at most 16 certificates,
        each with an ML-DSA-87 key: ``init`` refuses the whole set for a
        runtime primary or a vouched certificate with any other.
+       A ``keys/trusted/<name>.scope`` beside a certificate limits it to
+       the upatch names it lists, and to vouches and tree publications
+       only when it says so (:ref:`signer-scope`).
    * - Revocation records
      - ``keys/revoked/<fingerprint>.der`` in the config image
      - Nothing. Each record removes the certificate it holds from the

@@ -219,6 +219,12 @@ signed config image.
      - Live ``keys add`` is refused under a signed config
    * - ``t2103-keys-revoke``
      - Live ``keys revoke`` is refused under a signed config
+   * - ``t2104-key-scope``
+     - A ``.scope`` file in the config image limits the vouched boot
+       signer to one upatch name: its load and unload of that name pass,
+       its load and its unload directive for another name are refused in
+       ``signer_scope`` with ``scope_rejected``, and the primary is not
+       limited
 
 ``upatch`` (3)
 ~~~~~~~~~~~~~~
@@ -535,7 +541,9 @@ signed config image.
    * - ``t5003-image-keys``
      - Signer set and revocation records in a config; a runtime
        certificate or a vouched signer whose key is not ML-DSA-87
-       refused, at validation and for a live update
+       refused, at validation and for a live update; a vouch by a
+       signer whose scope does not say ``vouch``, and a scope line that
+       is no rule
    * - ``t5004-image-cli``
      - Local key and repository changes refused, ``config`` output,
        repository certificates inside the image, tree trust
@@ -1010,6 +1018,10 @@ signed config image.
        publisher's own package. The loaded upatch carries the publisher's
        payload sha256, the one the import's report names, and the unload
        directive the import signed uninstalls it
+   * - ``t7118-bpm-tree-scope``
+     - Tree sync refuses a publication signed by a member whose scope
+       in the config image does not say ``tree``, and leaves the tree
+       state as it was
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -1294,6 +1306,8 @@ output.
      - A kernel configuration and ``node.labels``
    * - ``kernel``
      - The kernel's ELF notes
+   * - ``key-scope``
+     - The ``.scope`` file beside a vouched certificate
    * - ``oci-http``
      - Registry and token server responses
    * - ``oci-manifest``
@@ -1412,8 +1426,8 @@ Coverage by area
        ``t6140``
    * - Signing keys and the trusted set
      - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t2005``,
-       ``t5003``, ``t5010``, ``t5101``. Unit: ``crypto_openssl``,
-       ``io``, ``keys``
+       ``t2104``, ``t5003``, ``t5010``, ``t5101``, ``t7118``. Unit:
+       ``crypto_openssl``, ``io``, ``keys``
    * - TPM register
      - ``t4001``, ``t4003``, ``t4101``, ``t4102``, ``t4103``,
        ``t6125``, ``t6128``, ``t6143``, ``t6144``. Unit: ``chain``, ``tpm``
