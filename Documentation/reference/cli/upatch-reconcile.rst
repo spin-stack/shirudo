@@ -47,7 +47,10 @@ device what it runs:
 For a tcx program the question is whether the device's chain in the
 program's direction holds it. A chain holds any number of programs, so
 there is no "anything else": a device whose chain lacks the program gets
-a link at the head of it.
+a link at the head of it. A device whose chain the kernel refuses to
+list is left without a link, which could put the program on it twice,
+and the pass logs a warning naming the device and the kernel's error and
+goes on to the other devices.
 
 It also removes the pin of a link whose device is gone. A pass that has
 nothing to do does not take the register lock. A selected device that
@@ -98,8 +101,9 @@ Exit status
      - The pass finished. A device that is occupied, has no native XDP, or
        changed or went away during the pass is left for the next pass and
        does not change the status. Neither does a driver refusing the
-       program or a device without multi-buffer XDP, but those are logged
-       as a warning on every pass.
+       program, a device without multi-buffer XDP or a tcx chain the
+       kernel refuses to list, but those are logged as a warning on every
+       pass.
    * - 1
      - The pass stopped: see the category in the report.
    * - 2

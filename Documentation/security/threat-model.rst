@@ -2048,7 +2048,9 @@ R21 upatches can be neutralized by changing their targets
    across a namespace move is tested only for veth. tcx coverage is
    reconciled the same way, but a tcx program is never kept off a device:
    its chain takes any number of programs, so a device stays uncovered
-   only until reconcile runs or while root stops it.
+   only until reconcile runs, while root stops it, or while the kernel
+   refuses to list its chain, which ``status`` names under
+   ``XdpCovered``.
 
    Every XDP program is loaded with multi-buffer support and a selected
    device must report it. At boot restore one that does not fails
