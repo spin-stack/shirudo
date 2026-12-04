@@ -338,7 +338,9 @@ The details other than ``OK`` are below, with what each means.
        native XDP``, ``no multi-buffer XDP``, ``another XDP program
        attached``, generic or offloaded included, which shirudo never
        attaches, or ``not attached``, the only reason a tcx upatch gives,
-       as a device's tcx chain holds any number of programs. ``not classified: <error>`` is a
+       as a device's tcx chain holds any number of programs, or
+       ``tcx chain not read: <error>`` when the kernel refused to list
+       that chain. ``not classified: <error>`` is a
        device whose driver or devlink port could not be read, listed
        under every XDP upatch, since any might select it. A device added
        in the last seconds shows ``not attached`` until ``upatch

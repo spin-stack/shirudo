@@ -1156,6 +1156,8 @@ build/unit/%: testing/unit/%.c testing/unit/unit.c testing/unit/unit.h \
 
 build/unit/curl: LDFLAGS += -Wl,--wrap=curl_slist_free_all
 build/unit/upatch_pins: LDFLAGS += -Wl,--wrap=opendir,--wrap=readdir64
+build/unit/upatch_verify: LDFLAGS += \
+	-Wl,--wrap=upatch_device_prog_open,--wrap=tcx_device_runs
 
 unit-tests: $(UNIT_TESTS)
 
