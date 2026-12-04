@@ -5372,7 +5372,7 @@ struct reconcile_pass {
 
 static int reconcile_device(int prog_fd, const struct prog_spec *spec,
 			    const struct xdp_device *dev, __u32 attached,
-			    void *ctx)
+			    int query_err, void *ctx)
 {
 	struct reconcile_pass *p = ctx;
 
@@ -5381,6 +5381,16 @@ static int reconcile_device(int prog_fd, const struct prog_spec *spec,
 	*p->needed = true;
 	if (!p->next)
 		return 0;
+	/*
+	 * Not knowing whether the chain holds the program, a link could put
+	 * it there twice: the device is left for the next pass.
+	 */
+	if (query_err) {
+		pr_warn("%s: upatch %s: query %s (ifindex %u): %s",
+			device_kind_label(spec->kind), p->name, dev->name,
+			dev->ifindex, strerror(-query_err));
+		return 0;
+	}
 	return reconcile_attach(prog_fd, p->name, spec, dev, p->next, p->rep);
 }
 
