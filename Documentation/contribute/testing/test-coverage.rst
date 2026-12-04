@@ -487,7 +487,9 @@ unit tests offline with the pinned Rust toolchain.
        ``XdpCovered`` as ``not attached`` until ``upatch reconcile``
        attaches it, and a second pass adds no pin or event. A device
        that goes away loses its link pin, the program pin stays, and a
-       repeated ``init`` adds no event.
+       repeated ``init`` adds no event. A chain query that fails on one
+       device is covered by the ``upatch_verify`` unit cases: the walk
+       hands that device's errno on and goes on to the others.
    * - ``t3123-usdt``
      - A live ``usdt`` upatch reads a register, a memory and a constant
        argument at every site of two probes of a host-built target, and
@@ -533,8 +535,9 @@ unit tests offline with the pinned Rust toolchain.
    * - ``t3131-plain-bpf-refused``
      - ``upatch load`` refuses an unsigned BPF object from ``build
        --bpf`` in its parse phase as ``parser_rejected`` with
-       ``ENOEXEC``, and adds no pin, no archive and no eventlog line; its
-       program loaded with ``bpf()`` is refused as ``LoadNotLoader``.
+       ``ENOEXEC``, and adds no pin, no archive and no eventlog line;
+       its program loaded with ``bpf()`` is refused as
+       ``LoadNotLoader``.
    * - ``t3121-rust-upatches``
      - Functional CI shard 1 builds four Rust fixtures with Rust
        nightly-2026-09-17. The upatch guest checks socket and file denials, the
