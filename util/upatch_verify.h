@@ -67,9 +67,10 @@ int upatch_archive_specs(const char *name,
  * Calls cb for each device an XDP or tcx program of name selects and that
  * does not run it, with what the device runs instead, 0 for nothing: for
  * XDP as devices were read, for tcx always 0, as its chain is asked now
- * and holds several programs. A non-zero return of cb ends the walk with
- * that value, and a program pin or a tcx chain that cannot be read ends it
- * with its -errno.
+ * and holds several programs. A tcx chain that cannot be read is that
+ * device's alone: cb gets its -errno as query_err, with attached 0, and
+ * the walk goes on. A non-zero return of cb ends the walk with that value,
+ * and a program pin that cannot be opened ends it with its -errno.
  */
 int upatch_device_each_uncovered(const char *name,
 				 const struct prog_spec *specs, __u32 nr_progs,
@@ -77,7 +78,8 @@ int upatch_device_each_uncovered(const char *name,
 				 int (*cb)(int prog_fd,
 					   const struct prog_spec *spec,
 					   const struct xdp_device *dev,
-					   __u32 attached, void *ctx),
+					   __u32 attached, int query_err,
+					   void *ctx),
 				 void *ctx);
 
 struct measured_set;
