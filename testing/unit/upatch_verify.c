@@ -13,6 +13,8 @@
 #include "unit.h"
 #include "upatch.h"
 #include "upatch_verify.h"
+#include "upatch_verify_test.h"
+#include "xdp.h"
 
 #define FIXTURE "fuzz/corpus/upatch/xdp-virtual"
 
@@ -207,6 +209,71 @@ static void nothing_pinned_checks_clean(void)
 	EXPECT_EQ(c.coverage_err, 0);
 }
 
+#define FAKE_PROG_ID	42
+#define QUERY_FAILS	11
+
+/*
+ * A device program pin and a tcx chain need a target with shirudo
+ * running; the walk is what is tested, so both are answered here.
+ */
+int __wrap_upatch_device_prog_open(const char *name, const char *prefix,
+				   __u32 index, __u32 *id)
+{
+	*id = FAKE_PROG_ID;
+	return open("/dev/null", O_RDONLY | O_CLOEXEC);
+}
+
+int __wrap_tcx_device_runs(__u32 ifindex, enum bpf_attach_type type,
+			   __u32 prog_id)
+{
+	return ifindex == QUERY_FAILS ? -EPERM : 0;
+}
+
+struct walked {
+	char	dev[3][XDP_IFNAME_MAX];
+	int	query_err[3];
+	size_t	n;
+};
+
+static int record_device(int prog_fd, const struct prog_spec *spec,
+			 const struct xdp_device *dev, __u32 attached,
+			 int query_err, void *ctx)
+{
+	struct walked *w = ctx;
+
+	ASSERT_TRUE(w->n < ARRAY_SIZE(w->dev));
+	memcpy(w->dev[w->n], dev->name, sizeof(dev->name));
+	w->query_err[w->n++] = query_err;
+	return 0;
+}
+
+static void a_failed_tcx_query_is_its_device_alone(void)
+{
+	struct prog_spec spec = {
+		.kind = UPATCH_ATTACH_TCX_EGRESS,
+		.device_classes = UPATCH_XDP_ALL,
+	};
+	struct xdp_device devs[3] = {};
+	struct walked w = {};
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(devs); i++) {
+		memcpy(devs[i].kind, "veth", sizeof("veth"));
+		devs[i].ifindex = (__u32)i + 10;
+		devs[i].peer_other_netns = true;
+		devs[i].name[0] = (char)('a' + i);
+	}
+	EXPECT_EQ(upatch_device_each_uncovered("t", &spec, 1, devs, 3,
+					       record_device, &w), 0);
+	ASSERT_UEQ(w.n, 3);
+	EXPECT_STREQ(w.dev[0], "a");
+	EXPECT_EQ(w.query_err[0], 0);
+	EXPECT_STREQ(w.dev[1], "b");
+	EXPECT_EQ(w.query_err[1], -EPERM);
+	EXPECT_STREQ(w.dev[2], "c");
+	EXPECT_EQ(w.query_err[2], 0);
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(the_payload_digest_hashes_the_loader_then_the_data),
 	UNIT_CASE(a_payload_without_data_hashes_the_loader_alone),
@@ -218,6 +285,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(links_of_a_missing_archive_are_stale),
 	UNIT_CASE(specs_of_a_missing_archive_are_stale),
 	UNIT_CASE(nothing_pinned_checks_clean),
+	UNIT_CASE(a_failed_tcx_query_is_its_device_alone),
 	{}
 };
 

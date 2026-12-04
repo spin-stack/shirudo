@@ -356,7 +356,8 @@ int upatch_device_each_uncovered(const char *name,
 				 int (*cb)(int prog_fd,
 					   const struct prog_spec *spec,
 					   const struct xdp_device *dev,
-					   __u32 attached, void *ctx),
+					   __u32 attached, int query_err,
+					   void *ctx),
 				 void *ctx)
 {
 	__u32 i;
@@ -374,22 +375,20 @@ int upatch_device_each_uncovered(const char *name,
 		if (fd < 0)
 			return fd;
 		for (j = 0; j < count; j++) {
-			__u32 attached;
-			int ret;
+			__u32 attached = 0;
+			int query_err, ret;
 
 			if (!xdp_device_selected(devices, count, j,
 						 specs[i].device_classes))
 				continue;
-			ret = device_attached(&specs[i], &devices[j], prog_id,
-					      &attached);
-			if (ret) {
-				close(fd);
-				return ret;
-			}
-			if (xdp_reconcile_action(true, attached, prog_id) ==
+			query_err = device_attached(&specs[i], &devices[j],
+						    prog_id, &attached);
+			if (!query_err &&
+			    xdp_reconcile_action(true, attached, prog_id) ==
 			    XDP_RECONCILE_COVERED)
 				continue;
-			ret = cb(fd, &specs[i], &devices[j], attached, ctx);
+			ret = cb(fd, &specs[i], &devices[j], attached, query_err,
+				 ctx);
 			if (ret) {
 				close(fd);
 				return ret;
@@ -509,12 +508,20 @@ static int note_links_unverified(struct checks_walk *w, const char *name)
 
 static int note_uncovered(int prog_fd, const struct prog_spec *spec,
 			  const struct xdp_device *dev, __u32 attached,
-			  void *ctx)
+			  int query_err, void *ctx)
 {
 	struct checks_walk *w = ctx;
 	__u64 features = 0;
 	int err = 0;
 
+	if (query_err) {
+		if (strsprintf(w->why, sizeof(w->why), "tcx chain not read: %s",
+			       strerror(-query_err)) < 0)
+			return -E2BIG;
+		w->c->nr_uncovered++;
+		return w->c->uncovered(w->name, dev->name, w->why,
+				       w->c->uncovered_ctx);
+	}
 	if (!attached) {
 		err = xdp_device_verify(dev);
 		/* The read finds nothing, not an error, for a device gone since. */
