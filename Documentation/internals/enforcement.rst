@@ -341,9 +341,11 @@ Hook reference
 --------------
 
 The programs of ``bpf2`` and those of ``seal`` have a table each.
-"Authority" means runtime authority as above. The last column says
-what the program does when it cannot decide: when a read fails, when
-storage cannot be allocated, or when the record it needs is missing.
+"Authority" means runtime authority as above. "Host PID 1" is the
+process whose ID is 1 in the initial PID namespace, from any of its
+threads. The last column says what the program does when it cannot
+decide: when a read fails, when storage cannot be allocated, or when
+the record it needs is missing.
 
 Hooks in bpf2
 ~~~~~~~~~~~~~
