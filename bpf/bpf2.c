@@ -955,6 +955,16 @@ shirudo_mount_find_child(struct mount *parent __arg_untrusted,
 }
 
 /*
+ * The host's PID 1 is a process, and any of its threads may run the
+ * handoff: bpf_get_current_pid_tgid() has the thread in its low half and
+ * the process in its high half.
+ */
+static __always_inline bool shirudo_host_pid1(void)
+{
+	return bpf_get_current_pid_tgid() >> 32 == 1;
+}
+
+/*
  * PID 1 leaves the initrd by binding /run recursively into the new
  * root, pivot_root(".", ".") and a lazy unmount of the old root, now
  * stacked on the new root's own root. The recorded bpffs mount goes
@@ -978,7 +988,7 @@ shirudo_root_switch_copy(struct mount *t, int flags,
 	int i, level, depth = 0;
 
 	if (!(flags & SHIRUDO_MNT_DETACH) ||
-	    (__u32)bpf_get_current_pid_tgid() != 1 || !rec->initrd_root_id ||
+	    !shirudo_host_pid1() || !rec->initrd_root_id ||
 	    BPF_CORE_READ(t, mnt_id_unique) != rec->initrd_root_id)
 		return NULL;
 	root = shirudo_mount_of(BPF_CORE_READ(task, fs, root.mnt));
@@ -1165,7 +1175,7 @@ static __always_inline bool shirudo_initrd_pid1(const struct mount_record *rec)
 	struct vfsmount *vfsmnt;
 	struct mount *root;
 
-	if ((__u32)bpf_get_current_pid_tgid() != 1 || !rec->initrd_root_id)
+	if (!shirudo_host_pid1() || !rec->initrd_root_id)
 		return false;
 	task = bpf_get_current_task_btf();
 	vfsmnt = BPF_CORE_READ(task, fs, root.mnt);
