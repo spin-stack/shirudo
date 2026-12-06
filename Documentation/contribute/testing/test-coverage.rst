@@ -422,7 +422,10 @@ signed config image.
        program under its own prefix and a link for each, drops by both,
        and reconcile adds nothing. Two tcx upatches on one device both
        run, the one loaded last at the head of the chain, and each
-       unload leaves the other. A chain query that fails on one device
+       unload leaves the other. A device moved to another namespace keeps
+       its link and drops there, ``status`` names it by ifindex and
+       reconcile adds nothing; moved back it runs the same program on
+       the same link. A chain query that fails on one device
        is covered by the ``upatch_verify`` unit cases: the walk hands
        that device's errno on and goes on to the others
 
