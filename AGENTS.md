@@ -171,9 +171,13 @@ Every commit follows `Documentation/contribute/code/contributing.rst` and
 the `commits` skill, which an agent loads before it commits. One logical
 change per commit, each one building and passing on its own.
 
-An agent never adds a `Signed-off-by:`, on its own or anyone else's
-behalf: only a person can give one, and that line is left to the human
-who reviews and submits the work.
+In this fork (spin-stack/shirudo), an agent commits as the repository's
+configured user and signs off as that user, with `git commit -s` (and
+`git rebase --signoff` for commits made without it). The owner,
+Manuel de Brito Fontes, authorized this on 2026-11-29 for the commits
+agents make on his behalf here, and certifies the Developer's
+Certificate of Origin for them. An agent never signs off as anyone
+else, and never as itself.
 
 ## Invariants that are easy to break
 

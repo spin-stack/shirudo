@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Rebuilds spinbox: the fork's main, which follows shirudo-dev/shirudo's main,
+# with each patch branch merged on it in the order below. A patch branch holds
+# one area's changes; a change goes on the branch of its area, so a new one
+# changes no list here. A change that suits everyone also goes upstream as a
+# pull request, cherry-picked from its branch; once upstream takes it, the fork's
+# main brings it and the next rebase of the branch drops it. Run it from a clone
+# of the fork with every patch/* branch at hand, read from git rather than the
+# tree it switches away from:
+#
+#   git show origin/patch/fork:.github/spin/stack.sh | sh -s origin/main
+#
+#   fork      this script and the fork's own process: never goes upstream
+#   tpm       TPM sessions, the config's TPM-bound boot, the event log, TPM2-TSS
+#   boot      the initrd's handover and the lockdown pre-flight
+#   bpf       libbpf, the cgroup device filters container runtimes load, tcx
+#   registry  bpm import, signer scopes, the key on a descriptor, gen-runtime;
+#             rests on bpf
+#   test      the test kernel's build
+#
+# To follow upstream, rebase registry onto bpf and the others onto main first.
+# A branch that conflicts with another stops the stack: resolve it, commit, and
+# run again. rerere replays the resolution and the stack goes on, but only in
+# the clone that recorded it, so keep two branches' edits of one file apart
+# where they can be, as the unit LDFLAGS lines of Makefile.shirudo.
+set -eu
+base=${1:?usage: stack.sh <base, origin/main>}
+patches="fork tpm boot bpf registry test"
+
+git config rerere.enabled true
+git config rerere.autoUpdate true
+git switch -C spinbox "$base"
+for p in $patches; do
+	git merge --no-ff --no-edit -m "spinbox: stack patch/$p" "origin/patch/$p" &&
+		continue
+	git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 1
+	test -z "$(git diff --name-only --diff-filter=U)" || exit 1
+	git commit --no-edit
+done
