@@ -138,6 +138,12 @@
 - `no body for function <f>`: CBMC lets that call return anything, so
   `run.sh` fails the proof. Add a model of `<f>` to `proof.h` or keep the
   proof away from it.
+- A function left without a body can also blow a proof past its memory
+  cap before `run.sh` sees the warning: what it returns makes every later
+  read symbolic. `file <builtin-library-<f>> ... syntax error` near the
+  top of the log is CBMC's own model of `<f>` failing to parse through
+  one of glibc 2.43's `_Generic` macros; `#undef <f>` in `proof.h` and
+  define the model there, as it does `memchr()` and `strrchr()`.
 - A failed `__CPROVER_assert` or bounds check comes with a trace under
   `-v`. Rebuild the input it names as a unit test or a small C program
   before calling it a bug: a harness that assumed too little or stated
