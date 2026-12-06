@@ -61,7 +61,7 @@ test_expect_success 'PCR 11 moved on after the binding, when a phase was measure
 	if [ "$PHASE_MEASURED" = 1 ]; then
 		[ "$PHASE_BEFORE" != "$now" ]
 	else
-		echo "# no initrd phase in PCR 11: not a measured UKI boot" &&
+		echo "# no initrd phase in PCR 11: not a measured boot" &&
 		[ "$PHASE_BEFORE" = "$now" ]
 	fi
 '

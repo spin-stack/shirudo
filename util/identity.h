@@ -30,7 +30,7 @@ struct identity {
 	__s32	key_serials[IDENTITY_KEYS_MAX];
 	__u8	runtime_root[32];
 	__u8	nv_writer_seed[32];
-	__u8	nv_writer_public[TPM_NV_RSA_BYTES];
+	__u8	nv_writer_public[TPM_NV_WRITER_BYTES];
 	__u8	ek_name[TPM_NAME_LEN];
 	__s32	dm_verity_ring;
 	__u32	n_dm_verity_keys;
@@ -77,7 +77,7 @@ struct task_policy {
 
 BUILD_BUG_ON(sizeof(struct device_authority) != 48);
 BUILD_BUG_ON(sizeof(struct task_authority) != 8);
-BUILD_BUG_ON(sizeof(struct identity) != 664);
+BUILD_BUG_ON(sizeof(struct identity) != 344);
 BUILD_BUG_ON(sizeof(struct task_policy) != 16);
 
 /* The bpffs mount init made, which the unmount guard keeps mounted. */

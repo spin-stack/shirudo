@@ -317,7 +317,7 @@ TPM
    * - SHA-256 PCR bank
      - shirudo reads PCRs 9 and 11 and the config PCR in the SHA-256
        bank and extends PCR 9 and the config PCR there.
-   * - RSA-3072 primary keys with RSASSA and SHA-256 in the owner
+   * - ECC NIST P-256 primary keys with ECDSA and SHA-256 in the owner
        hierarchy
      - The key that authorizes writes to the register through
        ``TPM2_PolicySigned``.

@@ -264,7 +264,7 @@ static void bind_values(const __u8 pcr_before[32],
  */
 static int register_expectation(const __u8 pcr_before[32],
 				const __u8 phase_before[32],
-				const __u8 writer_public[TPM_NV_RSA_BYTES],
+				const __u8 writer_public[TPM_NV_WRITER_BYTES],
 				__u8 branch_written[32],
 				__u8 branch_init[32],
 				__u8 policy[32],
@@ -322,7 +322,7 @@ out:
 }
 
 static int register_writer(struct tpm *tpm,
-			   __u8 public[TPM_NV_RSA_BYTES])
+			   __u8 public[TPM_NV_WRITER_BYTES])
 {
 	__u8 seed[32];
 	int ret;
@@ -347,6 +347,7 @@ int chain_init(const __u8 event[32],
 	ret = tpm_open(&tpm);
 	if (ret)
 		return -ENODEV;
+	tpm_ek_name(tpm, info->ek_name);
 	ret = tpm_reset_count(tpm, &info->reset_count);
 	if (ret)
 		goto out;
@@ -488,7 +489,7 @@ out:
 
 int chain_extend(const __u8 event[32], __u8 out_chain[32])
 {
-	__u8 writer_public[TPM_NV_RSA_BYTES];
+	__u8 writer_public[TPM_NV_WRITER_BYTES];
 	__u8 branch_written[32], branch_init[32], policy[32], values[64];
 	struct eventlog_init rec;
 	struct tpm_nv_info nv;
@@ -581,6 +582,7 @@ int chain_live(struct chain_live *out)
 	memset(out, 0, sizeof(*out));
 	if (tpm_open(&tpm))
 		return -ENODEV;
+	tpm_ek_name(tpm, out->ek_name);
 	ret = tpm_reset_count(tpm, &out->reset_count) ||
 	      tpm_nv_info(tpm, NV_INDEX, &nv) ? -EIO : 0;
 	if (!ret && (!nv.defined || !nv.written ||

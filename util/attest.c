@@ -540,7 +540,7 @@ struct record {
 };
 
 struct init_record {
-	__u8		writer_public[TPM_NV_RSA_BYTES];
+	__u8		writer_public[TPM_NV_WRITER_BYTES];
 	bool		present;
 	bool		have_reset_count;
 	bool		initrd;
@@ -564,7 +564,7 @@ struct signed_fields {
 
 struct parse {
 	struct signed_fields quote, reg, reg_after, nvpcr, nvpcr_after;
-	char		writer_public_hex[2 * TPM_NV_RSA_BYTES + 1];
+	char		writer_public_hex[2 * TPM_NV_WRITER_BYTES + 1];
 	char nvpcr_name_hex[69];
 	char		nonce_hex[2 * ATTEST_NONCE_MAX + 1];
 	__s64		pcr_mask;

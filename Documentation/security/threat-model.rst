@@ -280,12 +280,12 @@ without the protection.
        the runtime image hands root shirudo's authority.
      - No.
    * - A15
-     - The TPM is a correct TPM 2.0 with RSA-3072 and ECC P-256 support
-       and an endorsement hierarchy without an authorization value.
+     - The TPM is a correct TPM 2.0 with ECC P-256 support and an
+       endorsement hierarchy without an authorization value.
      - The register, the NV writer, the session key and the attestation
        key live in it.
      - Partly. ``init`` requires ECC endorsement-key creation, salted
-       session setup and RSA-3072 NV writer creation.
+       session setup and ECC P-256 NV writer creation.
    * - A16
      - The cryptographic algorithms are not broken. ML-DSA-87 signatures
        cannot be forged without the key, and SHA-256 and SHA-512 resist
@@ -371,7 +371,7 @@ Assets
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (T5).
    * - NV writer
-     - An RSA-3072 owner-hierarchy primary, recreated from the seed in
+     - An ECDSA P-256 owner-hierarchy primary, recreated from the seed in
        the identity map
      - The private key never leaves the TPM; the seed is not secret
        (T5).
@@ -1122,7 +1122,7 @@ policy cannot be written, because PCR 11 has moved. One recreated under
 a policy over the runtime PCR values has another name, which a verifier
 that pins the binding values rejects (U9).
 
-The NV writer is an RSA-3072 primary key in the owner hierarchy. Its
+The NV writer is an ECDSA P-256 primary key in the owner hierarchy. Its
 private key never leaves the TPM, but the seed it is recreated from is
 not secret, so root can recreate the writer and have the TPM sign. A
 signature alone does not change the register: the TPM must receive the
@@ -1155,7 +1155,8 @@ only an archive whose load the eventlog records without a later unload
 (``t6144``).
 
 The undo takes only the records the register vouches for: it starts at
-the init record that names the live index and the TPM's reset count,
+the init record that names the live index, the TPM's endorsement key and
+its reset count,
 derives every record's digest from its fields and folds them to the
 value the TPM reports, and refuses ``tampered`` when they do not fold. A
 boot ID that root binds over ``/proc``, or a pending record in a
@@ -1533,8 +1534,10 @@ target that runs one config while its records claim another.
 durable before it extends the PCR. A validation failure before that
 point leaves the active config in use. After it, including on an
 ambiguous TPM response, the target needs a manual reboot. A resume from
-suspend or a TPM restart is none: the TPM boot is the TPM's reset count,
-which neither changes, so a hand-run ``init`` after one records nothing.
+suspend or a TPM restart is none: the TPM boot is the TPM, named by its
+endorsement key, and its reset count, which neither changes, so a
+hand-run ``init`` after one records nothing. A copy of the disk that
+boots on another TPM is in another TPM boot whatever its count.
 The target keeps running, shirudo never reboots it, refuses further
 state changes and config attestation, and ``shirudo status`` reports
 ``reboot-pending``.
@@ -1604,11 +1607,14 @@ in the readable init record.
 
 Every connection recreates the ECC endorsement primary and, while
 enforcement is active, compares its name with the one ``init`` froze.
-That primary salts HMAC and policy sessions. Successful TPM replies,
-including the extension acknowledgments and NV, PCR and clock readbacks,
-are authenticated. A device that forwards the key creation but suppresses
-an extension cannot produce a valid success response or fabricate the
-readback. Session failures are not retried as measurements.
+A process holds one connection, and an open that joins it makes the
+same comparison. That primary salts HMAC and policy sessions; each policy session
+creates it again and compares its name with the connection's.
+Successful TPM replies, including the extension acknowledgments and NV,
+PCR and clock readbacks, are authenticated. A device that forwards the
+key creation but suppresses an extension cannot produce a valid success
+response or fabricate the readback. Session failures are not retried as
+measurements.
 
 Initial enrollment trusts the authenticated initrd and the kernel TPM
 device it opens (A1, A6, A8). An unreadable frozen identity, a missing pin
@@ -1784,7 +1790,8 @@ R7 The boot window before init
    Before ``init`` attaches ``lsm/bpf`` in the initrd, any process in
    the initrd can load and attach BPF, and what it leaves attached
    stays. The initrd is measured into PCR 9 and, on a measured UKI
-   boot, its phases into PCR 11, and it is in the TCB (A6). Without
+   boot or with systemd 262's ``systemd.tpm2_measured_os=1``, its
+   phases into PCR 11, and it is in the TCB (A6). Without
    the phase measurements PCR 11 holds no phase, and a verifier tells
    an initrd binding from a later one by PCR 9 alone. A first ``init``
    from the root file system runs after every process before it, reads
@@ -1829,11 +1836,11 @@ R9 Classical pieces
    ``tls.classical_hosts`` get a classical key exchange. An adversary
    that records this traffic and later breaks X25519 or P-256, with a
    quantum computer or through cryptanalysis, can decrypt it. The
-   attestation key is ECDSA P-256, because TPM chips in deployed
-   machines sign with nothing post-quantum, the NV writer's
-   authorization is RSA-3072, and credential activation uses the
-   endorsement key's RSA or ECC algorithm. The evidence is therefore
-   classical even though the artifacts it describes are not. An
+   attestation key and the NV writer are ECDSA P-256, because TPM chips
+   in deployed machines sign with nothing post-quantum, and credential
+   activation uses the endorsement key's RSA or ECC algorithm. The
+   evidence is therefore classical even though the artifacts it
+   describes are not. An
    adversary that computes the private attestation key from its public
    part can sign evidence for a state the target is not in (G5). An
    adversary that forges a WebPKI certificate can impersonate a registry

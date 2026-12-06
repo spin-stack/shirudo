@@ -84,6 +84,9 @@ CURL_STAMP := $(TARGET_CURL_PREFIX)/.built
 
 TSS_SOURCE := $(TARGET_SOURCE_DIR)/tpm2-tss-$(TSS_VERSION)
 TSS_STAMP := $(TARGET_STATIC_LIBDIR)/.tpm2-tss-built
+# Changes to TPM2-TSS that shirudo carries, applied in order to its
+# source before it is built; each patch says why.
+TSS_PATCHES := $(sort $(wildcard $(CURDIR)/patches/tpm2-tss/*.patch))
 STATIC_ARCHIVES_STAMP := $(TARGET_STATIC_LIBDIR)/.system-archives-staged
 ENV_FILE := $(TARGET_DEPS_DIR)/target.env
 
@@ -168,7 +171,7 @@ $(CURL_STAMP): $(OPENSSL_STAMP)
 	@$(MAKE) -C "$(CURL_SOURCE)" DESTDIR= install
 	@touch "$@"
 
-$(TSS_STAMP): Makefile.target-deps $(OPENSSL_STAMP)
+$(TSS_STAMP): Makefile.target-deps $(OPENSSL_STAMP) $(TSS_PATCHES)
 	@mkdir -p "$(TARGET_SOURCE_DIR)" "$(TARGET_STATIC_LIBDIR)"
 	@if test ! -d "$(TSS_SOURCE)"; then \
 		git clone --depth 1 --branch "$(TSS_VERSION)" \
@@ -179,6 +182,10 @@ $(TSS_STAMP): Makefile.target-deps $(OPENSSL_STAMP)
 			"$(TSS_SOURCE)" "$(TSS_COMMIT)" >&2; \
 		exit 1; \
 	}
+	@for p in $(TSS_PATCHES); do \
+		git -C "$(TSS_SOURCE)" apply --reverse --check "$$p" 2>/dev/null || \
+			git -C "$(TSS_SOURCE)" apply "$$p" || exit 1; \
+	done
 	@cd "$(TSS_SOURCE)" && ./bootstrap
 	@cd "$(TSS_SOURCE)" && \
 		PKG_CONFIG_PATH="$(OPENSSL_PKG_CONFIG_PATH)" \
