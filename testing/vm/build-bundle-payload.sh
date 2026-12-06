@@ -892,6 +892,9 @@ queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-virtual "$FIXTURE
 queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-conflict "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture xdp-vm.bpf.c shirudo-test-xdp-vm "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture tcx-dscp.bpf.c shirudo-test-tcx-dscp "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture tcx-dscp.bpf.c shirudo-test-tcx-second "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture tcx-ingress.bpf.c shirudo-test-tcx-ingress "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture tcx-xdp.bpf.c shirudo-test-tcx-xdp "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture basic.bpf.c shirudo-test-foreign "$FIXTURE_WORK/foreign"
 queue_fixture build_fixture basic.bpf.c shirudo-test-own-keyring "$FIXTURE_WORK/own"
 queue_fixture build_policy_labels_fixture
@@ -976,7 +979,8 @@ observability_anomaly_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/kernel-obs-cred-anomaly.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 for xdp_name in shirudo-test-xdp-virtual shirudo-test-xdp-conflict \
-	shirudo-test-xdp-vm shirudo-test-tcx-dscp; do
+	shirudo-test-xdp-vm shirudo-test-tcx-dscp shirudo-test-tcx-second \
+	shirudo-test-tcx-ingress shirudo-test-tcx-xdp; do
 	xdp_payload="$($REPO_ROOT/shirudo upatch info \
 		"$TMP_DIR/fixtures/$xdp_name.upatch" --json | \
 		python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
