@@ -126,6 +126,7 @@ line; a section unfolds on its own when its condition is not ``OK``.
      Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
        a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
          CN=shirudo, ML-DSA-87, issued 2026-11-03
+         scope none (any upatch, vouch, tree)
          key 465853497  shirudo: 30dee65057025367c4c384928bcf1e4cd8fe0265  (frozen)
        6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
          CN=shirudo, ML-DSA-87, issued 2026-11-03
@@ -401,12 +402,17 @@ roots, read the same way.
     marked ``(config)``.
 
     Each certificate follows with its public key fingerprint, the
-    runtime image's ``.bpf`` certificate marked ``(primary)``, and two
+    runtime image's ``.bpf`` certificate marked ``(primary)``, and the
     lines below it. The first gives the subject, the key algorithm and
     the date the certificate was issued, the start of its validity
     period. The end of that period is not shown: neither the kernel nor
     shirudo compares it with the clock, and a certificate stays trusted
-    until a signed config revokes it. The second is the key that holds
+    until a signed config revokes it. A ``.bpf`` certificate other than
+    the primary then shows its scope as ``shirudo keys`` does:
+    ``scope none (any upatch, vouch, tree)`` for one without a ``.scope``
+    file, which may sign everything the primary may, else the names it
+    may and may never sign and whether it may vouch and sign tree
+    publications (:ref:`signer-scope`). The last is the key that holds
     the certificate in the keyring, by serial and the kernel's
     description, ``(frozen)`` when ``init`` recorded it. ``not in the
     keyring (enrolled at the next boot)`` marks a ``.bpf`` certificate a

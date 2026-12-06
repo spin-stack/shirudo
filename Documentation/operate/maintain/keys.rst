@@ -191,6 +191,7 @@ Check what a target trusts
         a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
           sha256 79b04130628135a03630a0ed9e92a574f8701847404ec281469348a09b9b3b45
           vouched by 6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858
+          scope none (any upatch, vouch, tree)
         6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
           sha256 c00c2d9a30c11dd98bb53200ac79c744b063a50489e5780968ea97bcb5745eb1
 
@@ -230,6 +231,7 @@ Check what a target trusts
         Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
           a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
             CN=shirudo, ML-DSA-87, issued 2026-11-03
+            scope none (any upatch, vouch, tree)
             key 465853497  shirudo: 30dee65057025367c4c384928bcf1e4cd8fe0265  (frozen)
           6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
             CN=shirudo, ML-DSA-87, issued 2026-11-03

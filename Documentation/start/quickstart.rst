@@ -252,6 +252,7 @@ Change to your checkout inside the guest:
         Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
           bfe7b1df0c07741f9b6f2607d8f8bdfbc58be041d5b65d32e6f78c4b34016647
             CN=shirudo, ML-DSA-87, issued 2026-11-03
+            scope none (any upatch, vouch, tree)
             key 852704747  shirudo: 605059cd93947285c8b23396e4fc77ae37bface3  (frozen)
           9bbda47d13266c06324074fb2161f937ece30017ac0530d28646249906479dcf  (primary)
             CN=shirudo, ML-DSA-87, issued 2026-11-03
