@@ -320,6 +320,7 @@ Check what a target trusts
       Trusted set (2 members, 0 revoked, 0 unvouched):
         FINGERPRINT                                                       ROLE
         a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f  vouched by 6bd6b1a28b631295..
+          scope none (any upatch, vouch, tree)
         6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  primary
 
       Keyring (.bpf):
@@ -360,6 +361,7 @@ Check what a target trusts
         Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
           a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
             CN=shirudo, ML-DSA-87, not before 2026-11-03
+            scope none (any upatch, vouch, tree)
             key 465853497  shirudo: 30dee65057025367c4c384928bcf1e4cd8fe0265  (frozen)
           6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
             CN=shirudo, ML-DSA-87, not before 2026-11-03

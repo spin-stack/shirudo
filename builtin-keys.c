@@ -1166,14 +1166,17 @@ static int keys_show(int argc, const char **argv)
 					json_kv_null(&je, "voucher");
 				else
 					json_kv_string(&je, "voucher", voucher);
+				keys_scope_json(&je, set.certs[i].scope);
 				json_obj_close(&je);
 				continue;
 			}
-			if (set.certs[i].primary)
+			if (set.certs[i].primary) {
 				printf("  %s  primary\n", fp);
-			else
+			} else {
 				printf("  %s  vouched by %.16s..\n", fp,
 				       voucher);
+				keys_scope_print("    ", set.certs[i].scope);
+			}
 		}
 		if (!json)
 			shown = true;
