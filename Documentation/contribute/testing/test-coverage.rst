@@ -1353,9 +1353,10 @@ signed config image.
    * - ``t7127-bpm-import``
      - A package ``bpm import`` signed with the trusted key installs on
        a target whose keyring lacks the publisher's key, which refuses
-       the publisher's own package. The loaded upatch carries the
-       publisher's payload sha256, the one the import's report names,
-       and the unload directive the import signed uninstalls it
+       the publisher's own package and, once bpm resumes, leaves no
+       directory of it. The loaded upatch carries the publisher's
+       payload sha256, the one the import's report names, and the unload
+       directive the import signed uninstalls it
    * - ``t7128-bpm-tree-scope``
      - Tree sync refuses a publication signed by a member whose scope in
        the config image does not say ``tree``, and leaves the tree state
