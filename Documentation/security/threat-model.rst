@@ -2083,11 +2083,12 @@ R21 upatches can be neutralized by changing their targets
    lookup would otherwise stop ``init``, so it sits out with a warning
    and ``status`` lists it as ``not classified`` under every XDP
    upatch. A veth end moved to another namespace
-   keeps its link, so a pair can hold two attachments, one of them running
-   in that namespace. Reconcile adds no register event: TPM evidence covers
+   keeps its XDP or tcx link, so a pair can hold two attachments, one of
+   them running in that namespace. Reconcile adds no register event: TPM evidence covers
    the signed class mask and loaded artifact, not the device inventory or
    which devices are covered. ``t3111`` and ``t3112`` exercise selection,
-   reconcile and unload, ``t3121`` the same for tcx; driver behavior
+   reconcile and unload, ``t3121`` the same for tcx, a move to another
+   namespace and back included; driver behavior
    across a namespace move is tested only for veth. tcx coverage is
    reconciled the same way, but a tcx program is never kept off a device:
    its chain takes any number of programs, so a device stays uncovered
