@@ -43,7 +43,7 @@ Before you begin
        UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
        TpmMeasured        OK      NV index 0x01818E00 readable
        ConfigActive       OK      config 6d5ed552f448.. is active
-       XdpCovered         OK      every device an XDP upatch selects runs it
+       XdpCovered         OK      every device an XDP or tcx upatch selects runs it
      ...
 
   A verdict other than ``ok`` is followed by its reason in parentheses,
@@ -636,8 +636,8 @@ Status verdicts
 
 ``degraded``
    Enforcement is up, but there is no register to check, or a device an
-   XDP upatch selects does not run it. Read the reason on the ``Status``
-   line, see :ref:`status-degraded`.
+   XDP or tcx upatch selects does not run it. Read the reason on the
+   ``Status`` line, see :ref:`status-degraded`.
 
 ``lsm-off``
    Enforcement did not come up this boot and the target is unprotected.

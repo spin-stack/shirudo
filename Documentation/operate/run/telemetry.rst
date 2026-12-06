@@ -415,7 +415,7 @@ eventlog, is read with ``shirudo status --json`` on the target.
        :doc:`/operate/troubleshoot/incident-tampered`.
    * - ``XdpCovered``, the seventh pair of ``cond``, at ``10``, ``WARN``,
        in several keepalives
-     - A device an XDP upatch selects runs without it: its driver
+     - A device an XDP or tcx upatch selects runs without it: its driver
        refuses the program or its XDP was turned off. Each reconcile
        pass retries it at a cost to the target until the device changes
        or the upatch is unloaded. Alert on it, and end it as
