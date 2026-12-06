@@ -22,13 +22,20 @@
 #
 # To follow upstream, rebase registry onto bpf and the others onto main first.
 # A branch that conflicts with another stops the stack: resolve it, commit, and
-# run again; with rerere on, git replays the resolution next time.
+# run again. rerere replays the resolution and the stack goes on, but only in
+# the clone that recorded it, so keep two branches' edits of one file apart
+# where they can be, as the unit LDFLAGS lines of Makefile.shirudo.
 set -eu
 base=${1:?usage: stack.sh <base, origin/main>}
 patches="fork tpm boot bpf registry test"
 
 git config rerere.enabled true
+git config rerere.autoUpdate true
 git switch -C spinbox "$base"
 for p in $patches; do
-	git merge --no-ff --no-edit -m "spinbox: stack patch/$p" "origin/patch/$p"
+	git merge --no-ff --no-edit -m "spinbox: stack patch/$p" "origin/patch/$p" &&
+		continue
+	git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 1
+	test -z "$(git diff --name-only --diff-filter=U)" || exit 1
+	git commit --no-edit
 done
