@@ -218,4 +218,27 @@ test_tcx_success 'two tcx upatches share a device, the one loaded last first' '
 	! arrives 0x54
 '
 
+test_tcx_success 'a device keeps its tcx link in another namespace and back' '
+	add_pair && load && prog=$("$H" query tcxa egress) &&
+	ip netns add "$AWAY" && ip link set tcxa netns "$AWAY" &&
+	ip -n "$AWAY" addr add 198.18.21.1/30 dev tcxa &&
+	ip -n "$AWAY" link set tcxa up &&
+	[ "$(in_ns "$AWAY" "$H" query tcxa egress)" = "$prog" ] &&
+	! arrives 0x54 "$AWAY" && arrives 0 "$AWAY" &&
+	"$SHIRUDO_BIN" status | grep "$NAME" | grep -q "tcx/egress/ifindex:" &&
+	! "$SHIRUDO_BIN" status | grep -q "XdpCovered *WARN" &&
+	before=$(wc -l </var/lib/shirudo/eventlog) &&
+	"$SHIRUDO_BIN" upatch reconcile &&
+	[ "$(wc -l </var/lib/shirudo/eventlog)" = "$before" ] &&
+	[ -e "$B/$NAME/link_0" ] && [ ! -e "$B/$NAME/link_1" ] &&
+	ip -n "$AWAY" link set tcxa netns 1 &&
+	ip addr add 198.18.21.1/30 dev tcxa && ip link set tcxa up &&
+	[ "$("$H" query tcxa egress)" = "$prog" ] &&
+	"$SHIRUDO_BIN" status | grep "$NAME" | grep -q "tcx/egress/tcxa" &&
+	"$SHIRUDO_BIN" upatch reconcile &&
+	[ "$(wc -l </var/lib/shirudo/eventlog)" = "$before" ] &&
+	[ ! -e "$B/$NAME/link_1" ] &&
+	! arrives 0x54 && arrives 0
+'
+
 test_done
