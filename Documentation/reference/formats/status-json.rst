@@ -93,8 +93,9 @@ determined, as noted.
    * - ``certs``
      - array of object
      - The trusted certificate set, each with ``sha256`` (of the DER),
-       ``fingerprint`` (SHA-256 of the public key) and ``primary``
-       (boolean). Empty when the set cannot be loaded.
+       ``fingerprint`` (SHA-256 of the public key), ``primary``
+       (boolean) and ``scope``, as in ``bpf_keyring``. Empty when the set
+       cannot be loaded.
    * - ``certs_revoked``
      - integer
      - Certificates under ``keys/revoked``.
@@ -470,6 +471,14 @@ Each entry of ``certs``:
    * - ``primary``
      - boolean
      - In ``bpf_keyring`` only: the runtime image's certificate.
+   * - ``scope``
+     - object or ``null``
+     - In ``bpf_keyring`` only: what the member may sign
+       (:ref:`signer-scope`). ``null`` for a member without a ``.scope``
+       file, which may sign everything the primary may, the primary
+       included. Otherwise ``upatch`` and ``upatch_denied``, arrays of the
+       patterns that allow and deny names in the file's order, and the
+       booleans ``vouch`` and ``tree``.
    * - ``config``
      - boolean
      - In ``dm_verity_keyring`` only: always ``true``.
@@ -948,12 +957,14 @@ indented here:
        {
          "sha256": "271110ae6c27a6c072bf4b4bb057b7423ef31910630ba7273cacec6979dbfbd1",
          "fingerprint": "b05c204841940197307fef256b1171ef2bd88f1a86edabf70e6e5979e2aa6be8",
-         "primary": false
+         "primary": false,
+         "scope": null
        },
        {
          "sha256": "ff9831085d363d840e9273e329932894e5dc941214cc899334ab104a445a46cf",
          "fingerprint": "af822c422b1f76f693acb053239b5e857065273f56ba2b0fc5bfa15bbee4e158",
-         "primary": true
+         "primary": true,
+         "scope": null
        }
      ],
      "certs_revoked": 0,
@@ -969,6 +980,7 @@ indented here:
            "sha256": "271110ae6c27a6c072bf4b4bb057b7423ef31910630ba7273cacec6979dbfbd1",
            "fingerprint": "b05c204841940197307fef256b1171ef2bd88f1a86edabf70e6e5979e2aa6be8",
            "primary": false,
+           "scope": null,
            "subject": "CN=shirudo",
            "algorithm": "ML-DSA-87",
            "not_before": "2026-12-11",
@@ -980,6 +992,7 @@ indented here:
            "sha256": "ff9831085d363d840e9273e329932894e5dc941214cc899334ab104a445a46cf",
            "fingerprint": "af822c422b1f76f693acb053239b5e857065273f56ba2b0fc5bfa15bbee4e158",
            "primary": true,
+           "scope": null,
            "subject": "CN=shirudo",
            "algorithm": "ML-DSA-87",
            "not_before": "2026-12-11",

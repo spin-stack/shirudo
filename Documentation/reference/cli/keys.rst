@@ -42,7 +42,14 @@ Display
   the date the certificate was issued
 - the trusted set, when it has more than the primary certificate or
   holds revoked or unvouched entries: each member's SPKI fingerprint, the
-  SHA-256 of its certificate and the certificate that vouched for it
+  SHA-256 of its certificate, and for a member other than the primary
+  the certificate that vouched for it and its scope
+  (:ref:`signer-scope`). ``scope none (any upatch, vouch, tree)`` is a
+  member without a ``.scope`` file, which may sign everything the
+  primary may. A scoped member shows the names it may sign, ``upatch
+  none`` for none, the names it may never sign after ``not``, and
+  whether it may vouch and sign tree publications, as in ``scope upatch
+  tls-* web; not tls-debug; vouch no; tree yes``
 - the ``.bpf`` and ``.dm-verity`` keyrings ``init`` froze: each one's
   serial, the frozen serial and every member, whatever its type, marked
   ``(frozen)`` when ``init`` recorded it and ``(not frozen)`` otherwise
@@ -128,7 +135,10 @@ Options
      - Print the key material as one JSON object: ``schema`` (1),
        ``cert`` and ``signing_key`` (objects, or ``null`` when absent),
        ``trusted_set`` (a list of ``fingerprint``, ``sha256``,
-       ``primary`` and ``voucher``) and ``keyrings`` (``.bpf`` and
+       ``primary``, ``voucher`` and ``scope``: ``null`` for a member
+       without a ``.scope`` file, else ``upatch`` and ``upatch_denied``,
+       the patterns that allow and deny in the file's order, and the
+       booleans ``vouch`` and ``tree``) and ``keyrings`` (``.bpf`` and
        ``.dm-verity``, each with ``present``, ``serial``,
        ``frozen_serial`` and ``members``).
    * - ``--vouch``
@@ -222,6 +232,7 @@ Show the key material on a target:
      a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
        sha256 79b04130628135a03630a0ed9e92a574f8701847404ec281469348a09b9b3b45
        vouched by 6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858
+       scope none (any upatch, vouch, tree)
      6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
        sha256 c00c2d9a30c11dd98bb53200ac79c744b063a50489e5780968ea97bcb5745eb1
 
