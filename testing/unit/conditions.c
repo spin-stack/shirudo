@@ -154,7 +154,7 @@ static void an_uncovered_device_degrades(void)
 	EXPECT_STREQ(row->status, "WARN");
 	EXPECT_TRUE(str_contains(row->detail, "fw on eth1 (no multi-buffer XDP)"));
 	EXPECT_STREQ(status_verdict(&in), "degraded");
-	EXPECT_TRUE(str_contains(status_reason(&in), "XDP upatch selects"));
+	EXPECT_TRUE(str_contains(status_reason(&in), "XDP or tcx upatch selects"));
 }
 
 static void unchecked_coverage_warns_without_degrading(void)
@@ -178,7 +178,7 @@ static void unchecked_coverage_warns_without_degrading(void)
 	in.xdp_coverage_rc = -EXDEV;
 	row = condition_of(&in, c, "XdpCovered");
 	ASSERT_TRUE(row);
-	EXPECT_STREQ(row->detail, "XDP coverage not checked: "
+	EXPECT_STREQ(row->detail, "device coverage not checked: "
 		     "not in the initial network namespace");
 }
 
