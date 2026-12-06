@@ -409,9 +409,19 @@ signed config image.
        ``XdpCovered`` as ``not attached`` until ``upatch reconcile``
        attaches it, and a second pass adds no pin or event. A device
        that goes away loses its link pin, the program pin stays, and a
-       repeated ``init`` adds no event. A chain query that fails on one
-       device is covered by the ``upatch_verify`` unit cases: the walk
-       hands that device's errno on and goes on to the others
+       repeated ``init`` adds no event. A ``tcx/ingress/2`` upatch drops
+       a marked datagram the device receives and leaves its egress chain
+       empty. Root has no descriptor of the program, taken by id, to
+       hand ``cls_bpf`` in a tc netlink request (``ObjGet``), and
+       nothing drops after unload; the test kernel has no ``cls_bpf``,
+       so the request could not attach the program even with a
+       descriptor. One upatch with an XDP and a tcx program pins each
+       program under its own prefix and a link for each, drops by both,
+       and reconcile adds nothing. Two tcx upatches on one device both
+       run, the one loaded last at the head of the chain, and each
+       unload leaves the other. A chain query that fails on one device
+       is covered by the ``upatch_verify`` unit cases: the walk hands
+       that device's errno on and goes on to the others
 
 ``tpm`` (4)
 ~~~~~~~~~~~
