@@ -7,6 +7,7 @@
  * runtime/config mounts alongside the shared bpffs and BPF admission checks.
  */
 #include "verity.h"
+#include "cgroup_device.h"
 #include <bpf/bpf_endian.h>
 #include <shirudo/pin_grant.h>
 
@@ -43,6 +44,9 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 		 * non-zero signature; the kernel verifies the CMS blob
 		 * against attr->keyring_id immediately after this hook.
 		 */
+		if (BPF_CORE_READ(attr, prog_type) ==
+		    BPF_PROG_TYPE_CGROUP_DEVICE)
+			return 0;
 		if (BPF_CORE_READ(attr, prog_type) != BPF_PROG_TYPE_SYSCALL)
 			point = TAMPER_LOAD_NOT_LOADER;
 		else if (BPF_CORE_READ(attr, signature_size) == 0)
@@ -82,6 +86,19 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 		return shirudo_self_or_deny(TAMPER_OBJ_PIN);
 
 	/*
+	 * A container runtime's or systemd's device filter, which only a
+	 * cgroup device program can be: the kernel takes the program for
+	 * attach_type's own type, shirudo signs none of that type, and a
+	 * cgroup that holds a link is in multi mode, where a detach by
+	 * program never matches the link's entry.
+	 */
+	case BPF_PROG_ATTACH:
+	case BPF_PROG_DETACH:
+		if (BPF_CORE_READ(attr, attach_type) == BPF_CGROUP_DEVICE)
+			return 0;
+		return shirudo_tamper_deny(TAMPER_BPF_CMD, -EACCES);
+
+	/*
 	 * A descriptor keeps its object alive: a link held open stays
 	 * attached after shirudo unpins it for an unload, a revocation or
 	 * the undo of a refused load, and no LSM hook sees a link descriptor
@@ -116,8 +133,7 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 	 * Default-DENY, fail closed. This covers the tear-down / replace /
 	 * corruption cmds an attacker would use to detach or swap out
 	 * shirudo's own LSM/upatch links or drain map state
-	 * (BPF_LINK_DETACH, BPF_LINK_UPDATE, BPF_PROG_ATTACH/DETACH,
-	 * BPF_BTF_LOAD, BPF_MAP_DELETE_ELEM and the *_BATCH /
+	 * (BPF_LINK_DETACH, BPF_LINK_UPDATE, BPF_BTF_LOAD, BPF_MAP_DELETE_ELEM and the *_BATCH /
 	 * LOOKUP_AND_DELETE variants) and -- critically -- every cmd
 	 * shirudo has not explicitly vetted above, including ones a newer
 	 * kernel may add (BPF_TOKEN_CREATE, BPF_PROG_BIND_MAP,
@@ -148,13 +164,22 @@ int BPF_PROG(shirudo_lsm_bpf_map, struct bpf_map *map, fmode_t fmode,
 	return shirudo_self_or_deny(TAMPER_OBJ_GET);
 }
 
-/* XDP descriptors also authorize netlink attachment, outside lsm/bpf. */
+/*
+ * These descriptors also authorize attachment outside lsm/bpf: XDP by
+ * rtnetlink, tc programs by cls_bpf and act_bpf.
+ */
+static __always_inline bool shirudo_prog_netlink_attachable(__u32 type)
+{
+	return type == BPF_PROG_TYPE_XDP || type == BPF_PROG_TYPE_SCHED_CLS ||
+	       type == BPF_PROG_TYPE_SCHED_ACT;
+}
+
 SEC("lsm/bpf_prog")
 int BPF_PROG(shirudo_lsm_bpf_prog, struct bpf_prog *prog, int ret)
 {
 	if (ret)
 		return ret;
-	if (BPF_CORE_READ(prog, type) == BPF_PROG_TYPE_XDP)
+	if (shirudo_prog_netlink_attachable(BPF_CORE_READ(prog, type)))
 		return shirudo_self_or_deny(TAMPER_OBJ_GET);
 	return 0;
 }
@@ -197,6 +222,14 @@ int BPF_PROG(shirudo_lsm_bpf_prog_load, struct bpf_prog *prog,
 	verdict = BPF_CORE_READ(prog, aux, sig.verdict);
 	ktype   = BPF_CORE_READ(prog, aux, sig.keyring_type);
 	serial  = BPF_CORE_READ(prog, aux, sig.keyring_serial);
+
+	/* lsm/bpf let an unsigned cgroup device program this far, and no other. */
+	if (verdict != BPF_SIG_VERIFIED &&
+	    BPF_CORE_READ(prog, type) == BPF_PROG_TYPE_CGROUP_DEVICE) {
+		if (device_prog_inert(prog, attr))
+			return 0;
+		return shirudo_tamper_deny(TAMPER_LOAD_NOT_LOADER, -EACCES);
+	}
 
 	/*
 	 * Three ways to fail, each counted apart: no verified signature
@@ -906,6 +939,16 @@ shirudo_mount_find_child(struct mount *parent, struct mount *skip,
 }
 
 /*
+ * The host's PID 1 is a process, and any of its threads may run the
+ * handoff: bpf_get_current_pid_tgid() has the thread in its low half and
+ * the process in its high half.
+ */
+static __always_inline bool shirudo_host_pid1(void)
+{
+	return bpf_get_current_pid_tgid() >> 32 == 1;
+}
+
+/*
  * PID 1 leaves the initrd by binding /run recursively into the new
  * root, pivot_root(".", ".") and a lazy unmount of the old root, now
  * stacked on the new root's own root. The recorded bpffs mount goes
@@ -929,7 +972,7 @@ shirudo_root_switch_copy(struct mount *t, int flags,
 	int i, level, depth = 0;
 
 	if (!(flags & SHIRUDO_MNT_DETACH) ||
-	    (__u32)bpf_get_current_pid_tgid() != 1 || !rec->initrd_root_id ||
+	    !shirudo_host_pid1() || !rec->initrd_root_id ||
 	    BPF_CORE_READ(t, mnt_id_unique) != rec->initrd_root_id)
 		return NULL;
 	root = shirudo_mount_of(BPF_CORE_READ(task, fs, root.mnt));
@@ -1115,7 +1158,7 @@ static __always_inline bool shirudo_initrd_pid1(const struct mount_record *rec)
 	struct vfsmount *vfsmnt;
 	struct mount *root;
 
-	if ((__u32)bpf_get_current_pid_tgid() != 1 || !rec->initrd_root_id)
+	if (!shirudo_host_pid1() || !rec->initrd_root_id)
 		return false;
 	task = bpf_get_current_task_btf();
 	vfsmnt = BPF_CORE_READ(task, fs, root.mnt);
