@@ -89,13 +89,14 @@ an entry without the seal label stops it too.
 
 ``install``, ``upgrade`` and ``uninstall`` finish a pending package
 change under the BPM lock before starting another. A stop during
-download or extraction discards the incomplete version on retry.
-Before changing the loaded set, BPM records which version it is about
-to unload or load. The next command resumes that phase with the files
-already on disk. If applying an install or upgrade fails, BPM records the
-rollback first and finishes it on retry if interrupted.
-A pending package change also pauses ``bpm tree sync`` until a package
-command completes recovery. Tree previews can still run.
+download or extraction discards the incomplete version on retry, and so
+does a refused install, along with the package's directory when no other
+version is in it. Before changing the loaded set, BPM records which
+version it is about to unload or load. The next command resumes that
+phase with the files already on disk. If applying an install or upgrade
+fails, BPM records the rollback first and finishes it on retry if
+interrupted. A pending package change also pauses ``bpm tree sync``
+until a package command completes recovery. Tree previews can still run.
 
 ``upgrade`` takes no argument. For every package not installed ``direct``
 it installs the greatest version in the cached index when that version is
