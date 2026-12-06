@@ -45,6 +45,7 @@ to that command brings in line.
 | Start of validity | `Not before:` | | `not_before` | `keys`, `status` | `Issued:` in `keys`, `issued` in `status` text |
 | Keyring serial | `Serial:` | | `serial` | `keys`, `status` | `keyring_serial` in a `status` section |
 | Serial `init` froze | `Frozen serial:` | | `frozen_serial` | `keys`, `status` | `serial_pinned`, `keyring_serial_pinned` in `status` |
+| What a trusted certificate may sign | `scope`, a member's line under its fingerprint | | `scope`, `null` without a `.scope` file, else `upatch`, `upatch_denied`, `vouch`, `tree` | `keys`, `status` | |
 | Key in a keyring | `Serial:`, `Description:` | SERIAL, DESCRIPTION | `serial`, `description` | `keys`, `status` | `key_serial`, `key_description` in `status`; `serial=` cells in `keys` text |
 
 ## Measurement
