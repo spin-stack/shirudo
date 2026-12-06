@@ -92,6 +92,31 @@ bool keys_may_publish_tree(const struct trusted_cert *c);
 /* Whether a member of the set has a scope. */
 bool keys_set_scoped(const struct trusted_set *set);
 
+/* Room for any scope keys_scope_text() writes, its terminator included. */
+#define KEYS_SCOPE_TEXT_MAX	(KEYS_SCOPE_RULES_MAX * (NAME_MAX + 1) + 64)
+
+/*
+ * A member's scope on one line, as keys and status show it after
+ * "scope ": "none (any upatch, vouch, tree)" for NULL, else the names
+ * it allows, those it denies after "not", and whether it may vouch and
+ * publish trees, as in "upatch tls-* web; not tls-debug; vouch no;
+ * tree yes". -E2BIG when size is short of KEYS_SCOPE_TEXT_MAX and the
+ * line does not fit.
+ */
+int keys_scope_text(const struct key_scope *scope, char *buf, size_t size);
+
+/* That line on standard output after indent and "scope ", "?" if cut. */
+void keys_scope_print(const char *indent, const struct key_scope *scope);
+
+struct json_emit;
+
+/*
+ * The "scope" key of a member's JSON object: null for NULL, else an
+ * object of "upatch" and "upatch_denied", the patterns in file order,
+ * and the booleans "vouch" and "tree".
+ */
+void keys_scope_json(struct json_emit *e, const struct key_scope *scope);
+
 /*
  * Load cert.der and, when with_trusted, trusted/<fingerprint>.der from
  * the keys directory, leaving out the keys revoked_dir names; NULL
