@@ -62,6 +62,7 @@ last column, never aligned with the names here.
 | Keyring serial | `Serial:` | | `serial` | `keys`, `status` | |
 | Serial `init` froze | `Frozen serial:` | | `frozen_serial` | `keys`, `status` | |
 | Whether the live keyring is the one `init` froze | `(matches)`, `(swapped)` after the frozen serial | | `serial_matches` | `keys`, `status` | |
+| What a trusted certificate may sign | `scope`, a member's line under its fingerprint | | `scope`, `null` without a `.scope` file, else `upatch`, `upatch_denied`, `vouch`, `tree` | `keys`, `status` | |
 | Key in a keyring | `Serial:`, `Description:` | SERIAL, TYPE, FROZEN, DESCRIPTION | `serial`, `type`, `frozen`, `description` | `keys`, `status` | `key_serial`, `key_description` in the certificates of `status` |
 
 ## Measurement
