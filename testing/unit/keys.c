@@ -13,6 +13,7 @@
 
 #include <shirudo/string.h>
 
+#include "json.h"
 #include "keys.h"
 #include "unit.h"
 
@@ -334,6 +335,74 @@ static void rules_past_the_limit_are_refused(void)
 	EXPECT_UEQ(scope.n, KEYS_SCOPE_RULES_MAX);
 }
 
+static char scope_out[KEYS_SCOPE_TEXT_MAX];
+
+/* The text and the JSON object keys and status show for a member. */
+static const char *scope_shown(const struct key_scope *s, bool json)
+{
+	struct json_emit e = { .buf = scope_out, .cap = sizeof(scope_out) };
+
+	if (!json) {
+		EXPECT_EQ(keys_scope_text(s, scope_out, sizeof(scope_out)), 0);
+		return scope_out;
+	}
+	json_obj_open(&e);
+	keys_scope_json(&e, s);
+	json_obj_close(&e);
+	EXPECT_EQ(e.err, 0);
+	return scope_out;
+}
+
+static void a_member_without_scope_shows_the_whole_authority(void)
+{
+	EXPECT_STREQ(scope_shown(NULL, false),
+		     "none (any upatch, vouch, tree)");
+	EXPECT_STREQ(scope_shown(NULL, true), "{\"scope\":null}");
+}
+
+static void a_scope_shows_its_names_and_grants(void)
+{
+	struct trusted_cert c;
+
+	ASSERT_EQ(scoped("upatch tls-*\nupatch !tls-debug\nupatch web\n"
+			 "tree\nvouch\n", &c), 0);
+	EXPECT_STREQ(scope_shown(c.scope, false),
+		     "upatch tls-* web; not tls-debug; vouch yes; tree yes");
+	EXPECT_STREQ(scope_shown(c.scope, true),
+		     "{\"scope\":{\"upatch\":[\"tls-*\",\"web\"],"
+		     "\"upatch_denied\":[\"tls-debug\"],\"vouch\":true,"
+		     "\"tree\":true}}");
+}
+
+static void a_scope_without_an_allow_rule_shows_no_names(void)
+{
+	struct trusted_cert c;
+
+	ASSERT_EQ(scoped("tree\n", &c), 0);
+	EXPECT_STREQ(scope_shown(c.scope, false),
+		     "upatch none; vouch no; tree yes");
+	EXPECT_STREQ(scope_shown(c.scope, true),
+		     "{\"scope\":{\"upatch\":[],\"upatch_denied\":[],"
+		     "\"vouch\":false,\"tree\":true}}");
+	ASSERT_EQ(scoped("upatch !spin-seal\n", &c), 0);
+	EXPECT_STREQ(scope_shown(c.scope, false),
+		     "upatch none; not spin-seal; vouch no; tree no");
+}
+
+/* Every rule at the longest pattern still fits the room the header gives. */
+static void the_longest_scope_fits(void)
+{
+	struct key_scope s = { .n = KEYS_SCOPE_RULES_MAX, .vouch = true };
+	size_t i;
+
+	for (i = 0; i < s.n; i++) {
+		memset(s.rules[i].pattern, 'a', NAME_MAX);
+		s.rules[i].deny = i % 2;
+	}
+	EXPECT_EQ(keys_scope_text(&s, scope_out, sizeof(scope_out)), 0);
+	EXPECT_EQ(keys_scope_text(&s, scope_out, 64), -E2BIG);
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(member_is_found_by_fingerprint),
 	UNIT_CASE(member_past_the_count_is_none),
@@ -342,6 +411,10 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(an_image_set_takes_mldsa87_alone),
 	UNIT_CASE(a_revoked_certificate_keeps_any_key),
 	UNIT_CASE(member_without_scope_may_do_anything),
+	UNIT_CASE(a_member_without_scope_shows_the_whole_authority),
+	UNIT_CASE(a_scope_shows_its_names_and_grants),
+	UNIT_CASE(a_scope_without_an_allow_rule_shows_no_names),
+	UNIT_CASE(the_longest_scope_fits),
 	UNIT_CASE(no_member_may_do_nothing),
 	UNIT_CASE(scope_allows_only_the_names_it_lists),
 	UNIT_CASE(a_deny_rule_wins_over_any_allow),
