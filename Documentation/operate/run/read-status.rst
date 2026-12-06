@@ -48,7 +48,7 @@ Print the report
         UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
         TpmMeasured        OK      NV index 0x01818E00 readable
         ConfigActive       OK      config 6d5ed552f448.. is active
-        XdpCovered         OK      every device an XDP upatch selects runs it
+        XdpCovered         OK      every device an XDP or tcx upatch selects runs it
 
       Tamper attempts (this boot):
         LoadNotLoader            15  program load that is not a signed loader
@@ -103,7 +103,7 @@ line; a section unfolds on its own when its condition is not ``OK``.
      UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
      TpmMeasured        OK      NV index 0x01818E00 readable
      ConfigActive       OK      config 6d5ed552f448.. is active
-     XdpCovered         OK      every device an XDP upatch selects runs it
+     XdpCovered         OK      every device an XDP or tcx upatch selects runs it
 
    Tamper attempts (this boot):
      LoadNotLoader            15  program load that is not a signed loader
@@ -235,7 +235,7 @@ verdict is derived from them.
        image agree.
    * - ``XdpCovered``
      - Every device the signed class mask of a loaded XDP or tcx upatch
-       selects runs that upatch. The details below say XDP for both.
+       selects runs that upatch.
 
 The details other than ``OK`` are below, with what each means.
 :doc:`/reference/formats/status-json` lists every detail string.
@@ -332,7 +332,7 @@ The details other than ``OK`` are below, with what each means.
      - See :ref:`status-tampered`.
    * - ``XdpCovered``
      - ``WARN``
-     - ``<n> selected devices run without their XDP upatch: <upatch>
+     - ``<n> selected devices run without their XDP or tcx upatch: <upatch>
        on <device> (<why>)``
      - Each device that does not run it, with what it reports: ``no
        native XDP``, ``no multi-buffer XDP``, ``another XDP program
@@ -351,7 +351,7 @@ The details other than ``OK`` are below, with what each means.
        stopped. See :ref:`status-degraded`.
    * - ``XdpCovered``
      - ``WARN``
-     - ``XDP coverage not checked: <error>``
+     - ``device coverage not checked: <error>``
      - The check could not run, and a device may be unfiltered. With
        ``not in the initial network namespace``, ``status`` ran in a
        container or another namespace: run it in the host's.
@@ -556,7 +556,7 @@ precedence: ``tampered``, ``lsm-off``, ``init-pending``,
        :doc:`/operate/run/attest`.
    * - ``degraded``
      - Enforcement is up, but this report has no register to check, or
-       a device an XDP upatch selects runs without it.
+       a device an XDP or tcx upatch selects runs without it.
      - Read the reason. See :ref:`status-degraded`.
    * - ``reboot-pending``
      - A config activation is pending until the next reboot. Every
@@ -769,9 +769,9 @@ the index takes TPM owner authorization, which root has on a TPM whose
 owner authorization is empty. Collect the evidence as for ``tampered``,
 see :doc:`/operate/troubleshoot/incident-tampered`, then reboot.
 
-The reason ``a device an XDP upatch selects does not run it`` comes with
-an ``XdpCovered`` warning that names each device and why. A device
-listed in one report and gone from the next was new and has been
+The reason ``a device an XDP or tcx upatch selects does not run it``
+comes with an ``XdpCovered`` warning that names each device and why. A
+device listed in one report and gone from the next was new and has been
 attached since. One that stays has no filter. Restore what took its XDP
 away, such as an LRO setting, a smaller queue count or another XDP
 program, and the next ``upatch reconcile`` attaches it. Where the
