@@ -197,7 +197,7 @@ int keys_scope_text(const struct key_scope *scope, char *buf, size_t size)
 
 	if (!scope) {
 		ret = strsprintf(buf, size, "none (any upatch, vouch, tree)");
-		return ret < 0 ? ret : 0;
+		return min(ret, 0);
 	}
 	for (i = 0; i < scope->n; i++)
 		n_deny += scope->rules[i].deny;
