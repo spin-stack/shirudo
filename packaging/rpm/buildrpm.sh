@@ -129,6 +129,7 @@ dirs=$(cd "$stage" && find . -mindepth 1 -type d -path '*/shirudo*' | sed 's#^\.
 if [ "$1" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
 	systemctl daemon-reload >/dev/null 2>&1 || true
 	systemctl enable shirudo.service >/dev/null 2>&1 || true
+	systemctl enable shirudo-handover.service >/dev/null 2>&1 || true
 	systemctl enable shirudo-map-export.timer >/dev/null 2>&1 || true
 	systemctl enable shirudo-keepalive.timer >/dev/null 2>&1 || true
 	systemctl enable shirudo-xdp-reconcile.timer >/dev/null 2>&1 || true
@@ -157,6 +158,7 @@ if [ "$1" -eq 0 ] && command -v systemctl >/dev/null 2>&1; then
 		>/dev/null 2>&1 || true
 	systemctl --no-reload disable --now shirudo-bpm-tree-sync.timer \
 		>/dev/null 2>&1 || true
+	systemctl --no-reload disable shirudo-handover.service >/dev/null 2>&1 || true
 	systemctl --no-reload disable shirudo.service >/dev/null 2>&1 || true
 fi
 exit 0

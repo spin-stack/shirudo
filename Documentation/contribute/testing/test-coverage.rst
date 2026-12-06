@@ -444,7 +444,10 @@ signed config image.
    * - ``t4101-initrd``
      - The production configuration: ``init`` from the initrd, its
        messages in the journal once, adoption, PCR 11 after the binding,
-       pins under ``/run``, a successful PID 1 pivot in the TPM guest,
+       pins under ``/run``, the sealed ``initrd-complete`` mark and the
+       root file system unit it selects, ``shirudo-handover.service``
+       after ``sysinit.target`` and ``shirudo.service`` before it without
+       the mark, a successful PID 1 pivot in the TPM guest,
        shared propagation and unchanged boot mount tamper counts. A
        task other than PID 1 may share the bpffs again and may not make
        it private, through ``mount(2)``. Sharing a plain directory
@@ -727,8 +730,9 @@ signed config image.
        outlives an interval timer set before its exec, and refuses
        another task's ``prlimit``, counted as ``SealRlimit``
    * - ``t6157-kernel-options``
-     - The test kernel, which signs its modules, passes the pre-flight
-       check of module signatures
+     - The test kernel, which signs its modules and runs no lockdown,
+       passes the pre-flight checks of module signatures and of the
+       lockdown level
    * - ``t6158-bpffs-move-detach``
      - The bpffs cannot be moved away and detached: a legacy ``MS_MOVE``
        and a ``move_mount(2)`` of the bpffs, and of ``/run`` above it,

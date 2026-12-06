@@ -326,7 +326,8 @@ Pending record
 
 ``shirudo init`` run from the initrd writes its ``init`` record to
 ``/run/shirudo/eventlog.pending``. ``/run`` survives the switch to the
-root file system. The ``init`` run of ``shirudo.service`` on the root
+root file system. The ``init`` run of ``shirudo-handover.service``, or of
+``shirudo.service`` when the initrd's run did not complete, on the root
 file system adopts it: it appends each pending line that this boot's
 part of the eventlog does not already hold, then removes the pending
 file. Any other append adopts a pending record first. Every reader

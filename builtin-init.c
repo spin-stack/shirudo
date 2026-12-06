@@ -1596,6 +1596,21 @@ static int initrd_enter(void)
 	return 0;
 }
 
+/*
+ * The mark decides only when the root file system runs init again, never
+ * what that run does. One that cannot be written leaves the run before
+ * sysinit.target in place.
+ */
+static void initrd_mark_complete(void)
+{
+	int ret = seal_write_file(INITRD_COMPLETE_PATH, "", 0, 0600);
+
+	if (ret)
+		pr_warn("init: cannot mark %s: %s; the root file system "
+			"runs init again before sysinit.target",
+			INITRD_COMPLETE_PATH, strerror(-ret));
+}
+
 static int init_phase_error(int ret, const char *phase)
 {
 	if (ret)
@@ -1699,6 +1714,8 @@ static int run_init(void)
 		return init_phase_error(ret, "completing authenticated boot");
 
 	pr_info("init: complete (LSM active, writable state sealed)");
+	if (initrd_mode)
+		initrd_mark_complete();
 	return 0;
 }
 
