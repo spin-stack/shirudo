@@ -25,7 +25,7 @@ Usage
                     [--keys-dir <dir> | --keys-dir=<dir>]
    shirudo keys vouch <certificate> [-o <vouch> | --output <vouch>]
                       [--keys-dir <dir> | --keys-dir=<dir>]
-                      [--key <signing-key>] [--cert <certificate>]
+                      [--key <signing-key> | --key-fd <n>] [--cert <certificate>]
    shirudo keys revoke
    shirudo keys --list-cmds
 
@@ -66,9 +66,10 @@ directory, so that ``init`` enrolls it at the next boot:
    :doc:`/operate/maintain/keys`).
 #. It requires an ML-DSA-87 certificate and a trusted set under the keys
    directory, and refuses a certificate listed under ``<dir>/revoked``.
-#. The vouch must verify under a certificate already in the set. With the
-   default keys directory, that certificate must also be in the ``.bpf``
-   keyring this boot.
+#. The vouch must verify under a certificate already in the set, one
+   without a ``.scope`` file or whose scope says ``vouch``
+   (:ref:`signer-scope`). With the default keys directory, that
+   certificate must also be in the ``.bpf`` keyring this boot.
 #. A certificate already in the set is reported and left alone. The set
    holds at most 16 certificates.
 #. It installs the certificate and its vouch under ``<dir>/trusted``,
@@ -142,6 +143,11 @@ Options
      - ``<signing-key>``
      - from the keys directory
      - ``vouch``: the signing key.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - ``vouch``: the signing key, read from the inherited descriptor
+       ``<n>`` as :doc:`build` describes. Not with ``--key``.
    * - ``--cert``
      - ``<certificate>``
      - from the keys directory
@@ -151,7 +157,8 @@ Options
      -
      - Print ``add``, ``revoke`` and ``vouch``, one per line.
 
-``vouch`` takes ``-o``, ``--output``, ``--key`` and ``--cert`` with the
+``vouch`` takes ``-o``, ``--output``, ``--key``, ``--key-fd`` and
+``--cert`` with the
 value as the next argument only.
 
 Exit status

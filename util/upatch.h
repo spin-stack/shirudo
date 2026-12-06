@@ -222,6 +222,9 @@ bool policy_path_valid(const char *path, size_t size);
  */
 const char *policy_path_pattern(const char *path);
 
+/* The name of an attach kind as `upatch get` prints it, or "unknown". */
+const char *upatch_attach_kind_name(__u32 kind);
+
 /*
  * Whether the len bytes at sym can be one name of a kprobe multi target:
  * 1 to UPATCH_KPROBE_SYM_MAX - 1 printable ASCII bytes, none of them a

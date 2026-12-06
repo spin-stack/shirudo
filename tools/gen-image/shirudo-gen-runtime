@@ -12,7 +12,8 @@ usage()
 usage: shirudo-gen-runtime --binary <shirudo-target> --bootstrap-conf <file>
        --cert <initial-BPF-cert.der> --config-cert <config-cert.der>
        --output <prefix> --keys-dir <operator-key-directory>
-       [--size <MiB>] [--builder <shirudo-build>] [--unit-output <file>]
+       [--key-fd <n>] [--size <MiB>] [--builder <shirudo-build>]
+       [--unit-output <file>]
        [--extra-binary <trusted-ELF>] [--config-cert <additional-cert.der>]
 
 Package the trusted executable without its symbols, bootstrap settings and
@@ -32,6 +33,7 @@ parse_args()
 		--config-cert) config_certs+=("${2:?}"); shift 2 ;;
 		--output) output=${2:?}; shift 2 ;;
 		--keys-dir) keys_dir=${2:?}; shift 2 ;;
+		--key-fd) key_fd_option=(--key-fd "${2:?}"); shift 2 ;;
 		--size) size=${2:?}; shift 2 ;;
 		--builder) builder=${2:?}; shift 2 ;;
 		--unit-output) unit_output=${2:?}; shift 2 ;;
@@ -69,13 +71,13 @@ check_inputs()
 	require_command "$builder" 'shirudo-build not found; use --builder'
 	check_certificates "$builder" "$cert" "${config_certs[@]}"
 	require_command readelf 'install binutils (readelf)'
-	require_command ldd 'ldd is required on the operator'
 	require_command llvm-strip 'install LLVM (llvm-strip)'
 	LC_ALL=C readelf -h "$binary" >/dev/null || die 'target binary is not ELF'
 	interpreter=$(elf_interpreter "$binary")
 	if [ -n "$interpreter" ]; then
 		[ "${interpreter:0:1}" = / ] && [ -f "$interpreter" ] ||
 			die "interpreter not found: $interpreter"
+		require_command ldd 'ldd is required for a dynamic binary'
 	fi
 }
 
@@ -129,6 +131,7 @@ stage_extra_binaries()
 			printf '%s\n' "$extra_interpreter" >>"$work/interpreters"
 		fi
 		if LC_ALL=C readelf -d "$extra" | grep '(NEEDED)' >/dev/null; then
+			require_command ldd "ldd is required for a dynamic binary: $extra"
 			LC_ALL=C ldd "$extra" >>"$work/ldd" || die "could not resolve libraries: $extra"
 		fi
 	done
@@ -156,7 +159,8 @@ stage_libraries()
 build_runtime_image()
 {
 	"$here/shirudo-gen-image" --source "$work/root" --output "$output" \
-		--keys-dir "$keys_dir" --kind runtime --size "$size" --builder "$builder"
+		--keys-dir "$keys_dir" "${key_fd_option[@]}" --kind runtime \
+		--size "$size" --builder "$builder"
 	printf 'Runtime invocation (after the authenticated image is mounted):\n' >&2
 	if [ -n "$interpreter" ]; then
 		printf '%q --inhibit-cache --library-path %q %q init\n' \
@@ -207,6 +211,7 @@ cert=
 config_certs=()
 output=
 keys_dir=
+key_fd_option=()
 # The stripped static target with its certificates, plus about 1 MiB.
 # .github/scripts/check-runtime-image.sh fails CI once it no longer fits.
 size=15

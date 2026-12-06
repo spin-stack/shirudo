@@ -2019,7 +2019,8 @@ a proof covers.
        :src:`builtin-image.c`, :src:`builtin-init.c`,
        :src:`builtin-keys.c`, :src:`builtin-status.c`,
        :src:`builtin-upatch.c`, :src:`builtin-version.c`,
-       :src:`shirudo.c`, :src:`tools/shirudo-build/bpm-show.c`,
+       :src:`shirudo.c`, :src:`tools/shirudo-build/bpm-import.c`,
+       :src:`tools/shirudo-build/bpm-show.c`,
        :src:`tools/shirudo-build/compile.c`,
        :src:`tools/shirudo-build/image.c`,
        :src:`tools/shirudo-build/shirudo-build.c`,
@@ -2029,7 +2030,9 @@ a proof covers.
        output. ``Shirudo.UpatchLoad`` models the protocols of ``init``,
        ``upatch load`` and ``upatch unload``, by review, and the tree
        sync harnesses read ``builtin-bpm.c``; no proof reads the other
-       commands. ``vouch.c`` has OpenSSL sign the bytes
+       commands. ``bpm-import.c`` reads the archive, the index, the
+       manifest and the upatches through the parsers the proofs cover.
+       ``vouch.c`` has OpenSSL sign the bytes
        ``keys_vouch_payload()`` gives it, which ``vouch-payload`` covers
 
 Not covered yet

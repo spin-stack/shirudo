@@ -25,12 +25,6 @@ enum bpf_attach_type tcx_attach_type(__u32 kind)
 						   BPF_TCX_EGRESS;
 }
 
-const char *tcx_kind_name(__u32 kind)
-{
-	return kind == UPATCH_ATTACH_TCX_INGRESS ? "tcx/ingress" :
-						   "tcx/egress";
-}
-
 bool tcx_link_matches(const struct bpf_link_info *info, __u32 ifindex,
 		      enum bpf_attach_type type)
 {

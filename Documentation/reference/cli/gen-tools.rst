@@ -49,7 +49,8 @@ shirudo-gen-image
 .. code-block:: none
 
    shirudo-gen-image --source <directory> --output <prefix> --keys-dir <dir>
-                     [--kind config|runtime] [--size <mib>] [--builder <helper>]
+                     [--kind config|runtime] [--size <mib>] [--key-fd <n>]
+                     [--builder <helper>]
 
 Builds an ext4 file system of ``--size`` MiB from ``<directory>`` (owner
 root, no journal, 4096-byte blocks) and signs it with
@@ -85,6 +86,11 @@ image of <size> MiB; raise --size``. Requires ``mkfs.ext4`` and
    * - ``--keys-dir``
      - required
      - Operator keys directory, outside ``--source``.
+   * - ``--key-fd``
+     - none
+     - The signing key on the inherited descriptor ``<n>``, which
+       ``shirudo-build image sign-root`` reads (:doc:`build`). The keys
+       directory then needs only ``cert.der``.
    * - ``--kind``
      - ``config``
      - ``config`` or ``runtime``.
@@ -103,7 +109,7 @@ shirudo-gen-runtime
    shirudo-gen-runtime --binary <shirudo> --bootstrap-conf <file>
                        --cert <certificate> --config-cert <certificate>
                        --output <prefix> --keys-dir <dir>
-                       [--size <mib>] [--builder <helper>]
+                       [--key-fd <n>] [--size <mib>] [--builder <helper>]
                        [--unit-output <file>] [--extra-binary <file>]...
                        [--config-cert <additional-certificate>]...
 
@@ -131,7 +137,8 @@ and ``shirudo-handover.service`` alike, that clears ``EnvironmentFile=``
 and ``ExecStart=`` and runs the runtime binary with ``init``. No drop-in is written for the other units.
 
 ``ldd`` runs the inputs' dynamic loader on the operator host: pass only
-trusted binaries. Requires ``readelf``, ``ldd`` and ``llvm-strip``.
+trusted binaries. Requires ``readelf`` and ``llvm-strip``, and ``ldd``
+when ``--binary`` or an ``--extra-binary`` is dynamically linked.
 
 .. list-table::
    :header-rows: 1
@@ -162,6 +169,10 @@ trusted binaries. Requires ``readelf``, ``ldd`` and ``llvm-strip``.
    * - ``--keys-dir``
      - required
      - Operator keys directory that signs the image.
+   * - ``--key-fd``
+     - none
+     - The signing key on the inherited descriptor ``<n>``, as for
+       ``shirudo-gen-image``.
    * - ``--size``
      - 15
      - File system size in MiB, 1 to 1048576. The default holds the
@@ -183,7 +194,7 @@ shirudo-gen-verity
 .. code-block:: none
 
    shirudo-gen-verity <filesystem-image> -o <prefix> [--kind config|runtime]
-                      [--keys-dir <dir>] [--key <signing-key>]
+                      [--keys-dir <dir>] [--key <signing-key> | --key-fd <n>]
                       [--cert <certificate>] [--salt <salt>]
                       [--builder <helper>]
 
@@ -211,6 +222,10 @@ passes ``--builder`` itself.
    * - ``--key``, ``--cert``
      - from ``--keys-dir``
      - Signing key and certificate.
+   * - ``--key-fd``
+     - none
+     - The signing key on the inherited descriptor ``<n>``, passed on to
+       ``image sign-root``. Not with ``--key``.
    * - ``--salt``
      - chosen by ``veritysetup``
      - 64 hexadecimal characters.

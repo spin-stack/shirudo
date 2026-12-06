@@ -50,7 +50,7 @@ Commands
        :doc:`upatch-info`, :doc:`upatch-get`, :doc:`upatch-map`.
    * - :doc:`bpm`
      - target, and the operator host for ``build``, ``push``,
-       ``tree append``, ``tree show`` and ``config update``
+       ``import``, ``tree append``, ``tree show`` and ``config update``
      - Install, upgrade and remove signed packages. Build and publish
        them.
    * - :doc:`image`
