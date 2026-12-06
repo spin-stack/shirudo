@@ -137,13 +137,22 @@ EOF
 install -m 0755 "$REPO_ROOT/tools/quote-check/shirudo-quote-check" \
 	"$TMP_DIR/test-helpers/testing/helper/shirudo-quote-check"
 
-# A second TPM for t6125: the host's emulator and the libraries of its own.
+# A second TPM for t6125: the host's emulator and every library it links
+# but glibc's, which the guest's loader must supply. The guest image
+# need not carry the rest; Ubuntu's cloud image does not carry json-glib.
 if swtpm="$(command -v swtpm)"; then
 	install -d "$TMP_DIR/test-helpers/swtpm"
 	install -m 0755 "$swtpm" "$TMP_DIR/test-helpers/swtpm/"
+	if ldd "$swtpm" | grep -q 'not found'; then
+		die "swtpm links a library this host does not have"
+	fi
+	ldd "$swtpm" | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' |
+		grep -Ev '/(ld-linux[^/]*|lib(c|m|dl|pthread|rt|resolv)\.so\.[0-9]+)$' \
+			>"$TMP_DIR/swtpm-libs"
 	while IFS= read -r lib; do
 		install -m 0644 "$lib" "$TMP_DIR/test-helpers/swtpm/"
-	done < <(ldd "$swtpm" | awk '/libtpms|libswtpm/ { print $3 }')
+	done <"$TMP_DIR/swtpm-libs"
+	rm -f "$TMP_DIR/swtpm-libs"
 fi
 
 wait_fixture_jobs()
