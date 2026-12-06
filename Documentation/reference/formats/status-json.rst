@@ -203,7 +203,7 @@ the condition that is not ``OK`` with it.
        is not written
      - ``ChainIntact`` and ``TpmMeasured`` ``WARN``
    * -
-     - ``a device an XDP upatch selects does not run it``
+     - ``a device an XDP or tcx upatch selects does not run it``
      - ``XdpCovered`` ``WARN``
    * -
      - ``a file a upatch labels or probes runs without it``
@@ -347,14 +347,14 @@ bytes: a longer one, such as a long list of names, is cut and ends with
        disagree``
    * - ``XdpCovered``
      - ``OK``
-     - ``every device an XDP upatch selects runs it``
+     - ``every device an XDP or tcx upatch selects runs it``
    * -
      - ``WARN``
-     - ``<n> selected devices run without their XDP upatch: <upatch>
+     - ``<n> selected devices run without their XDP or tcx upatch: <upatch>
        on <device> (<why>), ...``
    * -
      - ``WARN``
-     - ``XDP coverage not checked: <error>``
+     - ``device coverage not checked: <error>``
    * - ``BinariesCovered``
      - ``OK``
      - ``every labeled or probed file has its label or its probes``
@@ -920,7 +920,7 @@ indented here:
        {
          "type": "XdpCovered",
          "status": "OK",
-         "detail": "every device an XDP upatch selects runs it"
+         "detail": "every device an XDP or tcx upatch selects runs it"
        },
        {
          "type": "BinariesCovered",
