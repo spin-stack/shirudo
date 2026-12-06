@@ -158,7 +158,7 @@ static const char *reason_of(const struct conditions_input *in, enum verdict v)
 			return in->tpm_reachable ? "no register bound this boot" :
 			       "no TPM answered";
 		if (in->xdp_uncovered)
-			return "a device an XDP upatch selects does not run it";
+			return "a device an XDP or tcx upatch selects does not run it";
 		if (in->binaries_uncovered)
 			return "a file a upatch labels or probes runs without it";
 		return "a tree operation did not complete";
