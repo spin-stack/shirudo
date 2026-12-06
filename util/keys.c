@@ -21,6 +21,7 @@
 #include "crypto.h"
 #include "hex.h"
 #include "io.h"
+#include "json.h"
 #include "log.h"
 #include "keys.h"
 #include "malloc.h"
@@ -168,6 +169,95 @@ bool keys_set_scoped(const struct trusted_set *set)
 			return true;
 	}
 	return false;
+}
+
+/* The patterns of the rules that deny or allow, after a space each. */
+static int scope_patterns(const struct key_scope *scope, bool deny,
+			  char *buf, size_t size, size_t *len)
+{
+	size_t i;
+	int n;
+
+	for (i = 0; i < scope->n; i++) {
+		if (scope->rules[i].deny != deny)
+			continue;
+		n = strsprintf(buf + *len, size - *len, " %s",
+			       scope->rules[i].pattern);
+		if (n < 0)
+			return n;
+		*len += (size_t)n;
+	}
+	return 0;
+}
+
+int keys_scope_text(const struct key_scope *scope, char *buf, size_t size)
+{
+	size_t len = 0, n_deny = 0, i;
+	int ret;
+
+	if (!scope) {
+		ret = strsprintf(buf, size, "none (any upatch, vouch, tree)");
+		return ret < 0 ? ret : 0;
+	}
+	for (i = 0; i < scope->n; i++)
+		n_deny += scope->rules[i].deny;
+	ret = strsprintf(buf, size, "upatch%s",
+			 scope->n > n_deny ? "" : " none");
+	if (ret < 0)
+		return ret;
+	len = (size_t)ret;
+	ret = scope_patterns(scope, false, buf, size, &len);
+	if (!ret && n_deny) {
+		ret = strsprintf(buf + len, size - len, "; not");
+		if (ret < 0)
+			return ret;
+		len += (size_t)ret;
+		ret = scope_patterns(scope, true, buf, size, &len);
+	}
+	if (!ret)
+		ret = strsprintf(buf + len, size - len, "; vouch %s; tree %s",
+				 scope->vouch ? "yes" : "no",
+				 scope->tree ? "yes" : "no");
+	if (ret < 0)
+		return ret;
+	text_sanitize(buf, strlen(buf), false);
+	return 0;
+}
+
+void keys_scope_print(const char *indent, const struct key_scope *scope)
+{
+	char text[KEYS_SCOPE_TEXT_MAX];
+
+	printf("%sscope %s\n", indent,
+	       keys_scope_text(scope, text, sizeof(text)) ? "?" : text);
+}
+
+static void scope_patterns_json(struct json_emit *e, const char *key,
+				const struct key_scope *scope, bool deny)
+{
+	size_t i;
+
+	json_arr_open(e, key);
+	for (i = 0; i < scope->n; i++) {
+		if (scope->rules[i].deny == deny)
+			json_str_lossy(e, scope->rules[i].pattern,
+				       strlen(scope->rules[i].pattern));
+	}
+	json_arr_close(e);
+}
+
+void keys_scope_json(struct json_emit *e, const struct key_scope *scope)
+{
+	if (!scope) {
+		json_kv_null(e, "scope");
+		return;
+	}
+	json_obj_open_key(e, "scope");
+	scope_patterns_json(e, "upatch", scope, false);
+	scope_patterns_json(e, "upatch_denied", scope, true);
+	json_kv_bool(e, "vouch", scope->vouch);
+	json_kv_bool(e, "tree", scope->tree);
+	json_obj_close(e);
 }
 
 /*

@@ -299,6 +299,7 @@ system as well:
      Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
        b05c204841940197307fef256b1171ef2bd88f1a86edabf70e6e5979e2aa6be8
          CN=shirudo, ML-DSA-87, issued 2026-12-11
+         scope none (any upatch, vouch, tree)
          key 710010506  shirudo: ac503d1d4549af97f120b364345f9b44beece361  (frozen)
        af822c422b1f76f693acb053239b5e857065273f56ba2b0fc5bfa15bbee4e158  (primary)
          CN=shirudo, ML-DSA-87, issued 2026-12-11
