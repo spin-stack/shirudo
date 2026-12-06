@@ -97,6 +97,21 @@ runs a tcx program comes from ``BPF_PROG_QUERY`` on the device's
 ifindex in that direction, whose program ids it searches for the one the
 ``tcx_prog_<n>`` pin holds.
 
+A tcx link stays with its device when the device moves to another
+network namespace. The kernel detaches a device's tcx chain
+(``dev_tcx_uninstall()``) only when the device is unregistered, never in
+``__dev_change_net_namespace()``, so the program keeps running in the
+other namespace and the link keeps reporting the device's ifindex.
+Discovery in the initial namespace no longer sees the device, so no
+upatch selects it and ``XdpCovered`` does not list it. ``upatch
+reconcile`` keeps the pin, whose link ifindex is not 0, and adds no
+link. ``status`` names the location ``tcx/<direction>/ifindex:<n>``, as
+no device of the initial namespace has that ifindex. Moved back with the same
+ifindex, the device runs the program on the same link, and reconcile
+adds nothing. ``if_indextoname()`` resolves in the caller's namespace,
+so while the device is away a device of the initial namespace that
+takes its ifindex gives ``status`` that device's name.
+
 Signing ABI check
 -----------------
 
