@@ -129,9 +129,9 @@ test_expect_success 'a commit touching no C source still has its message checked
 
 Why the change is made.
 
-Co-Authored-By: Some Agent <noreply@agent.example.org>" &&
+Fixes: 0123456 (\"a: the change it fixes\")" &&
 	! check &&
-	grep -q "BAD_SIGN_OFF" "$W/out" &&
+	grep -q "BAD_FIXES_TAG" "$W/out" &&
 	! grep -q "LONG_LINE" "$W/out"
 '
 
