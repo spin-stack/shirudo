@@ -5,7 +5,9 @@
 # t1013 -- make target-deps only builds sources that match its pins. A
 # fake curl in PATH serves stand-in tarballs, so nothing is downloaded.
 # The Configure, configure or bootstrap script of each stand-in creates
-# a marker file, which shows whether the build got that far.
+# a marker file, which shows whether the build got that far. The patches
+# carried for tpm2-tss do not apply to its stand-in, so the case that
+# bootstraps it without testing them passes none.
 
 cd "$(dirname "$0")/../.."
 . ./test-lib.sh
@@ -94,8 +96,30 @@ test_expect_success 'a tpm2-tss checkout at another commit is not bootstrapped' 
 '
 
 test_expect_success 'a tpm2-tss checkout at the commit passed for it is bootstrapped' '
-	! deps "$D/lib/.tpm2-tss-built" \
+	! deps "$D/lib/.tpm2-tss-built" TSS_PATCHES= \
 		TSS_COMMIT="$(git -C "$tss" rev-parse HEAD)" &&
+	test -e "$WORK/ran-tss"
+'
+
+printf 'carried\n' >"$tss/carried"
+git -C "$tss" add -N carried
+git -C "$tss" diff >"$WORK/carried.patch"
+rm "$tss/carried"
+git -C "$tss" reset -q
+
+test_expect_success 'the carried patches are applied before tpm2-tss is bootstrapped' '
+	rm -f "$WORK/ran-tss" &&
+	! deps "$D/lib/.tpm2-tss-built" TSS_PATCHES="$WORK/carried.patch" \
+		TSS_COMMIT="$(git -C "$tss" rev-parse HEAD)" &&
+	test -e "$tss/carried" &&
+	test -e "$WORK/ran-tss"
+'
+
+test_expect_success 'a patch already applied is not applied again' '
+	rm -f "$WORK/ran-tss" &&
+	! deps "$D/lib/.tpm2-tss-built" TSS_PATCHES="$WORK/carried.patch" \
+		TSS_COMMIT="$(git -C "$tss" rev-parse HEAD)" &&
+	test "$(cat "$tss/carried")" = carried &&
 	test -e "$WORK/ran-tss"
 '
 
