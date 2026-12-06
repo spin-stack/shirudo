@@ -42,7 +42,14 @@ Display
   ``--json`` adds ``cert_sha256``, the SHA-256 of the DER file
 - the trusted set: each member's SPKI fingerprint and its ``ROLE``,
   ``primary`` or the first 16 digits of the certificate that vouched for
-  it; ``--json`` adds the SHA-256 of each certificate
+  it, and for a member other than the primary its scope
+  (:ref:`signer-scope`) on the line below; ``--json`` adds the SHA-256
+  of each certificate. ``scope none (any upatch, vouch, tree)`` is a
+  member without a ``.scope`` file, which may sign everything the
+  primary may. A scoped member shows the names it may sign, ``upatch
+  none`` for none, the names it may never sign after ``not``, and
+  whether it may vouch and sign tree publications, as in ``scope upatch
+  tls-* web; not tls-debug; vouch no; tree yes``
 - the ``.bpf`` and ``.dm-verity`` keyrings ``init`` froze: each one's
   serial, the frozen serial and a table of every member, whatever its
   type, with ``FROZEN`` ``yes`` when ``init`` recorded it, ``no`` when
@@ -144,7 +151,10 @@ Options
      - Print the key material as one JSON object: ``schema`` (1),
        ``cert`` and ``signing_key`` (objects, or ``null`` when absent or
        unreadable), ``trusted_set`` (a list of ``fingerprint``,
-       ``cert_sha256``, ``primary`` and ``voucher``), ``certs_revoked``
+       ``cert_sha256``, ``primary``, ``voucher`` and ``scope``: ``null``
+       for a member without a ``.scope`` file, else ``upatch`` and
+       ``upatch_denied``, the patterns that allow and deny in the file's
+       order, and the booleans ``vouch`` and ``tree``), ``certs_revoked``
        and ``certs_unvouched`` (its counts, ``null`` without a set) and
        ``keyrings`` (``.bpf`` and ``.dm-verity``, each with ``name``,
        ``present``, ``serial``, ``frozen_serial``, ``serial_matches``
@@ -238,6 +248,7 @@ Show the key material on a target:
    Trusted set (2 members, 0 revoked, 0 unvouched):
      FINGERPRINT                                                       ROLE
      a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f  vouched by 6bd6b1a28b631295..
+       scope none (any upatch, vouch, tree)
      6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  primary
 
    Keyring (.bpf):
