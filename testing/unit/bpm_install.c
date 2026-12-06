@@ -338,6 +338,23 @@ static void discard_an_interrupted_prepare_keeps_other_versions(void)
 	remove_root();
 }
 
+/* A refused first install leaves no directory of its package. */
+static void discard_the_only_version_drops_the_package(void)
+{
+	const struct bpm_state_entry next = { .name = "sample", .version = "2" };
+	struct bpm_install in;
+
+	new_root();
+	open_and_extract(&in);
+	in.extracted = false;
+	EXPECT_EQ(bpm_install_close(&in, -EKEYREJECTED), -EKEYREJECTED);
+	EXPECT_TRUE(there("bpm/packages/sample/2"));
+	EXPECT_EQ(bpm_install_discard(root, &next), 0);
+	EXPECT_FALSE(there("bpm/packages/sample"));
+	EXPECT_EQ(bpm_install_discard(root, &next), 0);
+	remove_root();
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(install_loads_in_name_order_and_keeps_the_archive),
 	UNIT_CASE(a_version_already_there_is_left_as_it_is),
@@ -348,6 +365,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(nothing_is_reached_through_a_symbolic_link),
 	UNIT_CASE(a_mount_below_the_state_root_is_refused),
 	UNIT_CASE(discard_an_interrupted_prepare_keeps_other_versions),
+	UNIT_CASE(discard_the_only_version_drops_the_package),
 	{}
 };
 

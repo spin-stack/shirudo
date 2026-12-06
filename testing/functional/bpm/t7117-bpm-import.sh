@@ -4,10 +4,11 @@
 #
 # t7117 -- a package bpm import signed again loads on a target whose
 # .bpf keyring holds the import key and not the publisher's: the
-# publisher's own package is refused, the import installs, the loaded
-# upatch carries the publisher's payload sha256, and the unload directive
-# the import signed takes it away. The bundle builds both packages and
-# the import's report (build-bundle-payload.sh, build_import_fixture).
+# publisher's own package is refused and leaves no directory, the import
+# installs, the loaded upatch carries the publisher's payload sha256, and
+# the unload directive the import signed takes it away. The bundle builds
+# both packages and the import's report (build-bundle-payload.sh,
+# build_import_fixture).
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -63,6 +64,11 @@ test_expect_success 'the target refuses the package of the publisher it does not
 		2>"$WORK/publisher.err" &&
 	cat "$WORK/publisher.err" >&2 &&
 	test ! -e "$PIN"
+'
+
+test_expect_success 'the refused package leaves no directory once bpm resumes' '
+	"$SHIRUDO_BIN" bpm upgrade &&
+	test ! -e "$BPM/packages/$PKG"
 '
 
 test_expect_success 'the import loads with the payload the publisher signed' '
