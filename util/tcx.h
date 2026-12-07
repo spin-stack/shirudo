@@ -27,4 +27,14 @@ bool tcx_link_matches(const struct bpf_link_info *info, __u32 ifindex,
  */
 int tcx_device_runs(__u32 ifindex, enum bpf_attach_type type, __u32 prog_id);
 
+/*
+ * 1 when the tcx chain of ifindex in the direction type holds the link
+ * link_id, 0 when it does not, the device is gone or link_id is 0, or a
+ * negative errno. An ifindex names a device only in its own network
+ * namespace, so this is what tells a link on a device that left the
+ * caller's namespace from one on the device that took its ifindex there.
+ */
+int tcx_device_holds_link(__u32 ifindex, enum bpf_attach_type type,
+			  __u32 link_id);
+
 #endif /* SHIRUDO_UTIL_TCX_H */

@@ -775,7 +775,10 @@ What is not XDP's:
   whose chain does not under ``XdpCovered`` as ``not attached``.
   ``XdpCovered`` covers tcx upatches as it does XDP ones.
 - **Location.** ``status`` and ``upatch get`` name ``tcx/egress/eth0
-  (+1)``, or ``tcx (waiting for a device)`` when no device runs it.
+  (+1)``, or ``tcx (waiting for a device)`` when no device runs it. A
+  device is named only when it holds the link, so a link on a device that
+  moved to another network namespace reads ``tcx/egress/ifindex:<n>``,
+  whether or not a device of this namespace carries that ifindex.
 
 Load, boot restore and :doc:`/reference/cli/upatch-reconcile` attach it
 to the devices it selects as they do XDP: a device that vanishes or
