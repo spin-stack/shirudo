@@ -108,6 +108,7 @@ cleanup() {
 		unload "$name" >/dev/null 2>&1 || true
 	done
 	ip link del tcxa >/dev/null 2>&1 || true
+	ip link del tcxc >/dev/null 2>&1 || true
 	ip netns del "$AWAY" >/dev/null 2>&1 || true
 	ip netns del "$NS" >/dev/null 2>&1 || true
 }
@@ -239,6 +240,28 @@ test_tcx_success 'a device keeps its tcx link in another namespace and back' '
 	[ "$(wc -l </var/lib/shirudo/eventlog)" = "$before" ] &&
 	[ ! -e "$B/$NAME/link_1" ] &&
 	! arrives 0x54 && arrives 0
+'
+
+test_tcx_success 'a device that takes the ifindex of one that left is not named' '
+	add_pair && load &&
+	ip netns add "$AWAY" && ip link set tcxa netns "$AWAY" &&
+	idx=$("$SHIRUDO_BIN" status | grep "$NAME" |
+		sed -n "s|.*tcx/egress/ifindex:\([0-9][0-9]*\).*|\1|p") &&
+	[ -n "$idx" ] &&
+	ip link add tcxc index "$idx" type veth peer name tcxd netns "$AWAY" &&
+	ip link set tcxc up &&
+	[ "$(cat /sys/class/net/tcxc/ifindex)" = "$idx" ] &&
+	"$SHIRUDO_BIN" status |
+		grep -q "XdpCovered *WARN .*$NAME on tcxc (not attached)" &&
+	"$SHIRUDO_BIN" status | grep "$NAME" |
+		grep -q "tcx/egress/ifindex:$idx" &&
+	"$SHIRUDO_BIN" upatch reconcile &&
+	[ -e "$B/$NAME/link_1" ] &&
+	[ "$("$H" query tcxc egress | wc -l)" = 1 ] &&
+	! "$SHIRUDO_BIN" status | grep -q "XdpCovered *WARN" &&
+	"$SHIRUDO_BIN" status | grep "$NAME" |
+		grep -q "tcx/egress/ifindex:$idx (+1)" &&
+	! "$SHIRUDO_BIN" status | grep "$NAME" | grep -q "tcx/egress/tcxc"
 '
 
 test_done

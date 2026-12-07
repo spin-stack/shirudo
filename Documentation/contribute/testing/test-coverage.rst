@@ -425,7 +425,11 @@ signed config image.
        unload leaves the other. A device moved to another namespace keeps
        its link and drops there, ``status`` names it by ifindex and
        reconcile adds nothing; moved back it runs the same program on
-       the same link. A chain query that fails on one device
+       the same link. A device created in this namespace with the
+       ifindex that link reports is listed as ``not attached`` and never
+       named as the link's device: ``status`` keeps ``ifindex:<n>``
+       before reconcile and after reconcile attaches that device too.
+       A chain query that fails on one device
        is covered by the ``upatch_verify`` unit cases: the walk hands
        that device's errno on and goes on to the others
 
