@@ -19,6 +19,12 @@
  */
 #define TCX_CHAIN_MAX	64
 
+/* Which id of a chain's entries a query reads. */
+enum chain_id {
+	CHAIN_PROG_ID,
+	CHAIN_LINK_ID,
+};
+
 enum bpf_attach_type tcx_attach_type(__u32 kind)
 {
 	return kind == UPATCH_ATTACH_TCX_INGRESS ? BPF_TCX_INGRESS :
@@ -38,23 +44,41 @@ bool tcx_link_matches(const struct bpf_link_info *info, __u32 ifindex,
 	       info->tcx.ifindex == ifindex && info->tcx.attach_type == type;
 }
 
-static bool chain_holds(const __u32 *ids, __u32 count, __u32 prog_id)
+static bool ids_hold(const __u32 *ids, __u32 count, __u32 id)
 {
 	__u32 i;
 
 	for (i = 0; i < count; i++)
-		if (ids[i] == prog_id)
+		if (ids[i] == id)
 			return true;
 	return false;
 }
 
-int tcx_device_runs(__u32 ifindex, enum bpf_attach_type type, __u32 prog_id)
+static int chain_holds_id(__u32 ifindex, enum bpf_attach_type type,
+			  enum chain_id which, __u32 id)
 {
 	LIBBPF_OPTS(bpf_prog_query_opts, opts, .count = TCX_CHAIN_MAX);
 	__u32 ids[TCX_CHAIN_MAX];
 
-	opts.prog_ids = ids;
+	if (which == CHAIN_LINK_ID)
+		opts.link_ids = ids;
+	else
+		opts.prog_ids = ids;
 	if (bpf_prog_query_opts((int)ifindex, type, &opts))
 		return errno == ENODEV ? 0 : -errno;
-	return chain_holds(ids, opts.count, prog_id);
+	return ids_hold(ids, opts.count, id);
+}
+
+int tcx_device_runs(__u32 ifindex, enum bpf_attach_type type, __u32 prog_id)
+{
+	return chain_holds_id(ifindex, type, CHAIN_PROG_ID, prog_id);
+}
+
+int tcx_device_holds_link(__u32 ifindex, enum bpf_attach_type type,
+			  __u32 link_id)
+{
+	/* The kernel reports link id 0 for an entry no link attached. */
+	if (!link_id)
+		return 0;
+	return chain_holds_id(ifindex, type, CHAIN_LINK_ID, link_id);
 }
