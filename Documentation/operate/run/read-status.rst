@@ -428,9 +428,12 @@ roots, read the same way.
     Shown only when the keyring holds a link that is no certificate's
     key. Each line names the kind of link, ``key`` for a public key or
     the kernel's type such as ``keyring``, its serial and description,
-    and ``(not frozen)`` when ``init`` did not record it. The kernel
-    trusts every key such a link reaches, so ``KeyringSealed`` is
-    ``ALERT`` and the verdict ``tampered``.
+    and ``(not frozen)`` when ``init`` did not record it. A link
+    ``init`` did not record makes ``KeyringSealed`` ``ALERT`` and the
+    verdict ``tampered``, wherever the section shows it, because the
+    kernel trusts every key such a link reaches. A frozen key listed
+    here holds a certificate the set above no longer has, as happens
+    while no config answers for the set, and raises neither.
 
 Loaded upatches
 ~~~~~~~~~~~~~~~
