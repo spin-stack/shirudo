@@ -509,9 +509,12 @@ roots, read the same way.
     key. A table as ``shirudo keys`` prints its members: ``SERIAL``,
     ``TYPE``, the kernel's type such as ``asymmetric`` or ``keyring``,
     ``FROZEN``, ``no`` when ``init`` did not record it, and
-    ``DESCRIPTION``. The kernel
-    trusts every key such a link reaches, so ``KeyringSealed`` is
-    ``ALERT`` and the verdict ``tampered``.
+    ``DESCRIPTION``. A link ``init`` did not record makes
+    ``KeyringSealed`` ``ALERT`` and the verdict ``tampered``, wherever
+    the section shows it, because the kernel trusts every key such a
+    link reaches. A frozen key listed here holds a certificate the set
+    above no longer has, as happens while no config answers for the
+    set, and raises neither.
 
 Loaded upatches
 ~~~~~~~~~~~~~~~
