@@ -848,7 +848,10 @@ signed config image.
    * - ``t7005-bpm-publish``
      - ``bpm build``, the ``fixes`` lists it takes and refuses, and its
        refusal of a target below another member and of members a target
-       could not unpack together, ``bpm push`` with a signed index,
+       could not unpack together; with ``--key-fd`` and a keys directory
+       that holds only ``cert.der`` it signs as well, and a descriptor
+       that is not open is refused with no package written;
+       ``bpm push`` with a signed index,
        ``bpm tree append`` and its refusal of an XDP device class two
        upatches of a tree select, which a Java upatch beside them does
        not trip, and of an entry no target would take,
