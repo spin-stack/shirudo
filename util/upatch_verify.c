@@ -94,7 +94,7 @@ static int java_signature_verify(const struct upatch *u)
 	set = xcalloc(1, sizeof(*set));
 	if (!set)
 		return -ENOMEM;
-	ret = keys_load(RUNTIME_DIR "/keys", KEYS_REVOKED_DIR, true, set);
+	ret = keys_load_enforced(true, set);
 	if (!ret && !set->n)
 		ret = -EKEYREJECTED;
 	if (!ret)
@@ -148,7 +148,7 @@ int upatch_signer_scope(const struct upatch *u, const char *name,
 	set = xcalloc(1, sizeof(*set));
 	if (!set)
 		return -ENOMEM;
-	ret = keys_load(RUNTIME_DIR "/keys", KEYS_REVOKED_DIR, true, set);
+	ret = keys_load_enforced(true, set);
 	if (ret || !keys_set_scoped(set))
 		goto out;
 	ret = signed_bytes(u, &bytes, &len);

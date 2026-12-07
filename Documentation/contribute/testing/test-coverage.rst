@@ -230,6 +230,11 @@ signed config image.
        its load and its unload directive for another name are refused in
        ``signer_scope`` with ``scope_rejected``, and the primary is not
        limited
+   * - ``t2105-status-trusted-set``
+     - ``status`` reports the set a load is checked against: with no
+       readable config image it reports the runtime image's
+       certificates, not the writable copy under
+       ``/var/lib/shirudo/keys`` that holds the vouched boot signer
 
 ``upatch`` (3)
 ~~~~~~~~~~~~~~
@@ -1415,8 +1420,8 @@ Coverage by area
        ``t6140``
    * - Signing keys and the trusted set
      - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t2005``, ``t2006``,
-       ``t2104``, ``t5003``, ``t5010``, ``t5101``, ``t7118``. Unit:
-       ``crypto_openssl``, ``io``, ``keys``
+       ``t2104``, ``t2105``, ``t5003``, ``t5010``, ``t5101``, ``t7118``.
+       Unit: ``crypto_openssl``, ``io``, ``keys``
    * - TPM register
      - ``t4001``, ``t4003``, ``t4101``, ``t4102``, ``t4103``,
        ``t6125``, ``t6128``, ``t6143``, ``t6144``. Unit: ``chain``, ``tpm``

@@ -179,6 +179,10 @@ Files and environment
   ``/var/lib/shirudo/eventlog``, ``/var/lib/shirudo/keys``, the config
   certificate the runtime image's bootstrap names and the config
   activation records
+- For the trusted set it reports, the directory every load is checked
+  against and no other: the active config image's ``keys/``, else
+  ``/run/shirudo/runtime/keys`` less
+  ``/var/lib/shirudo/keys/revoked``
 - With ``--keepalive`` or ``--otel``: ``state.json``, ``pending.json``, ``outcomes``,
   ``tree-eventlog`` and ``status/`` under
   ``/var/lib/shirudo/bpm/upatch-tree``, ``/etc/os-release`` (else

@@ -397,9 +397,14 @@ roots, read the same way.
     primary certificate and the vouched certificates of the active
     signed config, less its revocations; ``unvouched`` counts
     certificates in the config without a valid vouch, which are
-    therefore not members. :doc:`/operate/maintain/keys` explains the set. For
-    ``.dm-verity`` it is the config certificate the runtime image names,
-    marked ``(config)``.
+    therefore not members. :doc:`/operate/maintain/keys` explains the set.
+    It is the set every load and unload is checked against. Where no
+    config answers for it, as when the activation record cannot vouch
+    for the mounted image, the set is the runtime image's certificates
+    alone, and the count of keys in the keyring still shows what the
+    boot sealed. The writable copy under ``/var/lib/shirudo/keys`` is
+    never reported here. For ``.dm-verity`` it is the config certificate
+    the runtime image names, marked ``(config)``.
 
     Each certificate follows with its public key fingerprint, the
     runtime image's ``.bpf`` certificate marked ``(primary)``, and the
@@ -423,9 +428,12 @@ roots, read the same way.
     Shown only when the keyring holds a link that is no certificate's
     key. Each line names the kind of link, ``key`` for a public key or
     the kernel's type such as ``keyring``, its serial and description,
-    and ``(not frozen)`` when ``init`` did not record it. The kernel
-    trusts every key such a link reaches, so ``KeyringSealed`` is
-    ``ALERT`` and the verdict ``tampered``.
+    and ``(not frozen)`` when ``init`` did not record it. A link
+    ``init`` did not record makes ``KeyringSealed`` ``ALERT`` and the
+    verdict ``tampered``, wherever the section shows it, because the
+    kernel trusts every key such a link reaches. A frozen key listed
+    here holds a certificate the set above no longer has, as happens
+    while no config answers for the set, and raises neither.
 
 Loaded upatches
 ~~~~~~~~~~~~~~~
