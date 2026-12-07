@@ -42,8 +42,8 @@ Before you begin
 - The target package installed on the target. It installs the static
   ``shirudo`` binary, the systemd units, ``shirudo-gen-initrd`` and the
   dracut module ``90shirudo``. dracut must be installed.
-- The operator package, ``mkfs.ext4`` and ``veritysetup`` on the operator
-  host. The operator package installs the image generators in
+- The operator package, ``mkfs.ext4``, ``debugfs`` and ``veritysetup`` on
+  the operator host. The operator package installs the image generators in
   ``/usr/libexec/shirudo/gen-image/`` and the helper in
   ``/usr/libexec/shirudo/shirudo-build``. In a checkout they are
   :src:`tools/gen-image/` and ``tools/shirudo-build/shirudo-build``.

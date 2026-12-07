@@ -59,16 +59,19 @@ root, no journal, 4096-byte blocks) and signs it with
 
 The same source gives the same image and the same root hash, so whoever
 keeps the root hash alone builds the image again instead of storing its
-bytes. Two things would otherwise differ between two runs, and neither of
+bytes. Three things would otherwise differ between two runs, and none of
 them reaches the image: every timestamp in it, the superblock's and each
-file's, is the epoch, and the file system UUID and the directory hash
-seed come from a digest of the file system built under a fixed pair, so
-each image keeps a UUID of its own that tells two mounted images apart.
+file's, is the epoch; every file in it is root's, whoever ran the
+script; and the file system UUID and the directory hash seed come from a
+digest of the file system built under a fixed pair, so each image keeps
+a UUID of its own that tells two mounted images apart.
 ``SOURCE_DATE_EPOCH`` in the environment is ignored.
 
 It refuses a source that contains a file named ``signing_key.pem``, a
-special file, a source that contains the keys directory, and for
-``--kind config`` any symbolic link. It also refuses a source with a
+special file, a source that contains the keys directory, a name that
+carries a quote, a backslash or a control character, which the script
+cannot hand ``debugfs``, and for ``--kind config`` any symbolic link.
+It also refuses a source with a
 certificate a target will not trust, one whose key is not ML-DSA-87:
 for ``--kind config`` a ``keys/trusted/*.der`` or a file of
 ``etc/shirudo/bpm/keys/``, for ``--kind runtime`` ``keys/cert.der`` or
@@ -76,7 +79,7 @@ an ``etc/shirudo/config-cert*.der``. A certificate under
 ``keys/revoked/`` may hold any key. The message names the file:
 ``keys: <file> is RSA; shirudo accepts only ML-DSA-87``. Files that do
 not fit ``--size`` make it fail with ``<n> KiB of files do not fit an
-image of <size> MiB; raise --size``. Requires ``mkfs.ext4``,
+image of <size> MiB; raise --size``. Requires ``mkfs.ext4``, ``debugfs``,
 ``veritysetup`` and ``sha256sum``.
 
 .. list-table::
