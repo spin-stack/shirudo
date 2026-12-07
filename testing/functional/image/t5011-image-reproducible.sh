@@ -71,6 +71,14 @@ test_expect_success 'a copy of the source staged later gives the same image' '
 	cmp "$W/first.roothash" "$W/restaged.roothash"
 '
 
+test_expect_success 'the image holds every file as root' '
+	for path in /etc /etc/shirudo /etc/shirudo/shirudo.conf \
+		/keys /keys/trusted /keys/trusted/signer.der; do
+		debugfs -R "stat $path" "$W/first.img" 2>/dev/null >"$W/stat" &&
+		grep -Eq "User: +0 +Group: +0" "$W/stat" || exit 1
+	done
+'
+
 test_expect_success 'another source gives another root hash and another UUID' '
 	printf "eventlog.max_bytes = 12346\n" >"$W/source/etc/shirudo/shirudo.conf" &&
 	build changed "$W/source" &&
@@ -87,6 +95,14 @@ test_expect_success 'a given salt still sets the hash tree salt' '
 	veritysetup dump "$W/salted.verity" >"$W/dump" &&
 	grep -q "$SALT" "$W/dump" &&
 	! cmp -s "$W/first.verity" "$W/salted.verity"
+'
+
+test_expect_success 'a source name with a quote is refused' '
+	mkdir -p "$W/quoted/etc" && touch "$W/quoted/etc/a\"b" &&
+	! "$G/shirudo-gen-image" --source "$W/quoted" --output "$W/quoted-image" \
+		--keys-dir "$W/keys" --builder "$B" 2>"$W/quoted.err" &&
+	grep -q "carries no quote, backslash or control character" "$W/quoted.err" &&
+	[ ! -e "$W/quoted-image.img" ]
 '
 
 if command -v llvm-strip >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then

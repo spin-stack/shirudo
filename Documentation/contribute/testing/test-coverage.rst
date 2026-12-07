@@ -574,8 +574,9 @@ signed config image.
    * - ``t5011-image-reproducible``
      - Two runs of the image generators over one source give the same
        file system, hash tree and root hash, a source staged later gives
-       the same image, another source gives another root hash and
-       another file system UUID, and ``--salt`` still sets the salt
+       the same image, every file in an image is root's, another source
+       gives another root hash and another file system UUID, ``--salt``
+       still sets the salt, and a name with a quote is refused
    * - ``t5100-verity-stage``
      - A new signer may be staged without live enrollment, activation or
        measurement; same-boot init leaves it staged and cancellation is

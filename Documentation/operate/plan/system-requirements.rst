@@ -500,7 +500,8 @@ keyrings. Any Linux kernel on which the tools below run serves.
        ``./vendor/linux/vmlinux.h``, else ``<sharedir>/shirudo/vmlinux.h``
        of the installation. See :doc:`/reference/cli/build`.
    * - ``veritysetup`` (``cryptsetup-bin`` or ``cryptsetup``),
-       ``mkfs.ext4`` (``e2fsprogs``), Bash and GNU coreutils
+       ``mkfs.ext4`` and ``debugfs`` (``e2fsprogs``), Bash and GNU
+       coreutils
      - Building runtime and config images, and ``shirudo image verify``.
    * - ``llvm-strip`` (LLVM), ``readelf`` (binutils), and ``ldd`` for a
        dynamic binary
