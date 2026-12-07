@@ -40,10 +40,24 @@ static void a_device_that_is_gone_runs_nothing(void)
 	EXPECT_TRUE(ret == 0 || ret == -EPERM);
 }
 
+static void a_device_that_is_gone_holds_no_link(void)
+{
+	int ret = tcx_device_holds_link(0x7ffffff0u, BPF_TCX_EGRESS, 1);
+
+	EXPECT_TRUE(ret == 0 || ret == -EPERM);
+}
+
+static void link_id_zero_is_held_by_no_device(void)
+{
+	EXPECT_EQ(tcx_device_holds_link(1, BPF_TCX_EGRESS, 0), 0);
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(each_kind_has_its_direction),
 	UNIT_CASE(a_link_matches_only_its_device_and_direction),
 	UNIT_CASE(a_device_that_is_gone_runs_nothing),
+	UNIT_CASE(a_device_that_is_gone_holds_no_link),
+	UNIT_CASE(link_id_zero_is_held_by_no_device),
 	{}
 };
 

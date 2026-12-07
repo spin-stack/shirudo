@@ -28,7 +28,9 @@
 #include "hex.h"
 #include "upatch_pins.h"
 #include "upatch_resolve.h"
+#include "tcx.h"
 #include "timefmt.h"
+#include "xdp.h"
 
 #ifndef NFPROTO_IPV6
 #define NFPROTO_IPV6			10
@@ -181,6 +183,26 @@ static void device_link_site(const struct bpf_link_info *info,
 	}
 }
 
+/*
+ * Whether the device ifindex names in the caller's network namespace is
+ * the device the link is on. An ifindex names a device only inside its
+ * own namespace, and the kernel hands ifindexes out cyclically. A link
+ * on a device that moved to another namespace and a link on the device
+ * that took its ifindex here therefore report the same number, and only
+ * the device itself tells them apart. A tcx chain reports the ids of the
+ * links in it, which answers for this link; the kernel's link dump
+ * reports a device's XDP program alone, so an XDP link is placed by the
+ * program its device runs. Any other kind of link is on no device.
+ */
+static bool device_holds_link(const struct bpf_link_info *info, __u32 ifindex)
+{
+	if (info->type == BPF_LINK_TYPE_TCX)
+		return tcx_device_holds_link(ifindex, info->tcx.attach_type,
+					     info->id) == 1;
+	return info->type == BPF_LINK_TYPE_XDP &&
+	       xdp_device_runs(ifindex, info->prog_id) == 1;
+}
+
 static int note_device_link(__u32 index, const char *pin,
 			    const struct bpf_link_info *info, void *ctx)
 {
@@ -196,7 +218,8 @@ static int note_device_link(__u32 index, const char *pin,
 	if (!l->live || index < l->lowest) {
 		l->lowest = index;
 		l->kind = kind;
-		if (if_indextoname(ifindex, name)) {
+		if (device_holds_link(info, ifindex) &&
+		    if_indextoname(ifindex, name)) {
 			if (strscpy(l->device, name, sizeof(l->device)) < 0)
 				return -E2BIG;
 		} else if (strsprintf(l->device, sizeof(l->device), "ifindex:%u",
