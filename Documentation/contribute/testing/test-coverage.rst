@@ -571,6 +571,11 @@ signed config image.
        ``init`` refuses the trusted set and names the certificate,
        ``.bpf`` stays empty and the target runs without enforcement.
        Runs in the signer-algorithm VM
+   * - ``t5011-image-reproducible``
+     - Two runs of the image generators over one source give the same
+       file system, hash tree and root hash, a source staged later gives
+       the same image, another source gives another root hash and
+       another file system UUID, and ``--salt`` still sets the salt
    * - ``t5100-verity-stage``
      - A new signer may be staged without live enrollment, activation or
        measurement; same-boot init leaves it staged and cancellation is
@@ -1436,7 +1441,7 @@ Coverage by area
      - ``t1006``, ``t4002``, ``t4101``, ``t5006``, ``t5010``,
        ``t6115``, ``t6126``, ``t6157``. Unit: ``kernel_prereq``
    * - Config images
-     - ``t4004``, ``t5001`` to ``t5008``, ``t5101`` to ``t5105``,
+     - ``t4004``, ``t5001`` to ``t5008``, ``t5011``, ``t5101`` to ``t5105``,
        ``t6112``, ``t6127``, ``t6130``, ``t6132``. Fuzz: ``config``,
        ``config-update``, ``image``. Unit: ``config_update``
    * - Packages and repositories

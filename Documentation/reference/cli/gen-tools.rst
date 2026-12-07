@@ -57,6 +57,15 @@ root, no journal, 4096-byte blocks) and signs it with
 ``shirudo-gen-verity``. It writes ``<prefix>.img``, ``.verity``,
 ``.roothash`` and ``.p7s`` and replaces no existing file.
 
+The same source gives the same image and the same root hash, so whoever
+keeps the root hash alone builds the image again instead of storing its
+bytes. Two things would otherwise differ between two runs, and neither of
+them reaches the image: every timestamp in it, the superblock's and each
+file's, is the epoch, and the file system UUID and the directory hash
+seed come from a digest of the file system built under a fixed pair, so
+each image keeps a UUID of its own that tells two mounted images apart.
+``SOURCE_DATE_EPOCH`` in the environment is ignored.
+
 It refuses a source that contains a file named ``signing_key.pem``, a
 special file, a source that contains the keys directory, and for
 ``--kind config`` any symbolic link. It also refuses a source with a
@@ -67,8 +76,8 @@ an ``etc/shirudo/config-cert*.der``. A certificate under
 ``keys/revoked/`` may hold any key. The message names the file:
 ``keys: <file> is RSA; shirudo accepts only ML-DSA-87``. Files that do
 not fit ``--size`` make it fail with ``<n> KiB of files do not fit an
-image of <size> MiB; raise --size``. Requires ``mkfs.ext4`` and
-``veritysetup``.
+image of <size> MiB; raise --size``. Requires ``mkfs.ext4``,
+``veritysetup`` and ``sha256sum``.
 
 .. list-table::
    :header-rows: 1
@@ -203,6 +212,13 @@ Formats the dm-verity hash tree of an existing ext4 image with
 root hash. :doc:`image` describes it as ``shirudo image build``, which
 passes ``--builder`` itself.
 
+The salt and the hash tree's UUID come from a digest of the file system,
+so the same file system gives the same hash tree and the same root hash.
+Both are as public as the image: the hash tree's superblock carries
+them, and the digest covers only bytes the image itself holds.
+``--salt`` overrides the derived salt. Requires ``sha256sum`` besides
+``veritysetup``.
+
 .. list-table::
    :header-rows: 1
    :widths: 20 30 50
@@ -227,7 +243,7 @@ passes ``--builder`` itself.
      - The signing key on the inherited descriptor ``<n>``, passed on to
        ``image sign-root``. Not with ``--key``.
    * - ``--salt``
-     - chosen by ``veritysetup``
+     - derived from the file system
      - 64 hexadecimal characters.
    * - ``--builder``
      - ``$SHIRUDO_BUILD``, else ``shirudo-build``

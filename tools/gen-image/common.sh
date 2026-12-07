@@ -50,3 +50,38 @@ escape_sed_replacement()
 {
 	printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
+
+image_digest()
+{
+	sha256sum <"$1" | cut -d ' ' -f 1
+}
+
+# The values an image would otherwise draw at random, from a digest of
+# what the image holds: the dm-verity salt and UUID from the file system,
+# the file system's own UUID and directory hash seed from the file system
+# built under a fixed pair. The same source then gives the same image and
+# the same root hash, so whoever keeps the root hash alone, an operator
+# or a control plane that published the image, builds it again instead of
+# storing its bytes. $1 names what is derived and separates one value
+# from another; $2 is the digest it comes from.
+#
+# A derived value is as public as the image. dm-verity keeps the salt and
+# the UUID in the hash tree's superblock, which ships beside the image,
+# and the digest covers only bytes the image itself carries. The private
+# key never enters the image, and no derived value comes from it.
+derive_hex()
+{
+	printf 'shirudo image %s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f 1
+}
+
+# The same derivation as a UUID, RFC 9562 version 8, which leaves every
+# bit but its version and variant to the scheme that sets them.
+derive_uuid()
+{
+	local hex variant
+
+	hex=$(derive_hex "$1" "$2")
+	variant=$(printf '%x' "$((8 + 0x${hex:16:1} % 4))")
+	printf '%s-%s-8%s-%s%s-%s\n' "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" \
+		"$variant" "${hex:17:3}" "${hex:20:12}"
+}

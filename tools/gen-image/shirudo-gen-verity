@@ -16,7 +16,9 @@ usage: shirudo image build <filesystem.img> -o <prefix>
 
 Use veritysetup to build the hash tree, then sign its root with shirudo-build.
 Writes <prefix>.img, <prefix>.verity, <prefix>.roothash and <prefix>.p7s.
-Existing output files are never replaced.
+Existing output files are never replaced. Without --salt, the salt and the
+hash tree's UUID come from the file system's digest, so the same file system
+gives the same hash tree and the same root hash.
 EOF
 }
 
@@ -45,6 +47,7 @@ check_inputs()
 	local suffix
 
 	require_command veritysetup 'install veritysetup (cryptsetup-bin or cryptsetup)'
+	require_command sha256sum 'install coreutils (sha256sum)'
 	require_command "$builder" 'shirudo-build not found; use --builder'
 	[ -n "$input" ] && [ -f "$input" ] && [ ! -L "$input" ] ||
 		die 'input must be a regular filesystem image, not a symbolic link'
@@ -92,17 +95,22 @@ cleanup()
 
 format_and_sign()
 {
-	local root
-	local salt_option=()
+	local root digest uuid
 
 	cp -P --reflink=auto --sparse=always -- "$input" "$work/image.img"
 	[ -f "$work/image.img" ] && [ ! -L "$work/image.img" ] ||
 		die 'input changed while copying'
 	check_filesystem_size "$work/image.img"
-	[ -z "$salt" ] || salt_option=(--salt="$salt")
+	# veritysetup draws both at random, and the UUID lands in the hash
+	# tree's superblock, so the same file system gave another tree and
+	# another root hash every run.
+	digest=$(image_digest "$work/image.img")
+	[ -n "$salt" ] || salt=$(derive_hex 'verity salt' "$digest")
+	uuid=$(derive_uuid 'verity uuid' "$digest")
 	veritysetup format --format=1 --hash=sha256 \
 		--data-block-size=4096 --hash-block-size=4096 --hash-offset=0 \
-		"${salt_option[@]}" --root-hash-file="$work/image.roothash" \
+		--salt="$salt" --uuid="$uuid" \
+		--root-hash-file="$work/image.roothash" \
 		"$work/image.img" "$work/image.verity" >/dev/null
 	root=$(<"$work/image.roothash")
 	[[ $root =~ ^[0-9a-f]{64}$ ]] || die 'veritysetup returned an invalid root hash'
