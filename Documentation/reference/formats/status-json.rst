@@ -92,8 +92,10 @@ determined, as noted.
        ``/run/shirudo/runtime/keys/cert.der``.
    * - ``certs``
      - array of object
-     - The trusted certificate set, each with ``sha256`` (of the DER),
-       ``fingerprint`` (SHA-256 of the public key), ``primary``
+     - The trusted certificate set every load and unload is checked
+       against, read from the active config image's ``keys/``, else from
+       ``/run/shirudo/runtime/keys``. Each entry has ``sha256`` (of the
+       DER), ``fingerprint`` (SHA-256 of the public key), ``primary``
        (boolean) and ``scope``, as in ``bpf_keyring``. Empty when the set
        cannot be loaded.
    * - ``certs_revoked``
