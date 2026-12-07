@@ -108,9 +108,19 @@ reconcile`` keeps the pin, whose link ifindex is not 0, and adds no
 link. ``status`` names the location ``tcx/<direction>/ifindex:<n>``, as
 no device of the initial namespace has that ifindex. Moved back with the same
 ifindex, the device runs the program on the same link, and reconcile
-adds nothing. ``if_indextoname()`` resolves in the caller's namespace,
-so while the device is away a device of the initial namespace that
-takes its ifindex gives ``status`` that device's name.
+adds nothing.
+
+``if_indextoname()`` resolves in the caller's namespace and the kernel
+hands ifindexes out cyclically, so a device of the initial namespace can
+carry the ifindex a link on a device in another namespace reports.
+``status`` names a device only when that device holds the link:
+``BPF_PROG_QUERY`` on the ifindex in the link's direction returns the ids
+of the chain's links, and the name follows only when the link's own id is
+among them. Otherwise the location is ``ifindex:<n>``. An XDP link is
+placed by the program the device runs, which is all the kernel's link
+dump reports of it, so two XDP links of one upatch on the same ifindex
+running the same program are not told apart; reaching that takes a device
+in another namespace and an ifindex that came round again.
 
 Signing ABI check
 -----------------
