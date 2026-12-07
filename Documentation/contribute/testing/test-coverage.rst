@@ -578,9 +578,10 @@ signed config image.
        ``.bpf`` stays empty and the target runs without enforcement.
        Runs in the signer-algorithm VM
    * - ``t5011-image-reproducible``
-     - Two runs of the image generators over one source give the same
-       file system, hash tree and root hash, a source staged later gives
-       the same image, every file in an image is root's, another source
+     - Two runs of the image generators over one source, a second apart,
+       give the same file system, hash tree and root hash, an image
+       carries no time of its build, a source staged later gives the
+       same image, every file in an image is root's, another source
        gives another root hash and another file system UUID, ``--salt``
        still sets the salt, and a name with a quote is refused
    * - ``t5100-verity-stage``

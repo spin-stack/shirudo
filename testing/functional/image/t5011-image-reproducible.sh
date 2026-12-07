@@ -57,11 +57,16 @@ filesystem_uuid()
 		sed -n 's/^Filesystem UUID: *//p'
 }
 
-# The times the superblock keeps, read where the epoch is midnight.
-superblock_times()
+# The two times the superblock keeps, both at the epoch, which is
+# midnight where this reads them: an image that carries no time of its
+# build. Fails on a superblock that holds another time, and on one that
+# names neither time, where an answer of nothing would hold nothing.
+epoch_times()
 {
 	TZ=UTC0 debugfs -R "show_super_stats -h" "$1" 2>/dev/null |
-		sed -n 's/^Last \(write time\|checked\): *//p'
+		sed -n 's/^Last \(write time\|checked\): *//p' >"$W/times" &&
+	[ "$(wc -l <"$W/times")" -eq 2 ] &&
+	! grep -v "^Thu Jan  1 00:00:00 1970$" "$W/times"
 }
 
 # A second passes between the two builds: both runs of the first version
@@ -77,9 +82,7 @@ test_expect_success 'two runs over one source give the same image' '
 '
 
 test_expect_success 'an image carries no time of its build' '
-	superblock_times "$W/first.img" >"$W/times" &&
-	[ "$(wc -l <"$W/times")" -eq 2 ] &&
-	! grep -v "^Thu Jan  1 00:00:00 1970$" "$W/times"
+	epoch_times "$W/first.img"
 '
 
 test_expect_success 'a copy of the source staged later gives the same image' '
@@ -137,8 +140,7 @@ if command -v llvm-strip >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; 
 		cmp "$W/first-runtime.img" "$W/second-runtime.img" >&2 &&
 		cmp "$W/first-runtime.verity" "$W/second-runtime.verity" >&2 &&
 		cmp "$W/first-runtime.roothash" "$W/second-runtime.roothash" >&2 &&
-		superblock_times "$W/first-runtime.img" >"$W/runtime-times" &&
-		! grep -v "^Thu Jan  1 00:00:00 1970$" "$W/runtime-times"
+		epoch_times "$W/first-runtime.img"
 	'
 fi
 
