@@ -186,20 +186,21 @@ static void device_link_site(const struct bpf_link_info *info,
 /*
  * Whether the device ifindex names in the caller's network namespace is
  * the device the link is on. An ifindex names a device only inside its
- * own namespace, and the kernel hands ifindexes out cyclically, so a
- * link on a device that moved to another namespace and a link on the
- * device that took its ifindex here report the same number: only the
- * device itself tells them apart. A tcx chain reports the ids of the
+ * own namespace, and the kernel hands ifindexes out cyclically. A link
+ * on a device that moved to another namespace and a link on the device
+ * that took its ifindex here therefore report the same number, and only
+ * the device itself tells them apart. A tcx chain reports the ids of the
  * links in it, which answers for this link; the kernel's link dump
  * reports a device's XDP program alone, so an XDP link is placed by the
- * program its device runs.
+ * program its device runs. Any other kind of link is on no device.
  */
 static bool device_holds_link(const struct bpf_link_info *info, __u32 ifindex)
 {
 	if (info->type == BPF_LINK_TYPE_TCX)
 		return tcx_device_holds_link(ifindex, info->tcx.attach_type,
 					     info->id) == 1;
-	return xdp_device_runs(ifindex, info->prog_id) == 1;
+	return info->type == BPF_LINK_TYPE_XDP &&
+	       xdp_device_runs(ifindex, info->prog_id) == 1;
 }
 
 static int note_device_link(__u32 index, const char *pin,
