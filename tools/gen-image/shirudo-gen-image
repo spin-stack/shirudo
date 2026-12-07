@@ -130,9 +130,9 @@ check_source()
 # same image built by root. Nothing in an image is anyone's but root's:
 # only root reads a config or a runtime image, and both are read-only.
 # debugfs reports every inode it set, and the count is the proof that
-# each name in the source reached one. It writes the superblock after
-# its last change, which is why it too builds at the epoch: without it
-# an image carried the second its build reached this pass, and two
+# each name in the source reached one. debugfs writes the superblock
+# after its last change, which is why it too runs at the epoch: without
+# that an image carried the second its build reached this pass, and two
 # builds of one source more than a second apart differed.
 own_root()
 {
