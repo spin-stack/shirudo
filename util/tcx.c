@@ -54,19 +54,23 @@ static bool ids_hold(const __u32 *ids, __u32 count, __u32 id)
 	return false;
 }
 
+/*
+ * bpf_mprog_query() fills nothing and still returns success when
+ * prog_ids is NULL, whether or not link ids were asked for, so both
+ * arrays go in every query. Asking for link ids alone would leave the
+ * answer uninitialized.
+ */
 static int chain_holds_id(__u32 ifindex, enum bpf_attach_type type,
 			  enum chain_id which, __u32 id)
 {
 	LIBBPF_OPTS(bpf_prog_query_opts, opts, .count = TCX_CHAIN_MAX);
-	__u32 ids[TCX_CHAIN_MAX];
+	__u32 progs[TCX_CHAIN_MAX], links[TCX_CHAIN_MAX];
 
-	if (which == CHAIN_LINK_ID)
-		opts.link_ids = ids;
-	else
-		opts.prog_ids = ids;
+	opts.prog_ids = progs;
+	opts.link_ids = links;
 	if (bpf_prog_query_opts((int)ifindex, type, &opts))
 		return errno == ENODEV ? 0 : -errno;
-	return ids_hold(ids, opts.count, id);
+	return ids_hold(which == CHAIN_LINK_ID ? links : progs, opts.count, id);
 }
 
 int tcx_device_runs(__u32 ifindex, enum bpf_attach_type type, __u32 prog_id)
