@@ -12,6 +12,7 @@
 
 #include "fuzz.h"
 #include "malloc.h"
+#include "sign.h"
 #include "tools/shirudo-build/bpm.h"
 #include "tools/shirudo-build/compile.h"
 #include "tools/shirudo-build/package.h"
@@ -34,6 +35,13 @@ int build_bpm_import(int argc, const char **argv)
 }
 
 int build_check_keys(const char *pkey, const char *cert)
+{
+	return -ENOSYS;
+}
+
+const char *const sign_key_fd = "";
+
+int sign_key_read_fd(const char *value)
 {
 	return -ENOSYS;
 }
