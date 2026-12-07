@@ -260,7 +260,7 @@ without the protection.
        ``bpf.keyring_unsealed=1`` leaves.
    * - A12
      - The operator host is trusted: the signing key, clang/LLVM,
-       libbpf, ``veritysetup`` and ``mkfs.ext4``.
+       libbpf, ``veritysetup``, ``mkfs.ext4`` and ``debugfs``.
      - They produce every signature and every image.
      - No.
    * - A13
@@ -449,7 +449,7 @@ A task with authority keeps it across exec of another file on the same
 image (T3). Direct exec of the image's ELF loader grants none.
 
 The operator TCB is the operator host, the signing key, clang/LLVM,
-libbpf, ``veritysetup`` and ``mkfs.ext4`` (A12). The verifier is a
+libbpf, ``veritysetup``, ``mkfs.ext4`` and ``debugfs`` (A12). The verifier is a
 party of its own: it trusts the TPM's signatures and the values it
 pinned, and nothing the target says about itself.
 
