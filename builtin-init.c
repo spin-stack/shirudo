@@ -1676,8 +1676,7 @@ static int run_init(void)
 	ret = image_boot();
 	if (ret)
 		return init_phase_error(ret, "loading authenticated boot settings");
-	ret = keys_load(RUNTIME_DIR "/keys",
-			KEYS_REVOKED_DIR, true, &enrolled);
+	ret = keys_load_enforced(true, &enrolled);
 	if (ret)
 		return init_phase_error(ret, "loading trusted keys");
 

@@ -129,6 +129,15 @@ int keys_load(const char *keys_dir, const char *revoked_dir,
 	      bool with_trusted, struct trusted_set *set);
 
 /*
+ * The set every load and unload check enforces: the active config
+ * image's certificates, read through its verified root, else the
+ * authenticated runtime image's less what /var/lib/shirudo/keys/revoked
+ * names. status reports this set, so no command shows an operator
+ * members or scopes a check does not use. Its errors are keys_load()'s.
+ */
+int keys_load_enforced(bool with_trusted, struct trusted_set *set);
+
+/*
  * The set of a config image, read through its root descriptor; historical
  * vouches are validated before revoked signing keys are excluded.
  */

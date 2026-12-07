@@ -1077,6 +1077,12 @@ int keys_load(const char *keys_dir, const char *revoked_dir,
 	return load_set(primary, keys_dir, revoked_dir, with_trusted, set);
 }
 
+int keys_load_enforced(bool with_trusted, struct trusted_set *set)
+{
+	return keys_load(RUNTIME_DIR "/keys", KEYS_REVOKED_DIR, with_trusted,
+			 set);
+}
+
 static int digest_cmp(const void *a, const void *b)
 {
 	return memcmp(a, b, 32);
