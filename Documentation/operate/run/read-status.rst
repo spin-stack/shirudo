@@ -397,9 +397,14 @@ roots, read the same way.
     primary certificate and the vouched certificates of the active
     signed config, less its revocations; ``unvouched`` counts
     certificates in the config without a valid vouch, which are
-    therefore not members. :doc:`/operate/maintain/keys` explains the set. For
-    ``.dm-verity`` it is the config certificate the runtime image names,
-    marked ``(config)``.
+    therefore not members. :doc:`/operate/maintain/keys` explains the set.
+    It is the set every load and unload is checked against. Where no
+    config answers for it, as when the activation record cannot vouch
+    for the mounted image, the set is the runtime image's certificates
+    alone, and the count of keys in the keyring still shows what the
+    boot sealed. The writable copy under ``/var/lib/shirudo/keys`` is
+    never reported here. For ``.dm-verity`` it is the config certificate
+    the runtime image names, marked ``(config)``.
 
     Each certificate follows with its public key fingerprint, the
     runtime image's ``.bpf`` certificate marked ``(primary)``, and the

@@ -1357,12 +1357,14 @@ static void status_read_keyrings(struct status_view *v)
 	v->keyring_mode = v->keyring_serial >= 0 ? "bpf" : "none";
 	v->keyring_present = v->keyring_serial >= 0;
 	/*
-	 * The certificates the keyring of that kind would have been given,
-	 * and how many keys the bpf keyring holds right now: the two part
-	 * when a certificate was added or revoked since the boot.
+	 * The set a load would be checked against, and how many keys the
+	 * bpf keyring holds right now: the two part when a signed config
+	 * added or revoked a certificate since the boot. Reading the
+	 * writable copy under /var/lib/shirudo/keys instead would report
+	 * members and scopes no check enforces.
 	 */
-	v->certs_rc = keys_load(KEYS_DIR, NULL,
-				!strcmp(v->keyring_mode, "bpf"), &v->certs);
+	v->certs_rc = keys_load_enforced(!strcmp(v->keyring_mode, "bpf"),
+					 &v->certs);
 	v->bpf.serial = v->keyring_serial;
 	v->bpf.pinned = v->keyring_pinned;
 	keyring_view_bpf(&v->bpf, &ident, &v->certs, v->certs_rc);
