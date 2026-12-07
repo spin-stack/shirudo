@@ -500,9 +500,12 @@ keyrings. Any Linux kernel on which the tools below run serves.
        ``./vendor/linux/vmlinux.h``, else ``<sharedir>/shirudo/vmlinux.h``
        of the installation. See :doc:`/reference/cli/build`.
    * - ``veritysetup`` (``cryptsetup-bin`` or ``cryptsetup``),
-       ``mkfs.ext4`` and ``debugfs`` (``e2fsprogs``), Bash and GNU
-       coreutils
+       ``mkfs.ext4`` and ``debugfs`` (``e2fsprogs`` 1.47.1 or newer),
+       Bash and GNU coreutils
      - Building runtime and config images, and ``shirudo image verify``.
+       An image follows from its source alone only with an e2fsprogs
+       that honors ``SOURCE_DATE_EPOCH``, which 1.47.1 was the first to
+       do; ``shirudo-gen-image`` refuses an older one.
    * - ``llvm-strip`` (LLVM), ``readelf`` (binutils) and ``ldd``
      - ``shirudo-gen-runtime`` strips the target binary it puts on the
        runtime image and resolves the libraries of a dynamic one.
