@@ -65,7 +65,11 @@ file's, is the epoch; every file in it is root's, whoever ran the
 script; and the file system UUID and the directory hash seed come from a
 digest of the file system built under a fixed pair, so each image keeps
 a UUID of its own that tells two mounted images apart.
-``SOURCE_DATE_EPOCH`` in the environment is ignored.
+``SOURCE_DATE_EPOCH`` in the environment is ignored: the script sets it
+for ``mkfs.ext4`` and ``debugfs``, which take every time they write from
+it, and refuses an e2fsprogs older than 1.47.1, the first to honor it,
+with ``e2fsprogs <version> writes the time of the build into an image;
+1.47.1 or newer is required``.
 
 It refuses a source that contains a file named ``signing_key.pem``, a
 special file, a source that contains the keys directory, a name that
@@ -79,8 +83,9 @@ an ``etc/shirudo/config-cert*.der``. A certificate under
 ``keys/revoked/`` may hold any key. The message names the file:
 ``keys: <file> is RSA; shirudo accepts only ML-DSA-87``. Files that do
 not fit ``--size`` make it fail with ``<n> KiB of files do not fit an
-image of <size> MiB; raise --size``. Requires ``mkfs.ext4``, ``debugfs``,
-``veritysetup`` and ``sha256sum``.
+image of <size> MiB; raise --size``. Requires ``mkfs.ext4`` and
+``debugfs`` of e2fsprogs 1.47.1 or newer, ``veritysetup`` and
+``sha256sum``.
 
 .. list-table::
    :header-rows: 1

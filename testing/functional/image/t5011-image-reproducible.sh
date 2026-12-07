@@ -55,12 +55,29 @@ filesystem_uuid()
 		sed -n 's/^Filesystem UUID: *//p'
 }
 
+# The times the superblock keeps, read where the epoch is midnight.
+superblock_times()
+{
+	TZ=UTC0 debugfs -R "show_super_stats -h" "$1" 2>/dev/null |
+		sed -n 's/^Last \(write time\|checked\): *//p'
+}
+
+# A second passes between the two builds: both runs of the first version
+# of this test finished inside one second, and so held nothing against a
+# time the build reads from the clock.
 test_expect_success 'two runs over one source give the same image' '
 	build first "$W/source" &&
+	sleep 1 &&
 	build second "$W/source" &&
 	cmp "$W/first.img" "$W/second.img" &&
 	cmp "$W/first.verity" "$W/second.verity" &&
 	cmp "$W/first.roothash" "$W/second.roothash"
+'
+
+test_expect_success 'an image carries no time of its build' '
+	superblock_times "$W/first.img" >"$W/times" &&
+	[ "$(wc -l <"$W/times")" -eq 2 ] &&
+	! grep -v "^Thu Jan  1 00:00:00 1970$" "$W/times"
 '
 
 test_expect_success 'a copy of the source staged later gives the same image' '
@@ -106,13 +123,19 @@ test_expect_success 'a source name with a quote is refused' '
 '
 
 if command -v llvm-strip >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
+	# The generator says on its standard error where a target runs the
+	# image from, which the harness keeps for a failure to show, and
+	# cmp names the byte where two images part on its standard output.
 	test_expect_success 'two runtime images from one binary are the same' '
 		cp fixtures/image-runtime.conf "$W/bootstrap.conf" &&
-		runtime first-runtime 2>/dev/null &&
-		runtime second-runtime 2>/dev/null &&
-		cmp "$W/first-runtime.img" "$W/second-runtime.img" &&
-		cmp "$W/first-runtime.verity" "$W/second-runtime.verity" &&
-		cmp "$W/first-runtime.roothash" "$W/second-runtime.roothash"
+		runtime first-runtime &&
+		sleep 1 &&
+		runtime second-runtime &&
+		cmp "$W/first-runtime.img" "$W/second-runtime.img" >&2 &&
+		cmp "$W/first-runtime.verity" "$W/second-runtime.verity" >&2 &&
+		cmp "$W/first-runtime.roothash" "$W/second-runtime.roothash" >&2 &&
+		superblock_times "$W/first-runtime.img" >"$W/runtime-times" &&
+		! grep -v "^Thu Jan  1 00:00:00 1970$" "$W/runtime-times"
 	'
 fi
 

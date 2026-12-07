@@ -49,9 +49,25 @@ check_inputs()
 	require_command mkfs.ext4 'install e2fsprogs (mkfs.ext4)'
 	require_command debugfs 'install e2fsprogs (debugfs)'
 	require_command sha256sum 'install coreutils (sha256sum)'
+	check_e2fsprogs
 	require_command "$builder" 'shirudo-build not found; use --builder'
 	source_dir=$(realpath "$source_dir")
 	keys_dir=$(realpath "$keys_dir")
+}
+
+# e2fsprogs honors SOURCE_DATE_EPOCH from 1.47.1 on. An older one writes
+# the clock into the superblock and gives each file in the image the times
+# it has in the source, so two builds of one source give two images, and
+# whoever kept the root hash cannot build that image again. Refuse it
+# here rather than hand out an image nobody can reproduce.
+check_e2fsprogs()
+{
+	local version
+
+	version=$(mkfs.ext4 -V 2>&1 | sed -n 's/^mke2fs \([0-9][0-9.]*\).*/\1/p')
+	[ -n "$version" ] || die 'mkfs.ext4 does not say which version it is'
+	[ "$(printf '%s\n%s\n' 1.47.1 "$version" | sort -V | head -1)" = 1.47.1 ] ||
+		die "e2fsprogs $version writes the time of the build into an image; 1.47.1 or newer is required"
 }
 
 # The certificates a target of this image trusts, by where each kind of
@@ -114,7 +130,10 @@ check_source()
 # same image built by root. Nothing in an image is anyone's but root's:
 # only root reads a config or a runtime image, and both are read-only.
 # debugfs reports every inode it set, and the count is the proof that
-# each name in the source reached one.
+# each name in the source reached one. It writes the superblock after
+# its last change, which is why it too builds at the epoch: without it
+# an image carried the second its build reached this pass, and two
+# builds of one source more than a second apart differed.
 own_root()
 {
 	local path entries=0 owned
@@ -125,7 +144,8 @@ own_root()
 			"${path#.}" "${path#.}" "${path#.}" >>"$work/own-root"
 		entries=$((entries + 1))
 	done <"$work/paths"
-	debugfs -w -f "$work/own-root" "$1" >"$work/own-root.out" 2>&1 ||
+	SOURCE_DATE_EPOCH=$IMAGE_EPOCH \
+		debugfs -w -f "$work/own-root" "$1" >"$work/own-root.out" 2>&1 ||
 		die 'debugfs failed'
 	owned=$(grep -c -E 'User: +0 +Group: +0' "$work/own-root.out" || true)
 	[ "$owned" -eq "$entries" ] ||
@@ -199,7 +219,8 @@ keys_dir=
 key_fd_option=()
 kind=config
 size=1
-# Every timestamp in the image: the superblock's and each file's.
+# Every time in the image: the superblock's and each file's. Both
+# mkfs.ext4 and debugfs write times, and each takes it from here.
 IMAGE_EPOCH=0
 builder=${SHIRUDO_BUILD:-shirudo-build}
 main "$@"
