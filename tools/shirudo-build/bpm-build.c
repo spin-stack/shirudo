@@ -43,6 +43,7 @@
 #include "timefmt.h"
 #include "package.h"
 #include "paths.h"
+#include "sign.h"
 #include "upatch.h"
 #include "uprobe-source.h"
 #include "version.h"
@@ -1781,6 +1782,7 @@ enum bpm_build_opt {
 	BPM_BUILD_FILE,
 	BPM_BUILD_VERSION,
 	BPM_BUILD_KEYS_DIR,
+	BPM_BUILD_KEY_FD,
 	BPM_BUILD_VMLINUX,
 	BPM_BUILD_RODATA_INPUT,
 	BPM_BUILD_SYSROOT,
@@ -1794,6 +1796,8 @@ static const struct opt_spec bpm_build_opts[] = {
 		"the SemVer 2.0.0 version of the package" },
 	[BPM_BUILD_KEYS_DIR] = { "--keys-dir", 0, 0, "<dir>",
 		"read signing_key.pem and cert.der from <dir>" },
+	[BPM_BUILD_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n>, over --keys-dir" },
 	[BPM_BUILD_VMLINUX] = { "--vmlinux", 0, 0, "<vmlinux.h>",
 		"compile against it" },
 	[BPM_BUILD_RODATA_INPUT] = { "--rodata-input", 0, OPT_REPEAT,
@@ -1814,7 +1818,8 @@ static const struct help bpm_build_help = {
 	.usage	    = "shirudo bpm build [<context>] --version <version> "
 		      "[--file <file.bee>]\n"
 		      "                         [--keys-dir <dir>] "
-		      "[--vmlinux <vmlinux.h>]\n"
+		      "[--key-fd <n>]\n"
+		      "                         [--vmlinux <vmlinux.h>]\n"
 		      "                         [--rodata-input <name>=<path>]...\n"
 		      "                         [--sysroot <dir>] "
 		      "[--uprobe-file <path>=<file>]...",
@@ -1889,9 +1894,10 @@ static int __build_bpm_build(int argc, const char **argv,
 	const char *keys_arg = NULL, *vmlinux_arg = NULL;
 	size_t n_overrides = 0;
 	const char *vmlinux_override = NULL;
+	const char *pkey = NULL;
 	char build_file[PATH_MAX], resolved_file[PATH_MAX];
 	char keys_dir[PATH_MAX], vmlinux_abs[PATH_MAX];
-	char keys_abs[PATH_MAX], pkey[PATH_MAX], cert_path[PATH_MAX];
+	char keys_abs[PATH_MAX], pkey_path[PATH_MAX], cert_path[PATH_MAX];
 	char fingerprint[CRYPTO_SHA256_LEN * 2 + 1];
 	__u8 digest[CRYPTO_SHA256_LEN];
 	struct cert cert = {};
@@ -1913,6 +1919,11 @@ static int __build_bpm_build(int argc, const char **argv,
 			break;
 		case BPM_BUILD_KEYS_DIR:
 			keys_arg = p.value;
+			break;
+		case BPM_BUILD_KEY_FD:
+			if (sign_key_read_fd(build_cmd, p.value))
+				return -EINVAL;
+			pkey = sign_key_fd;
 			break;
 		case BPM_BUILD_VMLINUX:
 			vmlinux_arg = p.value;
@@ -1976,10 +1987,12 @@ static int __build_bpm_build(int argc, const char **argv,
 		pr_err("bpm build: keys directory %s is not usable", keys_dir);
 		return -ENOENT;
 	}
-	ret = key_paths(keys_abs, pkey, sizeof(pkey), cert_path,
+	ret = key_paths(keys_abs, pkey_path, sizeof(pkey_path), cert_path,
 			sizeof(cert_path));
 	if (ret)
 		return ret;
+	if (!pkey)
+		pkey = pkey_path;
 	if (build_check_keys(pkey, cert_path))
 		return -EACCES;
 	if (vmlinux_arg && !realpath(vmlinux_arg, vmlinux_abs)) {
