@@ -49,6 +49,7 @@ Usage
                       --index-cert <cert.der> --signer-cert <cert.der>
                       -o <file.bee> [--keys-dir <dir>] [--key-fd <n>]
                       [--report <path>]
+   shirudo bpm index list oci://<registry>/<namespace> --index-cert <cert.der>
    shirudo bpm build [<context>] --version <version> [--file <file.bee>]
                      [--keys-dir <dir>] [--key-fd <n>] [--vmlinux <vmlinux.h>]
                      [--rodata-input <name>=<path>]...
@@ -107,7 +108,7 @@ Usage
      - any host
      - no
      - no
-   * - ``push``, ``build``, ``import``
+   * - ``push``, ``build``, ``import``, ``index list``
      - operator host, helper
      - no
      - no
@@ -128,7 +129,8 @@ and ``bpm tree`` show them only where the helper resolves. Every host
 takes their names, and without the helper they fail with 127.
 
 Subcommand names may be abbreviated at every level, from ``bpm`` to
-``bpm config register`` (see :doc:`shirudo`).
+``bpm config register`` (see :doc:`shirudo`), but for the word after
+``index``.
 
 config register
 ---------------
@@ -702,6 +704,26 @@ are yours to choose: a key of their own keeps imported upatches apart
 from the ones you build. Options take the value as the next argument or
 after ``=``.
 
+index list
+----------
+
+``index list`` prints what a publisher's signed index lists, so that you
+can choose the version and the ``--package-digest`` of an ``import``
+before you run it. It fetches ``<namespace>/bpm-index:stable`` of
+``oci://<registry>/<namespace>`` and refuses it unless ``--index-cert``
+signed it, as the first step of ``import`` does. It takes no key, runs
+as a normal user and writes nothing, to the registry or to a file. It
+reads the registry variables that ``import`` reads.
+
+It prints one JSON object and a newline, the listing of
+:ref:`bpm-index-listing`. A refusal prints nothing on standard output
+and ``bpm index list: <error>`` on standard error, after a message that
+names what does not match: ``the published repository index is not
+signed by <certificate>`` for an index another key signed,
+``<registry>/<namespace>/bpm-index:stable does not hold one index
+document and one signature`` for a manifest without the signature
+layer, and ``does not exist`` for a namespace without an index.
+
 build
 -----
 
@@ -922,6 +944,13 @@ with your key:
 .. code-block:: console
 
    operator$ shirudo bpm import oci://quay.io/vendor/kernel-obs:1.0.0 --package-digest sha256:<manifest> --index-cert vendor-index.der --signer-cert vendor.der --keys-dir ~/shirudo-keys -o kernel-obs-1.0.0.bee --report kernel-obs.json
+
+List the packages that publisher's index holds, with the manifest digest
+of each, before you import one:
+
+.. code-block:: console
+
+   operator$ shirudo bpm index list oci://quay.io/vendor --index-cert vendor-index.der
 
 Print the fingerprint of the certificate a package carries:
 

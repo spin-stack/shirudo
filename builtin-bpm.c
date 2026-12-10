@@ -3245,6 +3245,7 @@ static const struct help_item bpm_subcmds[] = {
 	{ "info", "print a package's README, upatches or initial data" },
 	{ "push", "publish a package and its signed index entry (operator)" },
 	{ "import", "check another publisher's package and sign it again (operator)" },
+	{ "index", "list the packages of another publisher's signed index (operator)" },
 	{ "build", "build a signed package from a Beefile (operator)" },
 	{ "install", "download and activate a package (target)" },
 	{ "upgrade", "activate the newer versions the cached indexes offer (target)" },
@@ -5138,7 +5139,7 @@ int cmd_bpm(int argc, const char **argv)
 	if (!strcmp(sub, "config"))
 		return cmd_bpm_config(argc - 1, argv + 1);
 	if (!strcmp(sub, "build") || !strcmp(sub, "push") ||
-	    !strcmp(sub, "import"))
+	    !strcmp(sub, "import") || !strcmp(sub, "index"))
 		return bpm_exec_operator(sub, argc, argv);
 	if (!strcmp(sub, "key"))
 		return cmd_bpm_key(argc - 1, argv + 1);
