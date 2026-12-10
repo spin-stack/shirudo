@@ -1247,7 +1247,8 @@ Upatch format, metadata, and writers
        the names strictly rising, everything freed
    * - ``upatch-loader``
      - ``loader_lddw()``, ``sys_bpf_call()``, ``map_create_slot()``,
-       ``map_update_slot()``, ``loader_store_source()``
+       ``map_update_slot()``, ``loader_store_source()`` with the
+       ``loader_rel_store()`` it calls
      - Loaders of 4, 5, 25 and 49 instructions
      - Reads only the loader, and only instructions before the call it
        looks back from; reports exactly what it matched; every slot

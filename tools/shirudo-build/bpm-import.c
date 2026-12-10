@@ -4,6 +4,7 @@
  *
  * `bpm import`: check a publisher's package against the publisher's signed
  * index and certificate, then sign its upatches again with another key.
+ * `bpm index list` prints what that index lists, checked the same way.
  */
 
 #include <errno.h>
@@ -16,6 +17,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <curl/curl.h>
+#include <linux/bpf.h>
 
 #include <shirudo/misc.h>
 #include <shirudo/string.h>
@@ -35,6 +37,7 @@
 #include "paths.h"
 #include "sign.h"
 #include "upatch.h"
+#include "upatch_rodata.h"
 
 /* A ustar name field, the most a member name of a package takes. */
 #define IMPORT_NAME_MAX		100
@@ -111,6 +114,7 @@ struct import_member {
 
 struct import_upatch {
 	char load[IMPORT_NAME_MAX];
+	char unload[IMPORT_NAME_MAX];
 	char name[UPATCH_NAME_MAX + 1];
 	__u32 type;
 	__u8 payload_sha256[CRYPTO_SHA256_LEN];
@@ -241,7 +245,7 @@ static int import_parse(struct bpm_import *im, int argc, const char **argv)
 	return 0;
 }
 
-static int cert_fingerprint(const char *path,
+static int cert_fingerprint(const char *cmd, const char *path,
 			    char out[IMPORT_FINGERPRINT_LEN])
 {
 	__u8 digest[CRYPTO_SHA256_LEN];
@@ -249,7 +253,7 @@ static int cert_fingerprint(const char *path,
 	int ret;
 
 	if (cert_read_file(path, &cert)) {
-		pr_err("bpm import: cannot read the certificate %s", path);
+		pr_err("%s: cannot read the certificate %s", cmd, path);
 		return -ENOENT;
 	}
 	ret = cert_pubkey_digest(&cert, digest);
@@ -277,9 +281,9 @@ static int import_keys(struct bpm_import *im)
 		im->pkey = im->pkey_path;
 	if (build_check_keys(im->pkey, im->cert))
 		return -EACCES;
-	ret = cert_fingerprint(im->cert, im->fingerprint);
+	ret = cert_fingerprint("bpm import", im->cert, im->fingerprint);
 	if (!ret)
-		ret = cert_fingerprint(im->signer_cert,
+		ret = cert_fingerprint("bpm import", im->signer_cert,
 				       im->publisher_fingerprint);
 	return ret;
 }
@@ -325,7 +329,7 @@ static int import_find_entry(struct bpm_import *im, struct bpm_oci_client *c)
 	if (!entries)
 		return -ENOMEM;
 	ret = build_fetch_index(c, index_repository, im->index_cert,
-				"bpm import", entries, &n);
+				"bpm import", entries, &n, NULL);
 	if (ret == -ENOENT)
 		pr_err("bpm import: %s/%s:%s does not exist", c->registry,
 		       index_repository, BPM_INDEX_TAG);
@@ -621,6 +625,84 @@ static int import_take_upatch(struct bpm_import *im,
 	return 0;
 }
 
+#define HELPER_NAME(name, id) \
+	[id] = "bpf_" #name,
+static const char *const helper_names[] = {
+	___BPF_FUNC_MAPPER(HELPER_NAME)
+};
+
+#undef HELPER_NAME
+
+/* NULL for an id the uapi bpf.h of vendor/libbpf does not name. */
+static const char *helper_name(__s32 id)
+{
+	if (id <= BPF_FUNC_unspec || id >= (__s32)ARRAY_SIZE(helper_names))
+		return NULL;
+	return helper_names[id];
+}
+
+/* What the programs of a load call: helpers by id, each kfunc once. */
+struct import_calls {
+	const char *rel;
+	bool helpers[ARRAY_SIZE(helper_names)];
+	const char **kfuncs;
+	__u32 nr_kfuncs;
+	__u32 kfuncs_cap;
+};
+
+static int import_take_call(__s32 helper, const char *kfunc, void *ctx)
+{
+	struct import_calls *c = ctx;
+	const char **grown;
+	__u32 cap;
+
+	if (!kfunc && !helper_name(helper)) {
+		pr_err("bpm import: %s calls BPF helper %d, which this shirudo-build does not name",
+		       c->rel, helper);
+		return -EKEYREJECTED;
+	}
+	if (!kfunc) {
+		c->helpers[helper] = true;
+		return 0;
+	}
+	for (__u32 i = 0; i < c->nr_kfuncs; i++)
+		if (!strcmp(c->kfuncs[i], kfunc))
+			return 0;
+	if (c->nr_kfuncs == c->kfuncs_cap) {
+		cap = c->kfuncs_cap ? c->kfuncs_cap * 2 : 8;
+		grown = xreallocarray(c->kfuncs, c->kfuncs_cap, cap,
+				      sizeof(*grown));
+		if (!grown)
+			return -ENOMEM;
+		c->kfuncs = grown;
+		c->kfuncs_cap = cap;
+	}
+	c->kfuncs[c->nr_kfuncs++] = kfunc;
+	return 0;
+}
+
+/*
+ * The calls of the programs of the load u, which c->rel names in what
+ * the import prints. A call the report could not name refuses the load.
+ */
+static int import_read_calls(const struct upatch *u, struct import_calls *c)
+{
+	int ret = upatch_prog_calls(u, import_take_call, c);
+
+	if (ret == -ENOENT)
+		pr_err("bpm import: %s calls a kfunc that its loader looks up by no name",
+		       c->rel);
+	else if (ret == -EINVAL)
+		pr_err("bpm import: cannot find the programs the loader of %s loads",
+		       c->rel);
+	return ret == -ENOENT || ret == -EINVAL ? -EKEYREJECTED : ret;
+}
+
+static void import_calls_free(struct import_calls *c)
+{
+	xfree(c->kfuncs, c->kfuncs_cap * sizeof(*c->kfuncs));
+}
+
 static int import_verify_load(struct bpm_import *im,
 			      struct import_member *m)
 {
@@ -634,8 +716,13 @@ static int import_verify_load(struct bpm_import *im,
 		return ret;
 	opened = !upatch_open(path, &parsed);
 	if (opened && !build_package_verify_load(&parsed, im->signer_cert)) {
+		struct import_calls calls = { .rel = m->rel };
+
 		m->upatch = (__u32)im->n_upatches;
 		ret = import_take_upatch(im, m, &parsed);
+		if (!ret)
+			ret = import_read_calls(&parsed, &calls);
+		import_calls_free(&calls);
 	} else {
 		pr_err("bpm import: %s is not a upatch signed by --signer-cert %s",
 		       m->rel, im->signer_cert);
@@ -673,8 +760,11 @@ static int import_verify_upatches(struct bpm_import *im)
 			continue;
 		load = import_pair(im, m);
 		ret = load ? import_verify_unload(im, m) : -EINVAL;
-		if (!ret)
+		if (!ret) {
 			m->upatch = load->upatch;
+			memcpy(im->upatches[m->upatch].unload, m->rel,
+			       sizeof(m->rel));
+		}
 	}
 	return ret;
 }
@@ -897,13 +987,18 @@ static void report_attach(struct json_emit *e, const struct prog_spec *spec)
 	json_obj_close(e);
 }
 
-/* The attach points the signed attach metadata of the load at path names. */
-static int report_attach_points(struct json_emit *e, const char *path)
+/*
+ * Every program the signed attach metadata of the load at path names, by
+ * role: the attach points, the maps the serializers read, and whether the
+ * load runs a test-run program.
+ */
+static int report_programs(struct json_emit *e, const char *path)
 {
 	struct prog_spec *specs = NULL;
+	__u32 metadata_len, n;
+	bool test_run = false;
 	struct upatch u = {};
 	const void *metadata;
-	__u32 metadata_len;
 	int ret;
 
 	ret = upatch_open(path, &u);
@@ -913,13 +1008,66 @@ static int report_attach_points(struct json_emit *e, const char *path)
 	if (metadata)
 		ret = prog_specs_parse(metadata, metadata_len, u.hdr.nr_maps,
 				       u.hdr.nr_progs, &specs);
+	n = specs ? u.hdr.nr_progs : 0;
 	json_arr_open(e, "attach");
-	for (__u32 i = 0; !ret && specs && i < u.hdr.nr_progs; i++)
+	for (__u32 i = 0; i < n; i++)
 		if (specs[i].role == UPATCH_PROG_ROLE_ATTACH)
 			report_attach(e, &specs[i]);
 	json_arr_close(e);
-	if (specs)
-		prog_specs_free(specs, u.hdr.nr_progs);
+	json_arr_open(e, "serializers");
+	for (__u32 i = 0; i < n; i++) {
+		if (specs[i].role != UPATCH_PROG_ROLE_SERIALIZER)
+			continue;
+		json_obj_value_open(e);
+		json_kv_string_lossy(e, "map", specs[i].map);
+		json_obj_close(e);
+	}
+	json_arr_close(e);
+	for (__u32 i = 0; i < n; i++)
+		test_run |= specs[i].role == UPATCH_PROG_ROLE_TEST_RUN;
+	json_kv_bool(e, "test_run", test_run);
+	prog_specs_free(specs, u.hdr.nr_progs);
+	upatch_close(&u);
+	return ret;
+}
+
+static int compare_names(const void *a, const void *b)
+{
+	return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/*
+ * The helpers and kfuncs the programs of the load at path call, which rel
+ * names in what the import prints: each once, in byte order.
+ */
+static int report_calls(struct json_emit *e, const char *path,
+			const char *rel)
+{
+	const char *helpers[ARRAY_SIZE(helper_names)];
+	struct import_calls c = { .rel = rel };
+	struct upatch u = {};
+	__u32 n = 0;
+	int ret;
+
+	ret = upatch_open(path, &u);
+	if (ret)
+		return ret;
+	ret = import_read_calls(&u, &c);
+	for (__u32 id = 0; id < ARRAY_SIZE(c.helpers); id++)
+		if (c.helpers[id])
+			helpers[n++] = helper_names[id];
+	qsort(helpers, n, sizeof(*helpers), compare_names);
+	if (c.nr_kfuncs)
+		qsort(c.kfuncs, c.nr_kfuncs, sizeof(*c.kfuncs), compare_names);
+	json_arr_open(e, "helpers");
+	for (__u32 i = 0; i < n; i++)
+		json_str(e, helpers[i]);
+	json_arr_close(e);
+	json_arr_open(e, "kfuncs");
+	for (__u32 i = 0; i < c.nr_kfuncs; i++)
+		json_str_lossy(e, c.kfuncs[i], strlen(c.kfuncs[i]));
+	json_arr_close(e);
+	import_calls_free(&c);
 	upatch_close(&u);
 	return ret;
 }
@@ -941,7 +1089,11 @@ static int report_upatch(const struct bpm_import *im, struct json_emit *e,
 		       u->type == UPATCH_TYPE_JAVA ? "java" : "bpf");
 	json_kv_string(e, "payload_sha256", payload);
 	json_kv_string(e, "publisher_fingerprint", im->publisher_fingerprint);
-	ret = report_attach_points(e, path);
+	json_kv_string_lossy(e, "load_artifact", u->load);
+	json_kv_string_lossy(e, "unload_artifact", u->unload);
+	ret = report_programs(e, path);
+	if (!ret)
+		ret = report_calls(e, path, u->load);
 	json_obj_close(e);
 	return ret;
 }
@@ -1133,4 +1285,217 @@ int build_bpm_import(int argc, const char **argv)
 out:
 	xfree(im, sizeof(*im));
 	return ret;
+}
+
+/* Room for the generated_at of an index, its NUL included. */
+#define INDEX_TIME_MAX		64
+#define INDEX_EXAMPLES							\
+	"Examples:\n"							\
+	"  shirudo bpm index list oci://quay.io/namespace "		\
+	"--index-cert publisher-index.der"
+
+enum index_list_opt {
+	INDEX_LIST_INDEX_CERT,
+};
+
+static const struct opt_spec index_list_opts[] = {
+	[INDEX_LIST_INDEX_CERT] = { "--index-cert", 0, 0, "<cert.der>",
+		"the certificate of the publisher's repository index" },
+};
+
+static const struct help_section index_list_sections[] = {
+	HELP_OPTIONS("options:", index_list_opts),
+};
+
+static const struct help index_list_help = {
+	.usage	    = "shirudo bpm index list oci://<host>/<namespace> "
+		      "--index-cert <cert.der>",
+	.summary    = "Fetch <namespace>/bpm-index:stable, refuse it unless "
+		      "--index-cert signed it,\nas bpm import does, and print "
+		      "the packages it lists as one JSON object.\nIt takes no "
+		      "key and writes nothing.",
+	.sections   = index_list_sections,
+	.n_sections = ARRAY_SIZE(index_list_sections),
+	.footer	    = INDEX_EXAMPLES,
+};
+
+static const struct help_item index_subcmds[] = {
+	{ "list", "print the packages another publisher's signed index lists" },
+};
+
+static const struct help index_help = {
+	.usage	    = "shirudo bpm index list oci://<host>/<namespace> "
+		      "--index-cert <cert.der>",
+	.summary    = "Read the signed repository index of another publisher.",
+	.sections   = (const struct help_section[]) {
+		HELP_ITEMS("subcommands:", index_subcmds),
+	},
+	.n_sections = 1,
+	.footer	    = INDEX_EXAMPLES,
+};
+
+/* The repository of the index of oci://<host>/<namespace>, c its client. */
+static int index_repository_of(const char *reference,
+			       struct bpm_oci_client *c, char *repository,
+			       size_t cap)
+{
+	char index[PATH_MAX];
+
+	if (strsprintf(index, sizeof(index), "%s/%s", reference,
+		       BPM_INDEX_REPOSITORY_NAME) < 0 ||
+	    bpm_oci_parse_push_repo(index, c, repository, cap) ||
+	    !strchr(repository, '/')) {
+		pr_err("bpm index list: %s is not oci://<host>/<namespace>",
+		       reference);
+		return -EINVAL;
+	}
+	return 0;
+}
+
+static void index_listing_entry(struct json_emit *e,
+				const struct bpm_index_entry *entry)
+{
+	json_obj_value_open(e);
+	json_kv_string_lossy(e, "name", entry->name);
+	json_kv_string_lossy(e, "version", entry->version);
+	json_kv_string_lossy(e, "repository", entry->repository);
+	json_kv_string_lossy(e, "manifest_digest", entry->manifest_digest);
+	json_kv_string_lossy(e, "package_digest", entry->package_digest);
+	json_kv_int(e, "package_size", entry->package_size);
+	if (entry->signer[0])
+		json_kv_string_lossy(e, "signer_fingerprint", entry->signer);
+	else
+		json_kv_null(e, "signer_fingerprint");
+	json_obj_close(e);
+}
+
+/*
+ * The entries bpm_index_parse() read from document, with the time the
+ * document says it was written, which the target does not read.
+ */
+static int index_listing(struct json_emit *e, const char *fingerprint,
+			 const struct bpm_buffer *document,
+			 const struct bpm_index_entry *entries, int n)
+{
+	char generated_at[INDEX_TIME_MAX] = "";
+	struct json_field root[] = {
+		{ .key = "generated_at", .type = JSON_T_STRING,
+		  .dst = generated_at, .dst_cap = sizeof(generated_at) },
+	};
+
+	if (json_parse((const char *)document->data, document->len, root,
+		       ARRAY_SIZE(root))) {
+		pr_err("bpm index list: the generated_at of the repository index is not a string of fewer than %d bytes",
+		       INDEX_TIME_MAX);
+		return -EINVAL;
+	}
+	json_obj_open(e);
+	json_kv_int(e, "schema", 1);
+	json_kv_string(e, "index_fingerprint", fingerprint);
+	if (root[0].seen)
+		json_kv_string_lossy(e, "generated_at", generated_at);
+	else
+		json_kv_null(e, "generated_at");
+	json_arr_open(e, "packages");
+	for (int i = 0; i < n; i++)
+		index_listing_entry(e, &entries[i]);
+	json_arr_close(e);
+	json_obj_close(e);
+	return e->err;
+}
+
+static int index_list_print(const char *reference, const char *index_cert)
+{
+	struct bpm_oci_client c __cleanup(bpm_oci_client_clear) = {};
+	struct json_emit e = { .max = IMPORT_REPORT_MAX };
+	char fingerprint[IMPORT_FINGERPRINT_LEN];
+	char repository[BPM_MAX_ENDPOINT];
+	struct bpm_buffer document = {};
+	struct bpm_index_entry *entries;
+	int n = 0, ret;
+
+	ret = cert_fingerprint("bpm index list", index_cert, fingerprint);
+	if (!ret)
+		ret = index_repository_of(reference, &c, repository,
+					  sizeof(repository));
+	if (ret)
+		return ret;
+	entries = xcalloc(BPM_MAX_ENTRIES, sizeof(*entries));
+	if (!entries)
+		return -ENOMEM;
+	ret = build_fetch_index(&c, repository, index_cert, "bpm index list",
+				entries, &n, &document);
+	if (ret == -ENOENT)
+		pr_err("bpm index list: %s/%s:%s does not exist", c.registry,
+		       repository, BPM_INDEX_TAG);
+	if (!ret)
+		ret = index_listing(&e, fingerprint, &document, entries, n);
+	if (!ret)
+		printf("%.*s\n", (int)e.len, e.buf);
+	xfree(e.buf, e.cap);
+	bpm_buffer_free(&document);
+	xfree(entries, BPM_MAX_ENTRIES * sizeof(*entries));
+	return ret;
+}
+
+static int index_list(int argc, const char **argv)
+{
+	const char *reference = NULL, *index_cert = NULL;
+	struct opt_parser p;
+	int opt, ret;
+
+	OPT_INIT(&p, "bpm index list", index_list_opts, &index_list_help,
+		 argc, argv, 1);
+	for (opt = opt_next(&p); opt != OPT_END; opt = opt_next(&p)) {
+		switch (opt) {
+		case INDEX_LIST_INDEX_CERT:
+			index_cert = p.value;
+			break;
+		case OPT_ARG:
+			if (reference) {
+				opt_usage(&p, "unexpected argument '%s'",
+					  p.value);
+				return EXIT_USAGE;
+			}
+			reference = p.value;
+			break;
+		case OPT_DONE:
+			return 0;
+		default:
+			return EXIT_USAGE;
+		}
+	}
+	if (!reference || !index_cert) {
+		opt_usage(&p, "takes oci://<host>/<namespace> and --index-cert");
+		return EXIT_USAGE;
+	}
+	if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
+		return -EIO;
+	ret = index_list_print(reference, index_cert);
+	curl_global_cleanup();
+	return ret;
+}
+
+int build_bpm_index(int argc, const char **argv)
+{
+	int ret;
+
+	if (argc < 2 || is_help(argv[1])) {
+		print_help(&index_help);
+		return argc < 2 ? EXIT_USAGE : 0;
+	}
+	if (is_list_cmds(argv[1])) {
+		print_subcmd_list(index_subcmds, ARRAY_SIZE(index_subcmds));
+		return 0;
+	}
+	if (strcmp(argv[1], "list")) {
+		pr_err("bpm index: '%s' is not a subcommand", argv[1]);
+		return EXIT_USAGE;
+	}
+	ret = index_list(argc - 1, argv + 1);
+	if (ret == EXIT_USAGE)
+		return EXIT_USAGE;
+	if (ret < 0)
+		pr_err("bpm index list: %s", strerror(-ret));
+	return ret ? 1 : 0;
 }

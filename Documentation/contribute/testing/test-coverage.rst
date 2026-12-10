@@ -927,14 +927,24 @@ signed config image.
        the import key: each upatch keeps its payload sha256 and carries
        the import signature, the unload directives name the payloads,
        ``cert.der`` and ``build-environment.json`` name the import key,
-       and the report lists each upatch with its attach points. An index
+       and the report lists each upatch with its load and unload
+       members, its attach points, the map of its serializer, whether
+       it runs a test-run program, and the helpers and kfuncs its
+       programs call, each once and sorted, a kfunc whose BTF id the
+       loader copies to a second call included. An index
        another key signed, a manifest the index does not pin, a
        ``cert.der`` other than ``--signer-cert``, one upatch another key
        signed, a header name other than the signed one, a upatch without
-       a signed name and two upatches of one signed name are refused,
+       a signed name, two upatches of one signed name, a upatch that
+       calls helper 9999 and one whose kfunc call has no relocation are
+       refused,
        with neither package nor report written, and so is a ``--report``
        that is the file ``-o`` names. With ``--key-fd`` and a keys
-       directory that holds only ``cert.der`` it signs as well
+       directory that holds only ``cert.der`` it signs as well. ``bpm
+       index list`` prints the entries and ``generated_at`` of the index
+       ``--index-cert`` signed, and exits 1 with nothing on standard
+       output for another certificate, an index without its signature
+       and a namespace without an index
    * - ``t7101-bpm-tree``
      - Tree sync with a selector
    * - ``t7102-bpm-tree-sequential``
@@ -1347,7 +1357,8 @@ output.
    * - ``registry-auth``
      - The container auth file
    * - ``rodata``
-     - The ``.rodata`` of a ``.upatch`` as ``bpm info data`` reads it
+     - The ``.rodata`` of a ``.upatch`` as ``bpm info data`` reads it,
+       and the calls of its programs as ``bpm import`` lists them
    * - ``serializer``
      - Serializer output pages
    * - ``tpm-wire``

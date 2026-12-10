@@ -5,12 +5,18 @@
 # t7013 -- bpm import: a package publisher A built and listed in an index
 # A signed is imported with key B. The upatches keep A's payload sha256
 # and carry B's signature, cert.der and build-environment.json name B,
-# and the report lists each upatch. An index signed by another key, a
-# manifest other than the pinned one, a cert.der other than --signer-cert,
-# one upatch signed by another key, a header name other than the signed
-# one, a upatch without a signed name and two upatches of one signed name
-# are refused, and nothing is written for them; so is a --report that is
-# the file -o names. t7117 loads the import on a target.
+# and the report lists each upatch with its members, attach points,
+# serializers, test-run program and the helpers and kfuncs its programs
+# call. An index signed by another key, a manifest other than the pinned
+# one, a cert.der other than --signer-cert, one upatch signed by another
+# key, a header name other than the signed one, a upatch without a signed
+# name, two upatches of one signed name, a upatch that calls a helper
+# bpf.h does not name and one that calls a kfunc its loader looks up by
+# no name are refused, and nothing is written for them; so is a --report
+# that is the file -o names. bpm index list prints the entries of A's
+# index once it verifies against A's certificate, and nothing for another
+# certificate or an index without a signature. t7117 loads the import on
+# a target.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -52,8 +58,7 @@ done
 mkdir -p "$WORK/pkg"
 ln -s "$REPO/vendor" "$WORK/pkg/vendor"
 ln -s "$REPO/bpf" "$WORK/pkg/bpf"
-for u in t7013-a t7013-b; do
-	cat >"$WORK/pkg/$u.bpf.c" <<'BPF'
+cat >"$WORK/pkg/t7013-a.bpf.c" <<'BPF'
 // SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
@@ -67,7 +72,60 @@ int BPF_KPROBE(t7013_fn)
 	return 0;
 }
 BPF
-done
+# t7013-b runs two programs that attach nowhere: a serializer of
+# t7013_count and a test-run program, which its load runs once. Its
+# programs call three helpers, one of them twice, and two kfuncs twice
+# each, so that its loader looks each kfunc up once and copies it to the
+# second call.
+cat >"$WORK/pkg/t7013-b.bpf.c" <<'BPF'
+// SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+#include "vmlinux.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+#include "serializer.h"
+
+char _license[] SEC("license") = "Dual BSD/GPL";
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} t7013_count SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct serial_chunk);
+} shirudo_ser SEC(".maps");
+
+SEC("kprobe/do_nanosleep")
+int BPF_KPROBE(t7013_fn)
+{
+	__u32 key = 0;
+
+	bpf_rcu_read_lock();
+	bpf_map_lookup_elem(&t7013_count, &key);
+	bpf_rcu_read_unlock();
+	bpf_rcu_read_lock();
+	bpf_map_lookup_elem(&t7013_count, &key);
+	bpf_rcu_read_unlock();
+	return bpf_override_return(ctx, 0);
+}
+
+SEC("syscall")
+int shirudo_serialize__t7013_count(struct serialize_ctx *ctx)
+{
+	return 0;
+}
+
+SEC("syscall")
+int shirudo_test__t7013(void *ctx)
+{
+	return bpf_ktime_get_ns() ? 0 : 1;
+}
+BPF
 cat >"$WORK/pkg/Beefile" <<'TOML'
 [package]
 name = "t7013"
@@ -79,14 +137,51 @@ source = "t7013-a.bpf.c"
 source = "t7013-b.bpf.c"
 TOML
 
-# $1 the keys, $2 the directory the package lands in.
+# $1 the keys, $2 the directory the package lands in, $3 the package
+# source, $WORK/pkg unless given.
 build_with() {
 	mkdir -p "$2" &&
-	( cd "$2" && "$S" bpm build "$WORK/pkg" --version 1.0.0 \
+	( cd "$2" && "$S" bpm build "${3:-$WORK/pkg}" --version 1.0.0 \
 		--keys-dir "$WORK/$1" --vmlinux "$REPO/vendor/linux/vmlinux.h" )
 }
 
-build_with publisher "$WORK/a" >&2 && build_with other "$WORK/c" >&2 ||
+# $1 the package source to write, of one upatch t7013-c that runs the
+# body on standard input on a kprobe.
+one_upatch() {
+	mkdir "$1" &&
+	ln -s "$REPO/vendor" "$1/vendor" &&
+	printf '[package]\nname = "t7013"\n\n[[upatches]]\nsource = "t7013-c.bpf.c"\n' \
+		>"$1/Beefile" &&
+	{
+		cat <<-\BPF
+		// SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+		#include "vmlinux.h"
+		#include <bpf/bpf_helpers.h>
+		#include <bpf/bpf_tracing.h>
+
+		char _license[] SEC("license") = "Dual BSD/GPL";
+
+		SEC("kprobe/do_nanosleep")
+		int BPF_KPROBE(t7013_fn)
+		{
+		BPF
+		cat
+		printf '}\n'
+	} >"$1/t7013-c.bpf.c"
+}
+
+# Helper 9999 is past the last that bpf.h names. A kfunc call written as
+# a raw instruction carries no relocation, so its loader never looks it
+# up by name.
+printf '\treturn ((long (*)(void))9999)();\n' |
+	one_upatch "$WORK/pkg-helper" &&
+printf '\tasm volatile(".byte 0x85, 0x20, 0, 0, 0, 0, 0, 0" ::: "r0");\n\treturn 0;\n' |
+	one_upatch "$WORK/pkg-kfunc" ||
+	test_skip_all "cannot write the package sources"
+
+build_with publisher "$WORK/a" >&2 && build_with other "$WORK/c" >&2 &&
+	build_with publisher "$WORK/helper" "$WORK/pkg-helper" >&2 &&
+	build_with publisher "$WORK/kfunc" "$WORK/pkg-kfunc" >&2 ||
 	test_skip_all "bpm build failed"
 PKG=t7013-1.0.0
 
@@ -171,10 +266,23 @@ DIGEST_MIXED=$(push "$WORK/foreign.bee" ns-mixed publisher)
 DIGEST_HEADER_NAME=$(push "$WORK/header-name.bee" ns-header-name publisher)
 DIGEST_SPLIT=$(push "$WORK/split.bee" ns-split publisher)
 DIGEST_TWIN=$(push "$WORK/twin.bee" ns-twin publisher)
+DIGEST_HELPER=$(push "$WORK/helper/$PKG.bee" ns-helper publisher)
+DIGEST_KFUNC=$(push "$WORK/kfunc/$PKG.bee" ns-kfunc publisher)
 [ -n "$DIGEST" ] && [ -n "$DIGEST_OTHER_INDEX" ] &&
 	[ -n "$DIGEST_OTHER_CERT" ] && [ -n "$DIGEST_MIXED" ] &&
 	[ -n "$DIGEST_HEADER_NAME" ] && [ -n "$DIGEST_SPLIT" ] &&
-	[ -n "$DIGEST_TWIN" ] || test_skip_all "bpm push failed"
+	[ -n "$DIGEST_TWIN" ] && [ -n "$DIGEST_HELPER" ] &&
+	[ -n "$DIGEST_KFUNC" ] || test_skip_all "bpm push failed"
+
+# ns-unsigned holds the index of ns without its signature layer.
+cp -R "$REG/ns" "$REG/ns-unsigned" &&
+	python3 - "$REG/ns-unsigned/bpm-index/manifests/stable" <<'PY' ||
+import json, sys
+m = json.load(open(sys.argv[1]))
+m["layers"] = [l for l in m["layers"] if "signature" not in l["mediaType"]]
+open(sys.argv[1], "w").write(json.dumps(m))
+PY
+	test_skip_all "cannot strip the signature of the index"
 
 # $1 the namespace, $2 the digest, $3 the output stem; the rest goes on.
 import() {
@@ -285,6 +393,43 @@ test_expect_success 'the report lists each upatch with its payload and attach po
 	PY
 '
 
+test_expect_success 'the report names the members, serializers and test run of each upatch' '
+	python3 - "$WORK/imported.json" "$WORK/out/$PKG" "$S" <<-\PY
+	import json, subprocess, sys
+	r = json.load(open(sys.argv[1]))
+	package, shirudo = sys.argv[2:]
+	want = {"t7013-a": (False, []),
+	        "t7013-b": (True, [{"map": "t7013_count"}])}
+	for u in r["upatches"]:
+	    test_run, serializers = want[u["name"]]
+	    assert u["test_run"] is test_run, u
+	    assert u["serializers"] == serializers, u
+	    members = {"load": u["load_artifact"], "unload": u["unload_artifact"]}
+	    assert members == {
+	        "load": "upatches/%s.upatch" % u["name"],
+	        "unload": "upatches/%s.unload.upatch" % u["name"]}, u
+	    for kind, member in members.items():
+	        info = json.loads(subprocess.run(
+	            [shirudo, "upatch", "info", package + "/" + member, "--json"],
+	            check=True, capture_output=True).stdout)
+	        assert (info["type"], info["signed_name"]) == (kind, u["name"]), \
+	            (u, info)
+	PY
+'
+
+test_expect_success 'the report names the helpers and kfuncs each upatch calls' '
+	python3 - "$WORK/imported.json" <<-\PY
+	import json, sys
+	r = json.load(open(sys.argv[1]))
+	want = {"t7013-a": ([], []),
+	        "t7013-b": (["bpf_ktime_get_ns", "bpf_map_lookup_elem",
+	                     "bpf_override_return"],
+	                    ["bpf_rcu_read_lock", "bpf_rcu_read_unlock"])}
+	for u in r["upatches"]:
+	    assert (u["helpers"], u["kfuncs"]) == want[u["name"]], u
+	PY
+'
+
 test_expect_success 'bpm import refuses an index another key signed' '
 	refused ns-other-index "$DIGEST_OTHER_INDEX" other-index &&
 	grep -q "index is not signed by" "$WORK/other-index.err"
@@ -324,6 +469,18 @@ test_expect_success 'bpm import refuses two upatches of one signed name' '
 		"$WORK/twin-import.err"
 '
 
+test_expect_success 'bpm import refuses a upatch that calls a helper bpf.h does not name' '
+	refused ns-helper "$DIGEST_HELPER" helper-import &&
+	grep -q "upatches/t7013-c.upatch calls BPF helper 9999, which this shirudo-build does not name" \
+		"$WORK/helper-import.err"
+'
+
+test_expect_success 'bpm import refuses a upatch that calls a kfunc its loader looks up by no name' '
+	refused ns-kfunc "$DIGEST_KFUNC" kfunc-import &&
+	grep -q "upatches/t7013-c.upatch calls a kfunc that its loader looks up by no name" \
+		"$WORK/kfunc-import.err"
+'
+
 test_expect_success 'bpm import refuses a --report that is the file -o names' '
 	! "$S" bpm import "oci://$REGISTRY/ns/t7013:1.0.0" \
 		--package-digest "$DIGEST" \
@@ -350,6 +507,71 @@ test_expect_success 'bpm import signs with the key on a descriptor' '
 	tar -xzf "$WORK/fd.bee" -C "$WORK/out-fd" &&
 	split_upatch "$WORK/out-fd/$PKG/upatches/t7013-a.upatch" "$WORK/fd-a" &&
 	cms_verify "$WORK/fd-a" "$WORK/install.pem"
+'
+
+# $1 the namespace, $2 the certificate; the rest goes on.
+index_list() {
+	ns=$1 cert=$2
+	shift 2
+	"$S" bpm index list "oci://$REGISTRY/$ns" --index-cert "$cert" "$@"
+}
+
+# $1 the namespace, $2 the certificate, $3 what the refusal says. A
+# refused listing exits 1 and prints nothing on standard output.
+index_refused() {
+	index_list "$1" "$2" >"$WORK/list.out" 2>"$WORK/list.err"
+	status=$?
+	cat "$WORK/list.err" >&2
+	[ "$status" -eq 1 ] && test ! -s "$WORK/list.out" &&
+	grep -q "$3" "$WORK/list.err"
+}
+
+test_expect_success 'bpm index list prints the entries of the index the certificate signed' '
+	index_list ns "$WORK/publisher/cert.der" >"$WORK/index.json" &&
+	python3 - "$WORK/index.json" "$REG/ns/bpm-index" "$WORK/a/$PKG.bee" \
+		"$DIGEST" "$("$S" bpm key fingerprint "$WORK/publisher/cert.der")" <<-\PY
+	import hashlib, json, sys
+	listing, index, package, digest, publisher = sys.argv[1:]
+	r = json.load(open(listing))
+	manifest = json.load(open(index + "/manifests/stable"))
+	layer, = [l for l in manifest["layers"]
+	          if l["mediaType"] == "application/vnd.shirudo.bpm.index.v1+json"]
+	signed = json.load(open(index + "/blobs/" + layer["digest"]))
+	body = open(package, "rb").read()
+	assert r["schema"] == 1, r
+	assert r["index_fingerprint"] == publisher, r
+	assert r["generated_at"] == signed["generated_at"], (r, signed)
+	assert r["packages"] == signed["packages"], (r, signed)
+	assert r["packages"] == [{
+	    "name": "t7013", "version": "1.0.0", "repository": "ns/t7013",
+	    "manifest_digest": digest,
+	    "package_digest": "sha256:" + hashlib.sha256(body).hexdigest(),
+	    "package_size": len(body), "signer_fingerprint": publisher}], r
+	PY
+'
+
+test_expect_success 'bpm index list refuses an index another certificate is given for' '
+	index_refused ns "$WORK/other/cert.der" "index is not signed by"
+'
+
+test_expect_success 'bpm index list refuses an index without a signature' '
+	index_refused ns-unsigned "$WORK/publisher/cert.der" \
+		"does not hold one index document and one signature"
+'
+
+test_expect_success 'bpm index list refuses a namespace without an index' '
+	index_refused absent "$WORK/publisher/cert.der" \
+		"absent/bpm-index:stable does not exist"
+'
+
+test_expect_success 'bpm index list takes a namespace and --index-cert' '
+	"$S" bpm --list-cmds | grep -qx index &&
+	test "$("$S" bpm index --list-cmds)" = list &&
+	{ "$S" bpm index list "oci://$REGISTRY/ns" 2>"$WORK/usage.err"
+	  test $? -eq 2; } &&
+	grep -q "bpm index list: takes oci://<host>/<namespace> and --index-cert" \
+		"$WORK/usage.err" &&
+	{ "$S" bpm index show 2>/dev/null; test $? -eq 2; }
 '
 
 test_done
