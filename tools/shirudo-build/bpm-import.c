@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <curl/curl.h>
+#include <linux/bpf.h>
 
 #include <shirudo/misc.h>
 #include <shirudo/string.h>
@@ -36,6 +37,7 @@
 #include "paths.h"
 #include "sign.h"
 #include "upatch.h"
+#include "upatch_rodata.h"
 
 /* A ustar name field, the most a member name of a package takes. */
 #define IMPORT_NAME_MAX		100
@@ -623,6 +625,84 @@ static int import_take_upatch(struct bpm_import *im,
 	return 0;
 }
 
+#define HELPER_NAME(name, id) \
+	[id] = "bpf_" #name,
+static const char *const helper_names[] = {
+	___BPF_FUNC_MAPPER(HELPER_NAME)
+};
+
+#undef HELPER_NAME
+
+/* NULL for an id the uapi bpf.h of vendor/libbpf does not name. */
+static const char *helper_name(__s32 id)
+{
+	if (id <= BPF_FUNC_unspec || id >= (__s32)ARRAY_SIZE(helper_names))
+		return NULL;
+	return helper_names[id];
+}
+
+/* What the programs of a load call: helpers by id, each kfunc once. */
+struct import_calls {
+	const char *rel;
+	bool helpers[ARRAY_SIZE(helper_names)];
+	const char **kfuncs;
+	__u32 nr_kfuncs;
+	__u32 kfuncs_cap;
+};
+
+static int import_take_call(__s32 helper, const char *kfunc, void *ctx)
+{
+	struct import_calls *c = ctx;
+	const char **grown;
+	__u32 cap;
+
+	if (!kfunc && !helper_name(helper)) {
+		pr_err("bpm import: %s calls BPF helper %d, which this shirudo-build does not name",
+		       c->rel, helper);
+		return -EKEYREJECTED;
+	}
+	if (!kfunc) {
+		c->helpers[helper] = true;
+		return 0;
+	}
+	for (__u32 i = 0; i < c->nr_kfuncs; i++)
+		if (!strcmp(c->kfuncs[i], kfunc))
+			return 0;
+	if (c->nr_kfuncs == c->kfuncs_cap) {
+		cap = c->kfuncs_cap ? c->kfuncs_cap * 2 : 8;
+		grown = xreallocarray(c->kfuncs, c->kfuncs_cap, cap,
+				      sizeof(*grown));
+		if (!grown)
+			return -ENOMEM;
+		c->kfuncs = grown;
+		c->kfuncs_cap = cap;
+	}
+	c->kfuncs[c->nr_kfuncs++] = kfunc;
+	return 0;
+}
+
+/*
+ * The calls of the programs of the load u, which c->rel names in what
+ * the import prints. A call the report could not name refuses the load.
+ */
+static int import_read_calls(const struct upatch *u, struct import_calls *c)
+{
+	int ret = upatch_prog_calls(u, import_take_call, c);
+
+	if (ret == -ENOENT)
+		pr_err("bpm import: %s calls a kfunc that its loader looks up by no name",
+		       c->rel);
+	else if (ret == -EINVAL)
+		pr_err("bpm import: cannot find the programs the loader of %s loads",
+		       c->rel);
+	return ret == -ENOENT || ret == -EINVAL ? -EKEYREJECTED : ret;
+}
+
+static void import_calls_free(struct import_calls *c)
+{
+	xfree(c->kfuncs, c->kfuncs_cap * sizeof(*c->kfuncs));
+}
+
 static int import_verify_load(struct bpm_import *im,
 			      struct import_member *m)
 {
@@ -636,8 +716,13 @@ static int import_verify_load(struct bpm_import *im,
 		return ret;
 	opened = !upatch_open(path, &parsed);
 	if (opened && !build_package_verify_load(&parsed, im->signer_cert)) {
+		struct import_calls calls = { .rel = m->rel };
+
 		m->upatch = (__u32)im->n_upatches;
 		ret = import_take_upatch(im, m, &parsed);
+		if (!ret)
+			ret = import_read_calls(&parsed, &calls);
+		import_calls_free(&calls);
 	} else {
 		pr_err("bpm import: %s is not a upatch signed by --signer-cert %s",
 		       m->rel, im->signer_cert);
@@ -946,6 +1031,47 @@ static int report_programs(struct json_emit *e, const char *path)
 	return ret;
 }
 
+static int compare_names(const void *a, const void *b)
+{
+	return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/*
+ * The helpers and kfuncs the programs of the load at path call, which rel
+ * names in what the import prints: each once, in byte order.
+ */
+static int report_calls(struct json_emit *e, const char *path,
+			const char *rel)
+{
+	const char *helpers[ARRAY_SIZE(helper_names)];
+	struct import_calls c = { .rel = rel };
+	struct upatch u = {};
+	__u32 n = 0;
+	int ret;
+
+	ret = upatch_open(path, &u);
+	if (ret)
+		return ret;
+	ret = import_read_calls(&u, &c);
+	for (__u32 id = 0; id < ARRAY_SIZE(c.helpers); id++)
+		if (c.helpers[id])
+			helpers[n++] = helper_names[id];
+	qsort(helpers, n, sizeof(*helpers), compare_names);
+	if (c.nr_kfuncs)
+		qsort(c.kfuncs, c.nr_kfuncs, sizeof(*c.kfuncs), compare_names);
+	json_arr_open(e, "helpers");
+	for (__u32 i = 0; i < n; i++)
+		json_str(e, helpers[i]);
+	json_arr_close(e);
+	json_arr_open(e, "kfuncs");
+	for (__u32 i = 0; i < c.nr_kfuncs; i++)
+		json_str_lossy(e, c.kfuncs[i], strlen(c.kfuncs[i]));
+	json_arr_close(e);
+	import_calls_free(&c);
+	upatch_close(&u);
+	return ret;
+}
+
 static int report_upatch(const struct bpm_import *im, struct json_emit *e,
 			 __u32 i)
 {
@@ -966,6 +1092,8 @@ static int report_upatch(const struct bpm_import *im, struct json_emit *e,
 	json_kv_string_lossy(e, "load_artifact", u->load);
 	json_kv_string_lossy(e, "unload_artifact", u->unload);
 	ret = report_programs(e, path);
+	if (!ret)
+		ret = report_calls(e, path, u->load);
 	json_obj_close(e);
 	return ret;
 }
