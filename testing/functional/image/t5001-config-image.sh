@@ -401,6 +401,31 @@ if command -v mkfs.ext4 >/dev/null 2>&1 && command -v debugfs >/dev/null 2>&1; t
 		debugfs -R "ls /" "$W/static-runtime.img" >"$W/static-root" 2>/dev/null &&
 		! grep -Eq "(lib|lib64)" "$W/static-root"
 	'
+	test_expect_success 'runtime generator needs ldd only for a dynamic bootstrap binary' '
+		mkdir "$W/no-ldd" &&
+		for dir in $(printf "%s" "$PATH" | tr : " "); do
+			for tool in "$dir"/*; do
+				name=${tool##*/}
+				[ "$name" != ldd ] && [ -x "$tool" ] &&
+					[ ! -e "$W/no-ldd/$name" ] || continue
+				ln -s "$tool" "$W/no-ldd/$name" || exit 1
+			done
+		done &&
+		! PATH="$W/no-ldd" command -v ldd >/dev/null &&
+		PATH="$W/no-ldd" ../tools/gen-image/shirudo-gen-runtime \
+			--binary "$W/static-probe" --bootstrap-binary "$W/static-probe" \
+			--bootstrap-conf "$W/bootstrap.conf" --cert "$W/keys/cert.der" \
+			--config-cert "$W/other/cert.der" --keys-dir "$W/keys" --builder "$B" \
+			--output "$W/no-ldd-static" --size 8 &&
+		verify "$W/no-ldd-static" "$W/keys/cert.der" &&
+		! PATH="$W/no-ldd" ../tools/gen-image/shirudo-gen-runtime \
+			--binary "$W/runtime-entry" --bootstrap-binary "$S" \
+			--bootstrap-conf "$W/bootstrap.conf" --cert "$W/keys/cert.der" \
+			--config-cert "$W/other/cert.der" --keys-dir "$W/keys" --builder "$B" \
+			--output "$W/no-ldd-dynamic" --size 128 2>"$W/no-ldd-dynamic.err" &&
+		grep -q "ldd is required for a dynamic bootstrap binary" "$W/no-ldd-dynamic.err" &&
+		! test -e "$W/no-ldd-dynamic.img"
+	'
 	test_expect_success 'the runtime image holds the binary without its symbols' '
 		LC_ALL=C readelf -S "$W/static-probe" | grep -q "\.symtab" &&
 		! LC_ALL=C readelf -S "$W/extracted-static" | grep -q "\.symtab"
