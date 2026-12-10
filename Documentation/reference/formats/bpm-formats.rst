@@ -322,6 +322,45 @@ version again with a different ``manifest_digest`` or ``package_digest``.
 The target keeps the verified document as
 ``/var/lib/shirudo/bpm/repos/<source>/index.json``.
 
+.. _bpm-index-listing:
+
+Index listing
+-------------
+
+``bpm index list`` prints one JSON object about the index it verified:
+
+.. code-block:: text
+
+   {"schema": 1,
+    "index_fingerprint": "<hex>",
+    "generated_at": "<utc-time>",
+    "packages": [
+      {"name": "<package>", "version": "<version>",
+       "repository": "<repository>",
+       "manifest_digest": "sha256:<hex>",
+       "package_digest": "sha256:<hex>",
+       "package_size": <bytes>,
+       "signer_fingerprint": "<hex>"}]}
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 74
+
+   * - Key
+     - Value
+   * - ``index_fingerprint``
+     - SHA-256 of the SPKI of ``--index-cert``, the certificate the
+       index verified against.
+   * - ``generated_at``
+     - The index document's ``generated_at``, or ``null`` when it has
+       none.
+   * - ``packages``
+     - The entries of the index document, in its order, with the keys
+       and values of the index document above. ``signer_fingerprint`` is
+       ``null`` for an entry without one.
+
+Keys are added to schema 1 as for the :ref:`bpm-import-report`.
+
 .. _bpm-import-report:
 
 Import report
