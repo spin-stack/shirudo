@@ -5,8 +5,9 @@
 # t7117 -- a package bpm import signed again loads on a target whose
 # .bpf keyring holds the import key and not the publisher's: the
 # publisher's own package is refused and leaves no directory, the import
-# installs, the loaded upatch carries the publisher's payload sha256, and
-# the unload directive the import signed takes it away. The bundle builds
+# installs, the loaded upatch carries the publisher's payload sha256 and
+# attaches at the function the import's report names, and the unload
+# directive the import signed takes it away. The bundle builds
 # both packages and the import's report (build-bundle-payload.sh,
 # build_import_fixture).
 
@@ -86,6 +87,9 @@ test_expect_success 'the import loads with the payload the publisher signed' '
 	assert len(loaded) == 1 and len(reported) == 1, (loaded, reported)
 	assert loaded[0]["payload_sha256"] == publisher, (loaded, publisher)
 	assert reported[0]["payload_sha256"] == publisher, (reported, publisher)
+	assert reported[0]["attach"] == [
+	    {"kind": "fentry", "target": "do_nanosleep", "path": None,
+	     "offset": 0, "symbols": [], "device_classes": 0}], reported
 	PY
 '
 
