@@ -453,10 +453,14 @@ Each program entry is 160 bytes:
      - NUL-terminated. The kernel symbol for ``kprobe`` and
        ``kretprobe``, the function or the ``0x`` file offset as written for
        ``uprobe`` and ``uretprobe``, the function glob for ``uprobe.multi``
-       and ``uretprobe.multi`` (no ``,`` or ``|``). Empty for every other
-       kind and role, ``kprobe.multi`` and ``kretprobe.multi`` included,
-       whose names are in the ``UPKS`` record, and
-       ``<provider>:<name>`` for ``usdt``.
+       and ``uretprobe.multi`` (no ``,`` or ``|``). For ``fentry``,
+       ``fexit``, ``fmod_ret``, ``lsm`` and ``tp_btf``, the name after
+       the section prefix, which the loader looks up in the kernel's
+       BTF: the function, the LSM hook without ``bpf_lsm_``, or the
+       tracepoint without ``btf_trace_``. Empty for every other kind and
+       role, ``kprobe.multi`` and ``kretprobe.multi`` included, whose
+       names are in the ``UPKS`` record, and ``<provider>:<name>`` for
+       ``usdt``.
    * - +144
      - 16
      - ``map``
@@ -489,8 +493,9 @@ Each program entry is 160 bytes:
      - Sections that produce it
    * - 0
      - raw tracepoint (BTF target)
-     - ``fentry/``, ``fentry.s/``, ``fexit/``, ``fexit.s/``, ``lsm/``,
-       ``lsm.s/``, ``tp_btf/``
+     - None. A reader takes it with an empty ``target`` for an ``fentry``,
+       ``fexit``, ``lsm`` or ``tp_btf`` program whose metadata records no
+       name.
    * - 1
      - kprobe
      - ``kprobe/<symbol>[+<offset>]``
@@ -546,6 +551,18 @@ Each program entry is 160 bytes:
    * - 129
      - tcx egress device classes
      - ``tcx/egress/<decimal-mask>``
+   * - 130
+     - fentry
+     - ``fentry/<function>``, ``fentry.s/<function>``
+   * - 131
+     - fexit
+     - ``fexit/<function>``, ``fexit.s/<function>``
+   * - 132
+     - lsm
+     - ``lsm/<hook>``, ``lsm.s/<hook>``
+   * - 133
+     - tp_btf
+     - ``tp_btf/<tracepoint>``
 
 :doc:`/upatches/write/attach-kinds` describes how the target attaches each kind.
 XDP retains the 160-byte entry and UPGM version 1; readers that do not
@@ -554,6 +571,11 @@ refuses a device-class mask that sets a bit outside 27, which bit 4 is,
 and a table whose XDP entries share a class. Kinds 128 and 129 use the
 same entry and mask rules, and their entries may share a class.
 :doc:`/upatches/write/attach-kinds` says how a device is classified.
+
+Kinds 5 and 130 to 133 keep the same entry with an ``offset`` of 0, and a
+reader refuses one whose ``target`` is empty, except kind 5: an
+``fmod_ret`` entry with an empty ``target`` records no function, and the
+target attaches it without comparing the link with a name.
 
 When any entry has kind 7, 9, 10, 11 or 14, one ``UPUT`` block follows
 the program entries. When any entry has kind 12 or 13, one ``UPKS``

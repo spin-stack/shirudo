@@ -207,11 +207,14 @@ struct upatch_decoder_blob {
 /*
  * The attach metadata of a LOAD upatch, its ATTACH section: how the
  * target attaches each program after the signed loader has created it.
- * Programs without a special attach kind use RAW_TRACEPOINT, preserving
- * the original attach_btf_id behavior. The program bytes are hash-locked
- * by the signed loader; the site a kprobe, uprobe, cgroup or netfilter
- * program attaches at, and the device classes an XDP or tcx program may
- * attach to, come from here, which is why it is signed.
+ * The program bytes are hash-locked by the signed loader; the site a
+ * kprobe, uprobe, cgroup or netfilter program attaches at, and the device
+ * classes an XDP or tcx program may attach to, come from here, which is
+ * why it is signed. The loader looks up the function, LSM hook or
+ * tracepoint of an fentry, fexit, fmod_ret, lsm or tp_btf program in the
+ * kernel's BTF by the name recorded here. A upatch that records no such
+ * name has RAW_TRACEPOINT for these programs, or FMOD_RET with an empty
+ * target.
  */
 #define UPATCH_ATTACH_TARGET_MAX	128u
 #define UPATCH_PROG_MAGIC	0x4d475055u	/* "UPGM" le */
@@ -253,6 +256,10 @@ enum upatch_attach_kind {
 	 */
 	UPATCH_ATTACH_TCX_INGRESS = 128,
 	UPATCH_ATTACH_TCX_EGRESS = 129,
+	UPATCH_ATTACH_FENTRY = 130,
+	UPATCH_ATTACH_FEXIT = 131,
+	UPATCH_ATTACH_LSM = 132,
+	UPATCH_ATTACH_TP_BTF = 133,
 };
 
 /* Bit 4 is not a class: loopback has no native XDP, so nothing selects it. */
@@ -281,7 +288,7 @@ struct upatch_prog_entry {
 			__le32 reserved;
 		} device;
 	};
-	char		target[UPATCH_ATTACH_TARGET_MAX]; /* probe symbol or glob */
+	char		target[UPATCH_ATTACH_TARGET_MAX]; /* symbol, glob or BTF name */
 	char		map[UPATCH_PROG_MAP_MAX];
 };
 
