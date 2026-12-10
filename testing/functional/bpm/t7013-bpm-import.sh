@@ -11,7 +11,10 @@
 # one upatch signed by another key, a header name other than the signed
 # one, a upatch without a signed name and two upatches of one signed name
 # are refused, and nothing is written for them; so is a --report that is
-# the file -o names. t7117 loads the import on a target.
+# the file -o names. bpm index list prints the entries of A's index once
+# it verifies against A's certificate, and nothing for another
+# certificate or an index without a signature. t7117 loads the import on
+# a target.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -218,6 +221,16 @@ DIGEST_TWIN=$(push "$WORK/twin.bee" ns-twin publisher)
 	[ -n "$DIGEST_HEADER_NAME" ] && [ -n "$DIGEST_SPLIT" ] &&
 	[ -n "$DIGEST_TWIN" ] || test_skip_all "bpm push failed"
 
+# ns-unsigned holds the index of ns without its signature layer.
+cp -R "$REG/ns" "$REG/ns-unsigned" &&
+	python3 - "$REG/ns-unsigned/bpm-index/manifests/stable" <<'PY' ||
+import json, sys
+m = json.load(open(sys.argv[1]))
+m["layers"] = [l for l in m["layers"] if "signature" not in l["mediaType"]]
+open(sys.argv[1], "w").write(json.dumps(m))
+PY
+	test_skip_all "cannot strip the signature of the index"
+
 # $1 the namespace, $2 the digest, $3 the output stem; the rest goes on.
 import() {
 	ns=$1 digest=$2 out=$3
@@ -416,6 +429,71 @@ test_expect_success 'bpm import signs with the key on a descriptor' '
 	tar -xzf "$WORK/fd.bee" -C "$WORK/out-fd" &&
 	split_upatch "$WORK/out-fd/$PKG/upatches/t7013-a.upatch" "$WORK/fd-a" &&
 	cms_verify "$WORK/fd-a" "$WORK/install.pem"
+'
+
+# $1 the namespace, $2 the certificate; the rest goes on.
+index_list() {
+	ns=$1 cert=$2
+	shift 2
+	"$S" bpm index list "oci://$REGISTRY/$ns" --index-cert "$cert" "$@"
+}
+
+# $1 the namespace, $2 the certificate, $3 what the refusal says. A
+# refused listing exits 1 and prints nothing on standard output.
+index_refused() {
+	index_list "$1" "$2" >"$WORK/list.out" 2>"$WORK/list.err"
+	status=$?
+	cat "$WORK/list.err" >&2
+	[ "$status" -eq 1 ] && test ! -s "$WORK/list.out" &&
+	grep -q "$3" "$WORK/list.err"
+}
+
+test_expect_success 'bpm index list prints the entries of the index the certificate signed' '
+	index_list ns "$WORK/publisher/cert.der" >"$WORK/index.json" &&
+	python3 - "$WORK/index.json" "$REG/ns/bpm-index" "$WORK/a/$PKG.bee" \
+		"$DIGEST" "$("$S" bpm key fingerprint "$WORK/publisher/cert.der")" <<-\PY
+	import hashlib, json, sys
+	listing, index, package, digest, publisher = sys.argv[1:]
+	r = json.load(open(listing))
+	manifest = json.load(open(index + "/manifests/stable"))
+	layer, = [l for l in manifest["layers"]
+	          if l["mediaType"] == "application/vnd.shirudo.bpm.index.v1+json"]
+	signed = json.load(open(index + "/blobs/" + layer["digest"]))
+	body = open(package, "rb").read()
+	assert r["schema"] == 1, r
+	assert r["index_fingerprint"] == publisher, r
+	assert r["generated_at"] == signed["generated_at"], (r, signed)
+	assert r["packages"] == signed["packages"], (r, signed)
+	assert r["packages"] == [{
+	    "name": "t7013", "version": "1.0.0", "repository": "ns/t7013",
+	    "manifest_digest": digest,
+	    "package_digest": "sha256:" + hashlib.sha256(body).hexdigest(),
+	    "package_size": len(body), "signer_fingerprint": publisher}], r
+	PY
+'
+
+test_expect_success 'bpm index list refuses an index another certificate is given for' '
+	index_refused ns "$WORK/other/cert.der" "index is not signed by"
+'
+
+test_expect_success 'bpm index list refuses an index without a signature' '
+	index_refused ns-unsigned "$WORK/publisher/cert.der" \
+		"does not hold one index document and one signature"
+'
+
+test_expect_success 'bpm index list refuses a namespace without an index' '
+	index_refused absent "$WORK/publisher/cert.der" \
+		"absent/bpm-index:stable does not exist"
+'
+
+test_expect_success 'bpm index list takes a namespace and --index-cert' '
+	"$S" bpm --list-cmds | grep -qx index &&
+	test "$("$S" bpm index --list-cmds)" = list &&
+	{ "$S" bpm index list "oci://$REGISTRY/ns" 2>"$WORK/usage.err"
+	  test $? -eq 2; } &&
+	grep -q "bpm index list: takes oci://<host>/<namespace> and --index-cert" \
+		"$WORK/usage.err" &&
+	{ "$S" bpm index show 2>/dev/null; test $? -eq 2; }
 '
 
 test_done
