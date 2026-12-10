@@ -174,7 +174,7 @@ on its last line; a section unfolds on its own when its condition is not ``OK``.
      Activation pending:    no
 
    Assets (/var/lib/shirudo):
-     Certificate:           present  (keys/cert.der)
+     Certificate:           present  (/run/shirudo/runtime/keys/cert.der)
      Signing key:           absent  (keys/signing_key.pem)
      Eventlog:              present, 2324 bytes  (eventlog)
      Archive:               1 upatch  (upatches/)
@@ -202,11 +202,13 @@ Header
     The host name.
 
 ``Roles``
-    ``target`` when the primary certificate, the ``lsm/bpf`` pin or the
-    keyring is present, ``operator`` when
+    ``target`` when the runtime image's primary certificate, the
+    ``lsm/bpf`` pin or the keyring is present, ``operator`` when
     ``/var/lib/shirudo/keys/signing_key.pem`` exists, both as
     ``target, operator``, or ``none``. A production target shows
-    ``target`` alone. A private signing key on a target breaks the
+    ``target`` alone, and an operator host ``operator`` alone, since
+    ``status`` does not read the certificate ``shirudo genkey`` writes
+    beside the key. A private signing key on a target breaks the
     operator and target split: remove it and treat the key as exposed,
     see :doc:`/operate/maintain/keys`.
 
@@ -614,11 +616,13 @@ Assets
 ~~~~~~
 
 Each line names the file or directory it reports in parentheses,
-under ``/var/lib/shirudo`` but for the bpffs.
+under ``/var/lib/shirudo`` but for the bpffs and the certificate.
 
 ``Certificate``
-    Whether the primary certificate ``keys/cert.der`` is present. On a
-    production target this is the runtime image's ``keys/cert.der``.
+    Whether the runtime image's ``keys/cert.der`` is present, the
+    primary of the trusted set with or without an active config image.
+    ``status`` does not read the copy under ``/var/lib/shirudo/keys``
+    for it.
 
 ``Signing key``
     ``absent`` on every target. ``present`` means a private signing key

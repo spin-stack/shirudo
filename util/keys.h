@@ -132,8 +132,9 @@ int keys_load(const char *keys_dir, const char *revoked_dir,
  * The set every load and unload check enforces: the active config
  * image's certificates, read through its verified root, else the
  * authenticated runtime image's less what /var/lib/shirudo/keys/revoked
- * names. status reports this set, so no command shows an operator
- * members or scopes a check does not use. Its errors are keys_load()'s.
+ * names. Its primary is RUNTIME_CERT_PATH either way. status reports
+ * this set, so no command shows an operator members or scopes a check
+ * does not use. Its errors are keys_load()'s.
  */
 int keys_load_enforced(bool with_trusted, struct trusted_set *set);
 

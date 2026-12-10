@@ -31,9 +31,10 @@ Description
 ``status`` reads the state of the host without changing it and prints a
 report. The roles come from what is present:
 
-- target: the certificate (:doc:`init` lists its path), the pinned LSM
-  link ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that
-  ``init`` froze
+- target: the runtime image's certificate
+  ``/run/shirudo/runtime/keys/cert.der``, the pinned LSM link
+  ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that ``init``
+  froze
 - operator: ``/var/lib/shirudo/keys/signing_key.pem``
 
 The report shows nine conditions, each ``OK``, ``WARN`` or ``ALERT``:
@@ -356,7 +357,7 @@ system as well:
      Activation pending:    no
 
    Assets (/var/lib/shirudo):
-     Certificate:           present  (keys/cert.der)
+     Certificate:           present  (/run/shirudo/runtime/keys/cert.der)
      Signing key:           absent  (keys/signing_key.pem)
      Eventlog:              present, 2324 bytes  (eventlog)
      Archive:               1 upatch  (upatches/)

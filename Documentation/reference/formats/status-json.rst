@@ -57,8 +57,9 @@ determined, as noted.
        keepalive carries them. ``null`` when it has none.
    * - ``is_target``
      - boolean
-     - ``true`` when the certificate is present, the LSM link is
-       pinned or the ``.bpf`` keyring ``init`` recorded exists.
+     - ``true`` when ``/run/shirudo/runtime/keys/cert.der``, the
+       primary of the trusted set, exists, the LSM link is pinned or the
+       ``.bpf`` keyring ``init`` recorded exists.
    * - ``is_operator``
      - boolean
      - ``true`` when ``/var/lib/shirudo/keys/signing_key.pem`` exists.
@@ -538,8 +539,8 @@ assets
      - ``/var/lib/shirudo``
    * - ``cert``
      - boolean
-     - The primary certificate exists: on an image target
-       ``/run/shirudo/runtime/keys/cert.der``.
+     - ``/run/shirudo/runtime/keys/cert.der``, the primary of the trusted
+       set, exists, with or without an active config image.
    * - ``signing_key``
      - boolean
      - Same test as ``is_operator``.
