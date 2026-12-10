@@ -5,7 +5,8 @@
 # t7013 -- bpm import: a package publisher A built and listed in an index
 # A signed is imported with key B. The upatches keep A's payload sha256
 # and carry B's signature, cert.der and build-environment.json name B,
-# and the report lists each upatch. An index signed by another key, a
+# and the report lists each upatch with its members, attach points,
+# serializers and test-run program. An index signed by another key, a
 # manifest other than the pinned one, a cert.der other than --signer-cert,
 # one upatch signed by another key, a header name other than the signed
 # one, a upatch without a signed name and two upatches of one signed name
@@ -52,8 +53,7 @@ done
 mkdir -p "$WORK/pkg"
 ln -s "$REPO/vendor" "$WORK/pkg/vendor"
 ln -s "$REPO/bpf" "$WORK/pkg/bpf"
-for u in t7013-a t7013-b; do
-	cat >"$WORK/pkg/$u.bpf.c" <<'BPF'
+cat >"$WORK/pkg/t7013-a.bpf.c" <<'BPF'
 // SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
@@ -67,7 +67,49 @@ int BPF_KPROBE(t7013_fn)
 	return 0;
 }
 BPF
-done
+# t7013-b runs two programs that attach nowhere: a serializer of
+# t7013_count and a test-run program, which its load runs once.
+cat >"$WORK/pkg/t7013-b.bpf.c" <<'BPF'
+// SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
+#include "vmlinux.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+#include "serializer.h"
+
+char _license[] SEC("license") = "Dual BSD/GPL";
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} t7013_count SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct serial_chunk);
+} shirudo_ser SEC(".maps");
+
+SEC("kprobe/do_nanosleep")
+int BPF_KPROBE(t7013_fn)
+{
+	return 0;
+}
+
+SEC("syscall")
+int shirudo_serialize__t7013_count(struct serialize_ctx *ctx)
+{
+	return 0;
+}
+
+SEC("syscall")
+int shirudo_test__t7013(void *ctx)
+{
+	return 0;
+}
+BPF
 cat >"$WORK/pkg/Beefile" <<'TOML'
 [package]
 name = "t7013"
@@ -282,6 +324,30 @@ test_expect_success 'the report lists each upatch with its payload and attach po
 	    assert u["attach"] == [{"kind": "kprobe", "target": "do_nanosleep",
 	                            "path": None, "offset": 0, "symbols": [],
 	                            "device_classes": 0}], u
+	PY
+'
+
+test_expect_success 'the report names the members, serializers and test run of each upatch' '
+	python3 - "$WORK/imported.json" "$WORK/out/$PKG" "$S" <<-\PY
+	import json, subprocess, sys
+	r = json.load(open(sys.argv[1]))
+	package, shirudo = sys.argv[2:]
+	want = {"t7013-a": (False, []),
+	        "t7013-b": (True, [{"map": "t7013_count"}])}
+	for u in r["upatches"]:
+	    test_run, serializers = want[u["name"]]
+	    assert u["test_run"] is test_run, u
+	    assert u["serializers"] == serializers, u
+	    members = {"load": u["load_artifact"], "unload": u["unload_artifact"]}
+	    assert members == {
+	        "load": "upatches/%s.upatch" % u["name"],
+	        "unload": "upatches/%s.unload.upatch" % u["name"]}, u
+	    for kind, member in members.items():
+	        info = json.loads(subprocess.run(
+	            [shirudo, "upatch", "info", package + "/" + member, "--json"],
+	            check=True, capture_output=True).stdout)
+	        assert (info["type"], info["signed_name"]) == (kind, u["name"]), \
+	            (u, info)
 	PY
 '
 
