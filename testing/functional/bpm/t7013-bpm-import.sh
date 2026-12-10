@@ -71,6 +71,12 @@ int BPF_KPROBE(t7013_fn)
 {
 	return 0;
 }
+
+SEC("fentry/do_nanosleep")
+int BPF_PROG(t7013_entry)
+{
+	return 0;
+}
 BPF
 # t7013-b runs two programs that attach nowhere: a serializer of
 # t7013_count and a test-run program, which its load runs once. Its
@@ -380,6 +386,10 @@ test_expect_success 'the report lists each upatch with its payload and attach po
 	assert r["publisher_fingerprint"] == publisher, r
 	assert r["fingerprint"] == install, r
 	assert [u["name"] for u in r["upatches"]] == ["t7013-a", "t7013-b"], r
+	kprobe = {"kind": "kprobe", "target": "do_nanosleep", "path": None,
+	          "offset": 0, "symbols": [], "device_classes": 0}
+	attach = {"t7013-a": [kprobe, dict(kprobe, kind="fentry")],
+	          "t7013-b": [kprobe]}
 	for u in r["upatches"]:
 	    info = json.loads(subprocess.run(
 	        [shirudo, "upatch", "info", upatches + "/" + u["name"] + ".upatch",
@@ -387,9 +397,7 @@ test_expect_success 'the report lists each upatch with its payload and attach po
 	    assert u["payload_sha256"] == info["payload_sha256"], (u, info)
 	    assert u["payload_type"] == "bpf", u
 	    assert u["publisher_fingerprint"] == publisher, u
-	    assert u["attach"] == [{"kind": "kprobe", "target": "do_nanosleep",
-	                            "path": None, "offset": 0, "symbols": [],
-	                            "device_classes": 0}], u
+	    assert u["attach"] == attach[u["name"]], u
 	PY
 '
 
