@@ -49,7 +49,7 @@ determined, as noted.
      - The host name, with U+FFFD for each byte that is no UTF-8.
    * - ``is_target``
      - boolean
-     - ``true`` when the certificate is present, the LSM link is
+     - ``true`` when ``cert_present`` is ``true``, the LSM link is
        pinned or the ``.bpf`` keyring ``init`` recorded exists.
    * - ``is_operator``
      - boolean
@@ -88,8 +88,9 @@ determined, as noted.
        unless both are known.
    * - ``cert_present``
      - boolean
-     - The primary certificate exists: on an image target
-       ``/run/shirudo/runtime/keys/cert.der``.
+     - ``true`` when ``/run/shirudo/runtime/keys/cert.der``, the
+       primary of ``certs``, exists, with or without an active config
+       image.
    * - ``certs``
      - array of object
      - The trusted certificate set every load and unload is checked
