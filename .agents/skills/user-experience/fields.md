@@ -96,6 +96,9 @@ last column, never aligned with the names here.
 | Digest of a package archive | | | `package_digest` | `bpm import`, the signed index | |
 | Fingerprint of the publisher a package came from | | | `publisher_fingerprint` | `bpm import` | |
 | Attach points the signed metadata names | | | `attach`, of `kind`, `target`, `path`, `offset`, `symbols` and `device_classes` | `bpm import` | |
+| Serializers the signed metadata names | | | `serializers`, of `map` | `bpm import` | |
+| Whether a upatch runs a test-run program at load | | | `test_run` | `bpm import` | |
+| Member of a package that holds a load or its unload directive | | | `load_artifact`, `unload_artifact` | `bpm import`, the Beefile's `[upatches.tree]` | |
 
 ## Results
 
