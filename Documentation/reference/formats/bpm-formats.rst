@@ -436,11 +436,12 @@ whose type or meaning changes, takes a new schema number.
    * - ``upatches[].attach``
      - The attach points of the signed attach metadata, one per program
        that attaches; empty for a Java upatch. ``kind`` is the name
-       ``upatch get`` prints. ``target`` is the probe symbol or glob, or
-       ``null`` for a kind the metadata gives none: ``fentry``,
-       ``fexit``, ``lsm``, ``tp_btf`` and ``fmod_ret`` programs are
-       ``raw_tracepoint`` or ``fmod_ret`` with no target, as the loader
-       resolves their hook. ``path`` is the binary of a uprobe,
+       ``upatch get`` prints. ``target`` is the probe symbol or glob,
+       the function of an ``fentry``, ``fexit`` or ``fmod_ret`` program,
+       the hook of an ``lsm`` one or the tracepoint of a ``tp_btf`` one;
+       ``null`` for a kind the metadata gives none and for a
+       ``raw_tracepoint`` or ``fmod_ret`` entry that records no name.
+       ``path`` is the binary of a uprobe,
        ``offset`` the probe offset, ``symbols`` the names of a kprobe
        multi and ``device_classes`` the classes of an XDP program.
    * - ``upatches[].serializers``
