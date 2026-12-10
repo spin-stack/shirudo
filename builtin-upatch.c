@@ -1468,6 +1468,30 @@ static __u32 tracing_attach_type(__u32 kind)
 }
 
 /*
+ * An fmod_ret spec may name no function, and its link is then held to
+ * the attach type alone.
+ */
+static int tracing_link_matches(const struct bpf_link_info *info,
+				const struct prog_spec *spec,
+				struct btf **vmlinux)
+{
+	char hook[UPATCH_ATTACH_TARGET_MAX];
+	int ret;
+
+	if (info->type != BPF_LINK_TYPE_TRACING ||
+	    info->tracing.attach_type != tracing_attach_type(spec->kind))
+		return -EXDEV;
+	if (!spec->target[0])
+		return 0;
+	ret = upatch_tracing_link_hook(vmlinux, info, hook, sizeof(hook));
+	if (ret == -E2BIG)
+		return -EXDEV;
+	if (ret)
+		return ret;
+	return strcmp(hook, spec->target) ? -EXDEV : 0;
+}
+
+/*
  * The site a kprobe, uprobe, cgroup or netfilter program attaches at is
  * named by the caller, and the caller's cgroup namespace and mount of
  * the cgroup tree, network namespace and sysfs are root's to arrange:
@@ -1478,10 +1502,11 @@ static __u32 tracing_attach_type(__u32 kind)
  * kernel reports about the link is compared with the spec before the
  * link is pinned; -EXDEV when they differ. A uprobe's file name is not:
  * the descriptor it was opened through fixes the inode, and the name the
- * kernel reports can differ from the signed path by a symlink.
+ * kernel reports can differ from the signed path by a symlink. vmlinux
+ * is the cache upatch_tracing_link_hook() takes, NULL for a device kind.
  */
-static int link_matches_spec(int link_fd,
-			     const struct prog_spec *spec, __u32 ifindex)
+static int link_matches_spec(int link_fd, const struct prog_spec *spec,
+			     __u32 ifindex, struct btf **vmlinux)
 {
 	char func[UPATCH_ATTACH_TARGET_MAX] = {};
 	struct bpf_link_info info = {};
@@ -1492,6 +1517,9 @@ static int link_matches_spec(int link_fd,
 	    spec->kind == UPATCH_ATTACH_KRETPROBE) {
 		info.perf_event.kprobe.func_name = ptr_to_u64(func);
 		info.perf_event.kprobe.name_len = sizeof(func);
+	} else if (spec->kind == UPATCH_ATTACH_TP_BTF) {
+		info.raw_tracepoint.tp_name = ptr_to_u64(func);
+		info.raw_tracepoint.tp_name_len = sizeof(func);
 	}
 	if (bpf_link_get_info_by_fd(link_fd, &info, &len))
 		return -errno;
@@ -1561,12 +1589,12 @@ static int link_matches_spec(int link_fd,
 	case UPATCH_ATTACH_FEXIT:
 	case UPATCH_ATTACH_FMOD_RET:
 	case UPATCH_ATTACH_LSM:
-		if (info.type != BPF_LINK_TYPE_TRACING ||
-		    info.tracing.attach_type != tracing_attach_type(spec->kind))
+		return tracing_link_matches(&info, spec, vmlinux);
+	case UPATCH_ATTACH_TP_BTF:
+		if (info.type != BPF_LINK_TYPE_RAW_TRACEPOINT ||
+		    strcmp(func, spec->target))
 			return -EXDEV;
 		return 0;
-	case UPATCH_ATTACH_TP_BTF:
-		return info.type == BPF_LINK_TYPE_RAW_TRACEPOINT ? 0 : -EXDEV;
 	default:
 		if (info.type != BPF_LINK_TYPE_RAW_TRACEPOINT &&
 		    info.type != BPF_LINK_TYPE_TRACING)
@@ -1744,7 +1772,7 @@ static int xdp_attach_one(int prog_fd, const struct prog_spec *spec,
 	}
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex);
+	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
 	/* Not to be read as xdp_device_verify()'s "the device changed". */
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
@@ -1774,7 +1802,7 @@ static int tcx_attach_one(int prog_fd, const struct prog_spec *spec,
 			     tcx_attach_type(spec->kind), &opts);
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex);
+	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
 	if (!ret)
@@ -1854,6 +1882,7 @@ static int attach_and_pin_progs(const struct loader_ctx *cx,
 	bool made_dir = false, made_serializers = false;
 	__u32 i, attach_count = 0, attach_seen = 0;
 	struct xdp_device *devices = NULL;
+	struct btf *vmlinux = NULL;
 	char pin[PATH_MAX + 32];
 	__u32 pinned_links = 0;
 	size_t nr_devices = 0;
@@ -2000,7 +2029,7 @@ static int attach_and_pin_progs(const struct loader_ctx *cx,
 			goto out;
 		}
 		/* Unpinned, a closed link detaches. */
-		ret = link_matches_spec(link_fd, spec, 0);
+		ret = link_matches_spec(link_fd, spec, 0, &vmlinux);
 		if (ret) {
 			if (kind_is_kprobe_multi(spec->kind))
 				pr_err("attach prog %u (%s, %u symbols): the link "
@@ -2072,6 +2101,7 @@ out:
 		if (made_dir)
 			rmdir(dir);
 	}
+	btf__free(vmlinux);
 	xfree(devices, size_mul(nr_devices, sizeof(*devices)));
 	xfree(made, nr_progs * sizeof(*made));
 	return ret;

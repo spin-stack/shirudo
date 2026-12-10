@@ -9,7 +9,10 @@
 # namespace of its own, or with a uprobe PMU bound over the kprobe one,
 # got a shield that guards nothing or the wrong thing, measured as loaded.
 # The load must compare the link the kernel made with the metadata and
-# refuse with attach_scope_mismatch; the same loads succeed in place.
+# refuse with attach_scope_mismatch; the same loads succeed in place. A
+# fentry program attaches where its signed loader finds the function in
+# the kernel's BTF, and the load refuses one whose signed metadata, what
+# bpm import reports, names another.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -19,10 +22,11 @@ FIXTURES=${SHIRUDO_TEST_FIXTURES_DIR:?target fixture directory is not set}
 NF="$FIXTURES/shirudo-test-scope-netfilter.upatch"
 CG="$FIXTURES/shirudo-test-scope-cgroup.upatch"
 KP="$FIXTURES/shirudo-test-scope-kprobe.upatch"
+SF="$FIXTURES/shirudo-test-scope-fentry.upatch"
 B=/run/shirudo/bpffs/upatches
 KPROBE_TYPE=/sys/bus/event_source/devices/kprobe/type
 WORK=/tmp/t6116
-for f in "$NF" "$CG" "$KP"; do
+for f in "$NF" "$CG" "$KP" "$SF"; do
 	[ -s "$f" ] && [ -s "${f%.upatch}.unload.upatch" ] ||
 		test_skip_all "missing scope fixture $f"
 done
@@ -37,7 +41,7 @@ HAVE_KPROBE=0
 # Under the library's errexit a failing step would end the cleanup.
 restore() {
 	! mountpoint -q "$KPROBE_TYPE" || umount "$KPROBE_TYPE" || true
-	for f in "$NF" "$CG" "$KP"; do
+	for f in "$NF" "$CG" "$KP" "$SF"; do
 		"$SHIRUDO_BIN" upatch unload "${f%.upatch}.unload.upatch" \
 			--no-precheck >/dev/null 2>&1 || true
 	done
@@ -85,6 +89,11 @@ test_expect_success 'a kprobe load through a sysfs that names the uprobe PMU is 
 	[ ! -e "$B/shirudo-test-scope-kprobe" ]
 '
 fi
+
+test_expect_success 'a fentry load whose metadata names another function is refused' '
+	[ "$(category "$SHIRUDO_BIN" upatch load "$SF")" = attach_scope_mismatch ] &&
+	[ ! -e "$B/shirudo-test-scope-fentry" ]
+'
 
 test_expect_success 'the same loads succeed in the initial namespaces' '
 	[ "$(category "$SHIRUDO_BIN" upatch load "$NF")" = ok ] &&

@@ -689,7 +689,8 @@ signed config image.
        ``/etc/initrd-release``
    * - ``t6116-attach-scope``
      - ``attach_scope_mismatch`` in a foreign network or cgroup
-       namespace, and through a substituted PMU
+       namespace, through a substituted PMU, and for an ``fentry`` whose
+       signed metadata names another function than its loader attaches
    * - ``t6117-signed-metadata``
      - Edited attach metadata, name, map count and unload target
    * - ``t6118-foreign-entries``
@@ -1055,8 +1056,9 @@ signed config image.
        target whose keyring lacks the publisher's key, which refuses the
        publisher's own package and, once bpm resumes, leaves no directory
        of it. The loaded upatch carries the publisher's
-       payload sha256, the one the import's report names, and the unload
-       directive the import signed uninstalls it
+       payload sha256, the one the import's report names, the report
+       names its ``fentry`` function, and the unload directive the import
+       signed uninstalls it
    * - ``t7118-bpm-tree-scope``
      - Tree sync refuses a publication signed by a member whose scope
        in the config image does not say ``tree``, and leaves the tree

@@ -135,8 +135,8 @@ BTF id the program carries. A function that is not in the target's BTF,
 often because the compiler inlined it, fails inside the loader, as
 ``verifier_rejected`` in phase ``payload_load``, and never reaches the
 attach step. The signed attach metadata records the function, which
-``bpm import`` reports, as it does for ``fmod_ret``, ``lsm`` and
-``tp_btf``.
+``bpm import`` reports and the `Attach-scope check`_ holds the link to,
+as it does for ``fmod_ret``, ``lsm`` and ``tp_btf``.
 
 ``fentry.s`` and ``fexit.s`` declare sleepable programs. The kernel admits
 them only on functions it allows to sleep in: system call entry points
@@ -894,7 +894,9 @@ Attach-scope check
 The site a kprobe, uprobe, cgroup or netfilter program attaches at depends
 on state that root can arrange on the target: the mount of
 ``/sys/fs/cgroup``, the network namespace of the loading process, the
-sysfs files that name the kprobe and uprobe PMUs. Before shirudo pins a
+sysfs files that name the kprobe and uprobe PMUs. The function, hook or
+tracepoint of a BTF-based kind is the one its signed loader finds in the
+kernel's BTF, which the metadata must name too. Before shirudo pins a
 link, it asks the kernel about the link and compares the answer with the
 signed metadata:
 
@@ -925,12 +927,14 @@ signed metadata:
        direction
    * - ``fentry``, ``fexit``, ``fmod_ret``, ``lsm``
      - a tracing link with attach type ``BPF_TRACE_FENTRY``,
-       ``BPF_TRACE_FEXIT``, ``BPF_MODIFY_RETURN`` or ``BPF_LSM_MAC``
+       ``BPF_TRACE_FEXIT``, ``BPF_MODIFY_RETURN`` or ``BPF_LSM_MAC``, at
+       the recorded function or LSM hook as the kernel's own BTF names
+       it; an ``fmod_ret`` entry that records no function, at any
    * - ``tcx/ingress``, ``tcx/egress``
      - a tcx link on the selected device's ifindex, in the signed
        direction
    * - ``tp_btf``
-     - a raw tracepoint link
+     - a raw tracepoint link of the recorded tracepoint
    * - ``raw_tracepoint``, an ``fentry``, ``fexit``, ``lsm`` or
        ``tp_btf`` entry that records no name
      - a tracing or raw tracepoint link
