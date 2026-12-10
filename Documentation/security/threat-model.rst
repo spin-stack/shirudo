@@ -1571,8 +1571,11 @@ certificate, and signs nothing until all of that holds. The upatches keep
 their payloads, so the target measures what the publisher built. What
 that code does is not checked: signed again, it runs under the
 operator's key like the operator's own, and the attach points of the
-import report are for the operator to judge before the package is
-published.
+import report, with the helpers and kfuncs its programs call, are for
+the operator to judge before the package is published. The import reads
+those calls from the programs as the signed data holds them, so a
+publisher's loader that rewrites a program before it loads it can call
+a helper the report does not list.
 
 A merged tree is a signed tree like any other to the target: its
 operations are copies ``bpm tree merge`` makes of the operations of its
