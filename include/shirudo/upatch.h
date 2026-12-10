@@ -190,9 +190,9 @@ struct upatch_decoder_blob {
  * classes an XDP or tcx program may attach to, come from here, which is
  * why it is signed. The loader looks up the function, LSM hook or
  * tracepoint of an fentry, fexit, fmod_ret, lsm or tp_btf program in the
- * kernel's BTF by the name recorded here. A upatch that records no such
- * name has RAW_TRACEPOINT for these programs, or FMOD_RET with an empty
- * target.
+ * kernel's BTF by the name recorded here, and the target holds the link
+ * to that name. A upatch that records no such name has RAW_TRACEPOINT
+ * for these programs, or FMOD_RET with an empty target.
  */
 #define UPATCH_ATTACH_TARGET_MAX	128u
 #define UPATCH_PROG_MAGIC	0x4d475055u	/* "UPGM" le */
