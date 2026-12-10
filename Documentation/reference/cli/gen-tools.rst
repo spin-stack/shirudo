@@ -170,7 +170,8 @@ binary with ``init``. No drop-in is written for the other units.
 
 ``ldd`` runs the dynamic loader of ``--bootstrap-binary`` on the
 operator host: pass only a trusted binary. Requires Python 3,
-``readelf``, ``ldd`` and ``llvm-strip``.
+``readelf`` and ``llvm-strip``, and ``ldd`` when ``--bootstrap-binary``
+is dynamically linked.
 
 .. list-table::
    :header-rows: 1
