@@ -111,6 +111,7 @@ struct import_member {
 
 struct import_upatch {
 	char load[IMPORT_NAME_MAX];
+	char unload[IMPORT_NAME_MAX];
 	char name[UPATCH_NAME_MAX + 1];
 	__u32 type;
 	__u8 payload_sha256[CRYPTO_SHA256_LEN];
@@ -673,8 +674,11 @@ static int import_verify_upatches(struct bpm_import *im)
 			continue;
 		load = import_pair(im, m);
 		ret = load ? import_verify_unload(im, m) : -EINVAL;
-		if (!ret)
+		if (!ret) {
 			m->upatch = load->upatch;
+			memcpy(im->upatches[m->upatch].unload, m->rel,
+			       sizeof(m->rel));
+		}
 	}
 	return ret;
 }
@@ -897,13 +901,18 @@ static void report_attach(struct json_emit *e, const struct prog_spec *spec)
 	json_obj_close(e);
 }
 
-/* The attach points the signed attach metadata of the load at path names. */
-static int report_attach_points(struct json_emit *e, const char *path)
+/*
+ * Every program the signed attach metadata of the load at path names, by
+ * role: the attach points, the maps the serializers read, and whether the
+ * load runs a test-run program.
+ */
+static int report_programs(struct json_emit *e, const char *path)
 {
 	struct prog_spec *specs = NULL;
+	__u32 metadata_len, n;
+	bool test_run = false;
 	struct upatch u = {};
 	const void *metadata;
-	__u32 metadata_len;
 	int ret;
 
 	ret = upatch_open(path, &u);
@@ -913,13 +922,25 @@ static int report_attach_points(struct json_emit *e, const char *path)
 	if (metadata)
 		ret = prog_specs_parse(metadata, metadata_len, u.hdr.nr_maps,
 				       u.hdr.nr_progs, &specs);
+	n = specs ? u.hdr.nr_progs : 0;
 	json_arr_open(e, "attach");
-	for (__u32 i = 0; !ret && specs && i < u.hdr.nr_progs; i++)
+	for (__u32 i = 0; i < n; i++)
 		if (specs[i].role == UPATCH_PROG_ROLE_ATTACH)
 			report_attach(e, &specs[i]);
 	json_arr_close(e);
-	if (specs)
-		prog_specs_free(specs, u.hdr.nr_progs);
+	json_arr_open(e, "serializers");
+	for (__u32 i = 0; i < n; i++) {
+		if (specs[i].role != UPATCH_PROG_ROLE_SERIALIZER)
+			continue;
+		json_obj_value_open(e);
+		json_kv_string_lossy(e, "map", specs[i].map);
+		json_obj_close(e);
+	}
+	json_arr_close(e);
+	for (__u32 i = 0; i < n; i++)
+		test_run |= specs[i].role == UPATCH_PROG_ROLE_TEST_RUN;
+	json_kv_bool(e, "test_run", test_run);
+	prog_specs_free(specs, u.hdr.nr_progs);
 	upatch_close(&u);
 	return ret;
 }
@@ -941,7 +962,9 @@ static int report_upatch(const struct bpm_import *im, struct json_emit *e,
 		       u->type == UPATCH_TYPE_JAVA ? "java" : "bpf");
 	json_kv_string(e, "payload_sha256", payload);
 	json_kv_string(e, "publisher_fingerprint", im->publisher_fingerprint);
-	ret = report_attach_points(e, path);
+	json_kv_string_lossy(e, "load_artifact", u->load);
+	json_kv_string_lossy(e, "unload_artifact", u->unload);
+	ret = report_programs(e, path);
 	json_obj_close(e);
 	return ret;
 }
