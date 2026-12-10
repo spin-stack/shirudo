@@ -234,7 +234,9 @@ signed config image.
      - ``status`` reports the set a load is checked against: with no
        readable config image it reports the runtime image's
        certificates, not the writable copy under
-       ``/var/lib/shirudo/keys`` that holds the vouched boot signer
+       ``/var/lib/shirudo/keys`` that holds the vouched boot signer, and
+       ``cert_present`` reports that set's primary, the runtime image's,
+       with the writable copy hidden
 
 ``upatch`` (3)
 ~~~~~~~~~~~~~~

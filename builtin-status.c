@@ -52,7 +52,6 @@
 #include "util/options.h"
 #include "util/malloc.h"
 #include "util/paths.h"
-#include "util/initrd.h"
 #include "util/integrity.h"
 #include "util/format.h"
 #include "util/sysinfo.h"
@@ -172,7 +171,7 @@ static void gather_assets(struct asset_view *a)
 	struct stat st;
 
 	*a = (struct asset_view){};
-	a->cert = access(get_cert_path(), F_OK) == 0;
+	a->cert = access(RUNTIME_CERT_PATH, F_OK) == 0;
 	a->signing_key = access(SIGNING_KEY_PATH, F_OK) == 0;
 	if (stat(eventlog_path(), &st) == 0) {
 		a->eventlog = true;
@@ -1539,7 +1538,13 @@ static void status_gather(struct status_view *v, bool include_system)
 	v->lsm_attached = lsm_link_pinned();
 	status_read_keyrings(v);
 	v->is_operator = access(SIGNING_KEY_PATH, F_OK) == 0;
-	v->cert_present = access(get_cert_path(), F_OK) == 0;
+	/*
+	 * The primary of keys_load_enforced(), the set reported beside it,
+	 * in every state status runs in. get_cert_path() is init's
+	 * pre-flight path: with no config root open it names the writable
+	 * copy under /var/lib/shirudo/keys, which no load is checked against.
+	 */
+	v->cert_present = access(RUNTIME_CERT_PATH, F_OK) == 0;
 	v->is_target = v->cert_present || v->lsm_attached || v->keyring_present;
 	v->n_ups = scandir(BPFFS_UPATCHES_DIR, &v->ups, notdot, alphasort);
 	if (v->n_ups < 0)

@@ -186,11 +186,13 @@ Header
     The host name.
 
 ``Roles``
-    ``target`` when the primary certificate, the ``lsm/bpf`` pin or the
-    keyring is present, ``operator`` when
+    ``target`` when the runtime image's primary certificate, the
+    ``lsm/bpf`` pin or the keyring is present, ``operator`` when
     ``/var/lib/shirudo/keys/signing_key.pem`` exists, both as
     ``target, operator``, or ``none``. A production target shows
-    ``target`` alone. A private signing key on a target breaks the
+    ``target`` alone, and an operator host ``operator`` alone, since
+    ``status`` does not read the certificate ``shirudo genkey`` writes
+    beside the key. A private signing key on a target breaks the
     operator and target split: remove it and treat the key as exposed,
     see :doc:`/operate/maintain/keys`.
 
@@ -501,8 +503,10 @@ Assets
 ~~~~~~
 
 ``keys/cert.der``
-    Whether the primary certificate is present. On a production target
-    this is the runtime image's ``keys/cert.der``.
+    Whether the runtime image's ``keys/cert.der`` is present, the
+    primary of the trusted set with or without an active config image.
+    ``status`` does not read the copy under ``/var/lib/shirudo/keys``
+    for it.
 
 ``keys/signing_key.pem``
     ``absent`` on every target. ``present`` means a private signing key
