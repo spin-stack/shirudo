@@ -936,7 +936,11 @@ signed config image.
        a signed name and two upatches of one signed name are refused,
        with neither package nor report written, and so is a ``--report``
        that is the file ``-o`` names. With ``--key-fd`` and a keys
-       directory that holds only ``cert.der`` it signs as well
+       directory that holds only ``cert.der`` it signs as well. ``bpm
+       index list`` prints the entries and ``generated_at`` of the index
+       ``--index-cert`` signed, and exits 1 with nothing on standard
+       output for another certificate, an index without its signature
+       and a namespace without an index
    * - ``t7101-bpm-tree``
      - Tree sync with a selector
    * - ``t7102-bpm-tree-sequential``

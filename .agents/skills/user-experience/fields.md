@@ -67,8 +67,11 @@ to that command brings in line.
 | Package name | `Name:` | NAME | `name` | `bpm list` | |
 | Package version | `Version:` | VERSION | `version` | `bpm list` | |
 | Where it came from | `Source:` | SOURCE | `source` | `bpm list` | |
-| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, `bpm import`, the signed index | the options `--package-digest` and `--base-digest` take it |
-| Digest of a package archive | | | `package_digest` | `bpm import`, the signed index | |
+| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, `bpm import`, `bpm index list`, the signed index | the options `--package-digest` and `--base-digest` take it |
+| Digest of a package archive | | | `package_digest` | `bpm import`, `bpm index list`, the signed index | |
+| Fingerprint of the certificate a repository index verified against | | | `index_fingerprint` | `bpm index list` | |
+| Time a repository index was written | | | `generated_at` | `bpm index list`, the signed index | |
+| Fingerprint of the key that built a package | | | `signer_fingerprint` | `bpm index list`, the signed index | |
 | Fingerprint of the publisher a package came from | | | `publisher_fingerprint` | `bpm import` | |
 | Attach points the signed metadata names | | | `attach`, of `kind`, `target`, `path`, `offset`, `symbols` and `device_classes` | `bpm import` | |
 | Serializers the signed metadata names | | | `serializers`, of `map` | `bpm import` | |

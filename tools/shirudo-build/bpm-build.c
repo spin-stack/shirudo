@@ -2590,6 +2590,8 @@ static const struct help bpm_operator_help = {
 		   "[options]\n"
 		   "       shirudo bpm import oci://<host>/<repository>:<version> "
 		   "[options]\n"
+		   "       shirudo bpm index list oci://<host>/<namespace> "
+		   "--index-cert <cert.der>\n"
 		   "       shirudo bpm tree append <package-file> <repository> "
 		   "[options]\n"
 		   "       shirudo bpm tree show <repository> --cert <cert.der> "
@@ -2627,6 +2629,8 @@ int build_bpm(int argc, const char **argv)
 		return build_bpm_push(argc - 1, argv + 1);
 	if (!strcmp(argv[1], "import"))
 		return build_bpm_import(argc - 1, argv + 1);
+	if (!strcmp(argv[1], "index"))
+		return build_bpm_index(argc - 1, argv + 1);
 	if (!strcmp(argv[1], "tree"))
 		return build_bpm_tree(argc - 1, argv + 1);
 	pr_err("bpm: '%s' is not an operator bpm command", argv[1]);

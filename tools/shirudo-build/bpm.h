@@ -118,6 +118,7 @@ int build_bpm_push(int argc, const char **argv);
 int build_bpm_tree(int argc, const char **argv);
 int build_bpm_tree_show(int argc, const char **argv);
 int build_bpm_import(int argc, const char **argv);
+int build_bpm_index(int argc, const char **argv);
 
 struct bpm_buffer;
 struct bpm_index_entry;
@@ -127,13 +128,15 @@ struct trusted_set;
 /*
  * The signed repository index beside repository: its repository, the
  * namespace's bpm-index, into out, and the entries of the one published
- * there, checked against cert, into entries. Messages start with cmd.
- * -ENOENT when the registry has no index there.
+ * there, checked against cert, into entries. document, when not NULL,
+ * keeps the checked document bytes for bpm_buffer_free(). Messages start
+ * with cmd. -ENOENT when the registry has no index there.
  */
 int build_index_repository(const char *repository, char *out, size_t out_sz);
 int build_fetch_index(struct bpm_oci_client *c, const char *repository,
 		      const char *cert, const char *cmd,
-		      struct bpm_index_entry *entries, int *n);
+		      struct bpm_index_entry *entries, int *n,
+		      struct bpm_buffer *document);
 
 /*
  * A package archive being written: members go in with tar_entry(),

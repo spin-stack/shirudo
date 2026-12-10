@@ -170,7 +170,8 @@ int build_index_repository(const char *repository, char *out, size_t out_sz)
 
 int build_fetch_index(struct bpm_oci_client *c, const char *repository,
 		      const char *cert, const char *cmd,
-		      struct bpm_index_entry *entries, int *n)
+		      struct bpm_index_entry *entries, int *n,
+		      struct bpm_buffer *document)
 {
 	struct bpm_buffer manifest = {}, payload = {}, sig = {};
 	struct bpm_descriptor *layers = NULL;
@@ -203,10 +204,8 @@ int build_fetch_index(struct bpm_oci_client *c, const char *repository,
 			dst = &sig;
 		else
 			continue;
-		if (dst->data) {
-			ret = -EINVAL;
-			goto out;
-		}
+		if (dst->data)
+			goto malformed;
 		ret = bpm_oci_url(c, repository, "blobs", layers[i].digest,
 				  url, sizeof(url));
 		if (ret)
@@ -221,10 +220,8 @@ int build_fetch_index(struct bpm_oci_client *c, const char *repository,
 			goto out;
 		}
 	}
-	if (!payload.data || !sig.data) {
-		ret = -EINVAL;
-		goto out;
-	}
+	if (!payload.data || !sig.data)
+		goto malformed;
 	if (bpm_verify_cms(payload.data, payload.len, sig.data, sig.len, cert)) {
 		pr_err("%s: the published repository index is not signed by %s",
 		       cmd, cert);
@@ -232,6 +229,18 @@ int build_fetch_index(struct bpm_oci_client *c, const char *repository,
 		goto out;
 	}
 	ret = bpm_index_parse(payload.data, payload.len, entries, n);
+	if (ret)
+		pr_err("%s: the repository index %s/%s:%s is not one bpm reads",
+		       cmd, c->registry, repository, BPM_INDEX_TAG);
+	if (!ret && document) {
+		*document = payload;
+		payload = (struct bpm_buffer){};
+	}
+	goto out;
+malformed:
+	pr_err("%s: %s/%s:%s does not hold one index document and one signature",
+	       cmd, c->registry, repository, BPM_INDEX_TAG);
+	ret = -EINVAL;
 out:
 	xfree(layers, BPM_MAX_ENTRIES * sizeof(*layers));
 	bpm_buffer_free(&manifest);
@@ -270,7 +279,7 @@ static int push_index(struct bpm_oci_client *c, const char *index_repository,
 	if (!entries)
 		return -ENOMEM;
 	ret = build_fetch_index(c, index_repository, cert, "bpm push", entries,
-				&n);
+				&n, NULL);
 	if (ret == -ENOENT && new_index) {
 		ret = 0;
 	} else if (ret == -ENOENT) {
