@@ -2595,6 +2595,8 @@ static const struct help bpm_operator_help = {
 		   "       shirudo bpm push <file.bee> <repository> [options]\n"
 		   "       shirudo bpm import oci://<host>/<repository>:<version> "
 		   "[options]\n"
+		   "       shirudo bpm index list oci://<host>/<namespace> "
+		   "--index-cert <cert.der>\n"
 		   "       shirudo bpm tree create <repository> --tree-id <id> "
 		   "[options]\n"
 		   "       shirudo bpm tree append <package> <repository> "
@@ -2646,6 +2648,10 @@ int build_bpm(int argc, const char **argv)
 	if (!strcmp(argv[1], "import")) {
 		build_cmd = "bpm import";
 		return build_bpm_import(argc - 1, argv + 1);
+	}
+	if (!strcmp(argv[1], "index")) {
+		build_cmd = "bpm index list";
+		return build_bpm_index(argc - 1, argv + 1);
 	}
 	if (!strcmp(argv[1], "tree")) {
 		if (argc >= 3 && !strcmp(argv[2], "create"))

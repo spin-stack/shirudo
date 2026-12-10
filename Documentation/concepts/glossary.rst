@@ -390,9 +390,10 @@ it.
 
    ``shirudo-build``
       The operator-only helper that the core ``shirudo`` binary executes
-      for ``build``, ``bpm build``, ``bpm push``, ``bpm tree create``,
-      ``bpm tree append``, ``bpm tree show``, ``bpm config update``,
-      ``image build``, ``image verify`` and ``keys vouch``. It links the signer, runs clang and runs ``veritysetup``.
+      for ``build``, ``bpm build``, ``bpm push``, ``bpm import``, ``bpm
+      index list``, ``bpm tree create``, ``bpm tree append``, ``bpm tree
+      show``, ``bpm config update``, ``image build``, ``image verify`` and
+      ``keys vouch``. It links the signer, runs clang and runs ``veritysetup``.
       The operator package installs it and the target package does not.
       See :doc:`/concepts/operator-and-target`.
 
