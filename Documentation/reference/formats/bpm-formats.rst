@@ -344,9 +344,17 @@ signed again, so that a policy can refuse a upatch without parsing it:
       {"name": "<upatch>", "payload_type": "bpf",
        "payload_sha256": "<hex>",
        "publisher_fingerprint": "<hex>",
+       "load_artifact": "upatches/<upatch>.upatch",
+       "unload_artifact": "upatches/<upatch>.unload.upatch",
        "attach": [
          {"kind": "kprobe", "target": "<symbol>", "path": null,
-          "offset": 0, "symbols": [], "device_classes": 0}]}]}
+          "offset": 0, "symbols": [], "device_classes": 0}],
+       "serializers": [{"map": "<map>"}],
+       "test_run": true}]}
+
+A key is added to schema 1 without a new schema number, so a reader
+ignores the keys it does not know. A key renamed or removed, or a value
+whose type or meaning changes, takes a new schema number.
 
 .. list-table::
    :header-rows: 1
@@ -379,6 +387,11 @@ signed again, so that a policy can refuse a upatch without parsing it:
    * - ``upatches[].payload_sha256``
      - SHA-256 of ``loader_insns || data``, the same before and after the
        import.
+   * - ``upatches[].load_artifact``, ``upatches[].unload_artifact``
+     - The members of the package written that hold the load and its
+       unload directive, below the package's top-level directory: the
+       values ``load_artifact`` and ``unload_artifact`` of
+       ``[upatches.tree]`` take in a Beefile (:doc:`beefile`).
    * - ``upatches[].attach``
      - The attach points of the signed attach metadata, one per program
        that attaches; empty for a Java upatch. ``kind`` is the name
@@ -389,6 +402,17 @@ signed again, so that a policy can refuse a upatch without parsing it:
        resolves their hook. ``path`` is the binary of a uprobe,
        ``offset`` the probe offset, ``symbols`` the names of a kprobe
        multi and ``device_classes`` the classes of an XDP program.
+   * - ``upatches[].serializers``
+     - One object per serializer program of the signed attach metadata,
+       ``shirudo_serialize__<map>``, with ``map``, the map it renders.
+       A serializer attaches nowhere: ``shirudo upatch map`` runs it with
+       ``BPF_PROG_TEST_RUN``. Empty for a Java upatch.
+   * - ``upatches[].test_run``
+     - ``true`` when the signed attach metadata holds a test-run
+       program, ``shirudo_test__<id>``, which attaches nowhere and which
+       the load runs once with ``BPF_PROG_TEST_RUN`` after all
+       attachments; ``false`` otherwise. :doc:`/upatches/write/attach-kinds`
+       describes both roles.
 
 Limits
 ------

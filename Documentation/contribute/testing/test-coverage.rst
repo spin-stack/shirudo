@@ -927,7 +927,9 @@ signed config image.
        the import key: each upatch keeps its payload sha256 and carries
        the import signature, the unload directives name the payloads,
        ``cert.der`` and ``build-environment.json`` name the import key,
-       and the report lists each upatch with its attach points. An index
+       and the report lists each upatch with its load and unload
+       members, its attach points, the map of its serializer and whether
+       it runs a test-run program. An index
        another key signed, a manifest the index does not pin, a
        ``cert.der`` other than ``--signer-cert``, one upatch another key
        signed, a header name other than the signed one, a upatch without
