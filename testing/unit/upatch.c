@@ -55,6 +55,81 @@ static void prog_specs_refuse_another_header_count(void)
 	EXPECT_FALSE(specs);
 }
 
+/* Metadata of one program of kind, at a target shorter than its field. */
+static void one_attach(__u8 *buf, __u32 kind, const char *target,
+		       __u64 offset)
+{
+	struct upatch_prog_entry prog;
+
+	one_raw_tracepoint(buf, 0);
+	memcpy(&prog, buf + sizeof(struct upatch_prog_metadata), sizeof(prog));
+	prog.kind = cpu_to_le32(kind);
+	prog.offset = cpu_to_le64(offset);
+	memcpy(prog.target, target, strlen(target));
+	memcpy(buf + sizeof(struct upatch_prog_metadata), &prog, sizeof(prog));
+}
+
+static void btf_hooks_carry_their_name(void)
+{
+	static const __u32 kinds[] = {
+		UPATCH_ATTACH_FENTRY, UPATCH_ATTACH_FEXIT,
+		UPATCH_ATTACH_FMOD_RET, UPATCH_ATTACH_LSM,
+		UPATCH_ATTACH_TP_BTF,
+	};
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(kinds); i++) {
+		one_attach(buf, kinds[i], "do_nanosleep", 0);
+		ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+		EXPECT_UEQ(specs[0].kind, kinds[i]);
+		EXPECT_STREQ(specs[0].target, "do_nanosleep");
+		prog_specs_free(specs, 1);
+		specs = NULL;
+	}
+}
+
+static void btf_hooks_refuse_no_name_and_an_offset(void)
+{
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+
+	one_attach(buf, UPATCH_ATTACH_FENTRY, "", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, UPATCH_ATTACH_LSM, "file_open", 8);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "", 8);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, UPATCH_ATTACH_TP_BTF, "", 0);
+	memset(buf + sizeof(struct upatch_prog_metadata) +
+	       offsetof(struct upatch_prog_entry, target), 'a',
+	       UPATCH_ATTACH_TARGET_MAX);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	EXPECT_FALSE(specs);
+}
+
+/* What a build that recorded no BTF name wrote still parses, as it did. */
+static void earlier_btf_hooks_name_none(void)
+{
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+
+	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "", 0);
+	ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+	EXPECT_UEQ(specs[0].kind, UPATCH_ATTACH_FMOD_RET);
+	EXPECT_STREQ(specs[0].target, "");
+	prog_specs_free(specs, 1);
+	specs = NULL;
+	one_attach(buf, UPATCH_ATTACH_RAW_TRACEPOINT, "", 0);
+	ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+	EXPECT_STREQ(specs[0].target, "");
+	prog_specs_free(specs, 1);
+	specs = NULL;
+	one_attach(buf, UPATCH_ATTACH_RAW_TRACEPOINT, "do_nanosleep", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+}
+
 #define KPROBE_BLOCK_LEN \
 	(sizeof(struct upatch_kprobe_targets) + \
 	 sizeof(struct upatch_kprobe_target))
@@ -586,13 +661,20 @@ static void attach_kinds_have_the_names_upatch_get_prints(void)
 		     "tcx/ingress");
 	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_EGRESS),
 		     "tcx/egress");
-	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_EGRESS + 1),
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_FENTRY), "fentry");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_FEXIT), "fexit");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_LSM), "lsm");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TP_BTF), "tp_btf");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TP_BTF + 1),
 		     "unknown");
 }
 
 static const struct unit_case cases[] = {
 	UNIT_CASE(prog_specs_take_the_signed_counts),
 	UNIT_CASE(prog_specs_refuse_another_header_count),
+	UNIT_CASE(btf_hooks_carry_their_name),
+	UNIT_CASE(btf_hooks_refuse_no_name_and_an_offset),
+	UNIT_CASE(earlier_btf_hooks_name_none),
 	UNIT_CASE(kprobe_multi_names_are_parsed_in_order),
 	UNIT_CASE(kprobe_multi_refuses_a_malformed_list),
 	UNIT_CASE(kprobe_multi_block_is_exact),

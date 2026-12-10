@@ -789,31 +789,40 @@ static bool unsupported_fmod_ret_section(const char *sec)
 }
 
 /*
- * The sections the target attaches by their BTF target alone, through
- * BPF_RAW_TRACEPOINT_OPEN or a BPF_LSM_MAC link; every other type fails
- * there.
+ * The sections whose target the signed loader looks up in the kernel's
+ * BTF: a function, an LSM hook or a tracepoint. The sleepable forms take
+ * the same attach kinds, as the uprobe ones do.
  */
-static bool default_attach_section(const char *sec)
+static const char *btf_section_target(const char *sec, __u32 *kind)
 {
-	static const char * const prefixes[] = {
-		"fentry/", "fentry.s/", "fexit/", "fexit.s/",
-		"lsm/", "lsm.s/", "tp_btf/",
+	static const struct {
+		const char *prefix;
+		__u32 kind;
+	} forms[] = {
+		{ "fentry/", UPATCH_ATTACH_FENTRY },
+		{ "fentry.s/", UPATCH_ATTACH_FENTRY },
+		{ "fexit/", UPATCH_ATTACH_FEXIT },
+		{ "fexit.s/", UPATCH_ATTACH_FEXIT },
+		{ "fmod_ret/", UPATCH_ATTACH_FMOD_RET },
+		{ "fmod_ret.s/", UPATCH_ATTACH_FMOD_RET },
+		{ "lsm/", UPATCH_ATTACH_LSM },
+		{ "lsm.s/", UPATCH_ATTACH_LSM },
+		{ "tp_btf/", UPATCH_ATTACH_TP_BTF },
 	};
 	const char *target;
 	size_t i;
 
-	if (!sec)
-		return false;
-	if (sec[0] == '?')
-		sec++;
-	for (i = 0; i < ARRAY_SIZE(prefixes); i++) {
-		target = str_after_prefix(sec, prefixes[i]);
-		if (target && *target)
-			return true;
+	for (i = 0; i < ARRAY_SIZE(forms); i++) {
+		target = str_after_prefix(sec, forms[i].prefix);
+		if (target && *target) {
+			*kind = forms[i].kind;
+			return target;
+		}
 	}
-	return false;
+	return NULL;
 }
 
+/* The kind a section names, and its target; RAW_TRACEPOINT if it names none. */
 static __u32 attach_kind_from_section(const char *sec,
 				      const char **target)
 {
@@ -845,12 +854,9 @@ static __u32 attach_kind_from_section(const char *sec,
 		return UPATCH_ATTACH_CGROUP_SKB_INGRESS;
 	if (strcmp(sec, "cgroup_skb/egress") == 0)
 		return UPATCH_ATTACH_CGROUP_SKB_EGRESS;
-	n = str_has_prefix(sec, "fmod_ret/");
-	if (n && sec[n])
-		return UPATCH_ATTACH_FMOD_RET;
-	n = str_has_prefix(sec, "fmod_ret.s/");
-	if (n && sec[n])
-		return UPATCH_ATTACH_FMOD_RET;
+	*target = btf_section_target(sec, &kind);
+	if (*target)
+		return kind;
 	if (strcmp(sec, "netfilter") == 0)
 		return UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING;
 	n = str_has_prefix(sec, "xdp/");
@@ -1820,8 +1826,7 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 			goto err_free;
 		}
 		kind = attach_kind_from_section(sec, &target);
-		if (kind == UPATCH_ATTACH_RAW_TRACEPOINT &&
-		    !default_attach_section(sec)) {
+		if (kind == UPATCH_ATTACH_RAW_TRACEPOINT) {
 			pr_err("unsupported section '%s'; supported are fentry, fexit, fmod_ret, lsm, tp_btf, kprobe, kretprobe, kprobe.multi, kretprobe.multi, uprobe[.s], uretprobe[.s], uprobe.multi[.s], uretprobe.multi[.s], cgroup_skb, netfilter, xdp/<mask>, tcx/ingress/<mask> and tcx/egress/<mask>",
 			       sec);
 			err = -EOPNOTSUPP;
@@ -1916,6 +1921,14 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 			uprobe_read_close(&rd);
 			if (err)
 				goto err_free;
+		} else if (kind_has_btf_target(kind)) {
+			if (strscpy(md->progs[i].target, target,
+				    sizeof(md->progs[i].target)) < 0) {
+				pr_err("invalid section '%s': the BTF name is longer than %u bytes",
+				       sec, UPATCH_ATTACH_TARGET_MAX - 1);
+				err = -ENAMETOOLONG;
+				goto err_free;
+			}
 		} else if (kind_is_kprobe_multi(kind)) {
 			struct build_kprobe_target *kt = &kprobe_targets[nr_kprobe_targets];
 

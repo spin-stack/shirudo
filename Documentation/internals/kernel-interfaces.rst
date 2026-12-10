@@ -239,6 +239,11 @@ where the caller is the loader.
    * - ``BPF_OBJ_GET_INFO_BY_FD``
      - On each link before it is pinned, compared as the table below
        says; a mismatch is ``attach_scope_mismatch``.
+   * - ``BPF_PROG_GET_FD_BY_ID``, ``BPF_BTF_GET_NEXT_ID``,
+       ``BPF_BTF_GET_FD_BY_ID``
+     - For each ``fentry``, ``fexit``, ``fmod_ret`` and ``lsm`` link, the
+       program behind it and the BTF object it attached to, and once per
+       load the kernel's own BTF, found among the BTF ids, below.
    * - ``BPF_OBJ_PIN``
      - Links at ``upatches/<name>/link`` or ``link_<n>``, serializer
        programs at ``serializers/<map>``, the test-run program at
@@ -283,7 +288,8 @@ numbered as in the signed attach metadata. Every call is
    * - 5: ``fmod_ret``
      - ``BPF_MODIFY_RETURN``
      - ``target_fd`` 0.
-     - A tracing link of ``BPF_MODIFY_RETURN``.
+     - A tracing link of ``BPF_MODIFY_RETURN`` at the signed function,
+       below; at any function when the entry names none.
    * - 6: netfilter
      - ``BPF_NETFILTER``
      - ``pf`` 10 (``NFPROTO_IPV6``), ``hooknum`` 0
@@ -320,6 +326,20 @@ numbered as in the signed attach metadata. Every call is
      - ``BPF_LINK_TYPE_TCX``, ``tcx.ifindex`` of the selected device and
        ``tcx.attach_type`` as signed. The device class and peer scope
        are checked again after the attach, as for kind 8.
+   * - 16, 17: ``fentry``, ``fexit`` and their ``.s`` forms
+     - None: ``BPF_RAW_TRACEPOINT_OPEN``
+     - ``raw_tracepoint.name`` 0, ``prog_fd``.
+     - A tracing link of ``BPF_TRACE_FENTRY`` or ``BPF_TRACE_FEXIT`` at
+       the signed function, below.
+   * - 18: ``lsm`` and ``lsm.s``
+     - ``BPF_LSM_MAC``
+     - ``target_fd`` 0.
+     - A tracing link of ``BPF_LSM_MAC`` at the signed hook, below.
+   * - 19: ``tp_btf``
+     - None: ``BPF_RAW_TRACEPOINT_OPEN``
+     - ``raw_tracepoint.name`` 0, ``prog_fd``.
+     - A raw tracepoint link whose ``raw_tracepoint.tp_name`` is the
+       signed tracepoint.
 
 A kprobe link's perf event comes from ``perf_event_open(2)`` with
 ``type`` read from ``/sys/bus/event_source/devices/kprobe/type``,
@@ -329,6 +349,14 @@ A kprobe link's perf event comes from ``perf_event_open(2)`` with
 the same call on the uprobe PMU, ``/sys/bus/event_source/devices/uprobe``,
 with ``config1`` the path ``/proc/self/fd/<n>`` of the target binary's
 checked descriptor and ``config2`` the recorded file offset.
+
+A tracing link's function is the one its program's
+``attach_btf_obj_id`` and ``attach_btf_id`` name, which must equal the
+link's ``target_obj_id`` and ``target_btf_id``. The object is the
+kernel's BTF or a module's, its data read with
+``BPF_OBJ_GET_INFO_BY_FD``, never from ``/sys/kernel/btf``, which the
+caller can mount over. An LSM hook's function is ``bpf_lsm_`` and the
+hook.
 
 An unload directive makes the first four calls and no others.
 

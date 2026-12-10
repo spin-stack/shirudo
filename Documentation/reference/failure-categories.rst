@@ -245,7 +245,9 @@ Categories
          metadata names: a cgroup link not at the root cgroup, a
          netfilter link outside the initial network namespace or at
          another hook or priority, a kprobe at another function or
-         offset: ``EXDEV``.
+         offset, an fentry, fexit, fmod_ret or lsm link at another
+         function or hook, a tp_btf link at another tracepoint:
+         ``EXDEV``.
        - For XDP, a load outside the initial network namespace, where a
          device's name no longer gives its index: ``EXDEV``.
        - For XDP, a link the kernel made for another device:

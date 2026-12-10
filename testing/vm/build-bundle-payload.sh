@@ -853,6 +853,46 @@ build_policy_exec_graph_fixture()
 		>"$TMP_DIR/fixtures/shirudo-test-policy-exec-graph.unload.upatch"
 }
 
+# t6116 loads basic.bpf.c signed again by the trusted key with do_exit
+# for do_nanosleep in its attach metadata: metadata that names another
+# function than the one its signed loader attaches, as a trusted signer
+# could write it.
+build_scope_fentry_fixture()
+{
+	build_fixture basic.bpf.c shirudo-test-scope-fentry "$FIXTURE_WORK/trusted"
+	python3 - "$TMP_DIR/fixtures/shirudo-test-scope-fentry.upatch" \
+		"$FIXTURE_WORK/trusted" <<'PY'
+import hashlib, pathlib, struct, subprocess, sys
+path, keys = pathlib.Path(sys.argv[1]), sys.argv[2]
+upatch = path.read_bytes()
+loader_off, loader_len, sig_off, sig_len = struct.unpack_from("<4I", upatch, 304)
+data_off, data_len = struct.unpack_from("<II", upatch, 328)
+data = bytearray(upatch[data_off:data_off + data_len])
+magic, version, directory, count = struct.unpack_from("<4sIII", data, data_len - 16)
+assert magic == b"SGTR" and version == 1
+for i in range(count):
+    tag, _, off, length = struct.unpack_from("<4sIII", data, directory + 16 * i)
+    if tag == b"UPGM":
+        break
+else:
+    raise SystemExit("no signed attach metadata")
+at = data.find(b"do_nanosleep\0", off, off + length)
+assert at >= 0, "do_nanosleep not in the attach metadata"
+data[at:at + 13] = b"do_exit".ljust(13, b"\0")
+payload = upatch[loader_off:loader_off + loader_len] + data
+sig = subprocess.run(
+    ["openssl", "cms", "-sign", "-binary", "-md", "sha512", "-nosmimecap",
+     "-nocerts", "-keyid", "-no_signing_time", "-signer", keys + "/cert.der",
+     "-inkey", keys + "/signing_key.pem", "-outform", "DER"],
+    input=payload, capture_output=True, check=True).stdout
+header = bytearray(upatch[:loader_off])
+header[272:304] = hashlib.sha256(payload).digest()
+struct.pack_into("<I", header, 316, len(sig))
+struct.pack_into("<I", header, 328, sig_off + len(sig))
+path.write_bytes(bytes(header) + upatch[loader_off:sig_off] + sig + data)
+PY
+}
+
 # t7117 installs a package a publisher whose key the target does not
 # trust built and listed in an index of its own, and its import: bpm
 # import checks both against the publisher's certificate and signs the
@@ -960,6 +1000,7 @@ queue_fixture build_fixture sleepable.bpf.c shirudo-test-sleepable "$FIXTURE_WOR
 queue_fixture build_fixture scope-netfilter.bpf.c shirudo-test-scope-netfilter "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture scope-cgroup.bpf.c shirudo-test-scope-cgroup "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture scope-kprobe.bpf.c shirudo-test-scope-kprobe "$FIXTURE_WORK/trusted"
+queue_fixture build_scope_fentry_fixture
 queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-virtual "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-conflict "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture xdp-vm.bpf.c shirudo-test-xdp-vm "$FIXTURE_WORK/trusted"
@@ -1064,7 +1105,7 @@ for xdp_name in shirudo-test-xdp-virtual shirudo-test-xdp-conflict \
 		--cert "$FIXTURE_WORK/trusted/cert.der"
 done
 
-for scope in netfilter cgroup kprobe; do
+for scope in netfilter cgroup kprobe fentry; do
 	scope_payload="$($REPO_ROOT/shirudo upatch info \
 		"$TMP_DIR/fixtures/shirudo-test-scope-$scope.upatch" --json |
 		python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"

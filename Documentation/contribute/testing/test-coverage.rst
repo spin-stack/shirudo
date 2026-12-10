@@ -270,7 +270,8 @@ signed config image.
        ``--sysroot``, an absolute link resolved there, and refuse a
        ``--uprobe-file`` no section reads
    * - ``t3008-override-metadata``
-     - kprobe override and ``fmod_ret`` attach metadata
+     - kprobe override and ``fmod_ret`` attach metadata, the function
+       included
    * - ``t3009-netfilter-metadata``
      - netfilter attach metadata
    * - ``t3010-unsupported-network-sections``
@@ -299,6 +300,10 @@ signed config image.
        input keeps it, and ``tc``, ``classifier``, ``action``,
        ``tc/*``, a tcx section without a direction or a mask and a
        malformed mask are refused
+   * - ``t3017-btf-hook-metadata``
+     - ``fentry``, ``fexit``, ``fmod_ret``, ``lsm`` and ``tp_btf``
+       sections, sleepable and ``?`` forms included, sign their kind and
+       the name after the prefix; a name past 127 bytes is refused
    * - ``t3101-target-fixtures``
      - Prebuilt fixtures load and unload, foreign and own-keyring
        fixtures are refused, a map fixture exports
@@ -684,7 +689,8 @@ signed config image.
        ``/etc/initrd-release``
    * - ``t6116-attach-scope``
      - ``attach_scope_mismatch`` in a foreign network or cgroup
-       namespace, and through a substituted PMU
+       namespace, through a substituted PMU, and for an ``fentry`` whose
+       signed metadata names another function than its loader attaches
    * - ``t6117-signed-metadata``
      - Edited attach metadata, name, map count and unload target
    * - ``t6118-foreign-entries``
@@ -928,7 +934,8 @@ signed config image.
        the import signature, the unload directives name the payloads,
        ``cert.der`` and ``build-environment.json`` name the import key,
        and the report lists each upatch with its load and unload
-       members, its attach points, the map of its serializer, whether
+       members, its attach points, the function of an ``fentry`` among
+       them, the map of its serializer, whether
        it runs a test-run program, and the helpers and kfuncs its
        programs call, each once and sorted, a kfunc whose BTF id the
        loader copies to a second call included. An index
@@ -1049,8 +1056,9 @@ signed config image.
        target whose keyring lacks the publisher's key, which refuses the
        publisher's own package and, once bpm resumes, leaves no directory
        of it. The loaded upatch carries the publisher's
-       payload sha256, the one the import's report names, and the unload
-       directive the import signed uninstalls it
+       payload sha256, the one the import's report names, the report
+       names its ``fentry`` function, and the unload directive the import
+       signed uninstalls it
    * - ``t7118-bpm-tree-scope``
      - Tree sync refuses a publication signed by a member whose scope
        in the config image does not say ``tree``, and leaves the tree
@@ -1440,7 +1448,7 @@ Coverage by area
        ``t6116``, ``t6122``, ``t6128``. Unit: ``kernel_abi``
    * - Attach kinds
      - Offline metadata: ``t3006``, ``t3007``, ``t3008``, ``t3009``,
-       ``t3010``. Loaded on a target: fentry (fixtures), ``lsm``
+       ``t3010``, ``t3017``. Loaded on a target: fentry (fixtures), ``lsm``
        (``t9101``), ``cgroup_skb`` and netfilter (``t6116``),
        ``uprobe``, ``uretprobe``, ``uprobe.multi``, ``uretprobe.multi`` and
        ``uprobe.multi.s`` (``t3107``)

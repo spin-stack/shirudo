@@ -121,12 +121,29 @@ static void a_tracing_link_names_the_kind_of_its_program(void)
 	EXPECT_TRUE(!upatch_tracing_link_kind(&info));
 }
 
+/* Refused before the kernel is asked, and with no BTF read. */
+static void only_a_tracing_link_has_a_btf_hook(void)
+{
+	struct bpf_link_info info = perf_link(BPF_PERF_EVENT_KPROBE);
+	char hook[16] = "unchanged";
+	struct btf *vmlinux = NULL;
+
+	EXPECT_EQ(upatch_tracing_link_hook(&vmlinux, &info, hook, sizeof(hook)),
+		  -EXDEV);
+	info = (struct bpf_link_info){ .type = BPF_LINK_TYPE_RAW_TRACEPOINT };
+	EXPECT_EQ(upatch_tracing_link_hook(&vmlinux, &info, hook, sizeof(hook)),
+		  -EXDEV);
+	EXPECT_TRUE(!vmlinux);
+	EXPECT_STREQ(hook, "unchanged");
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(links_of_an_absent_upatch_are_not_read),
 	UNIT_CASE(the_kinds_the_kernel_counts_skipped_runs_of_count),
 	UNIT_CASE(the_kinds_it_never_skips_or_never_counts_do_not),
 	UNIT_CASE(a_kprobe_link_adds_what_it_counts_itself),
 	UNIT_CASE(a_tracing_link_names_the_kind_of_its_program),
+	UNIT_CASE(only_a_tracing_link_has_a_btf_hook),
 	{}
 };
 

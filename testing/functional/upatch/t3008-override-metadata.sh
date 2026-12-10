@@ -77,8 +77,8 @@ test_expect_success 'kprobe override records kprobe target metadata' '
 	"$CHECK" "$WORK/kprobe-override.upatch" kprobe-override
 '
 
-test_expect_success 'fmod_ret records BPF_MODIFY_RETURN metadata' '
-	"$CHECK" "$WORK/fmod-ret.upatch" fmod-ret
+test_expect_success 'fmod_ret records its function in BPF_MODIFY_RETURN metadata' '
+	"$CHECK" "$WORK/fmod-ret.upatch" fmod-ret bpf_modify_return_test
 '
 
 test_done
