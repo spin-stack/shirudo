@@ -546,7 +546,10 @@ the registry. In order, it:
    it, and the other way round. A load must carry a signed name, its
    header must name it as the signed one does, since a target refuses a
    load whose two names differ, and no two loads of the package may
-   carry one name.
+   carry one name. It reads the helpers and kfuncs the programs of each
+   load call, and refuses a load that calls a helper this
+   ``shirudo-build`` has no name for or a kfunc that its loader looks
+   up by no name.
 #. Signs each load again with the key on ``--key-fd`` or the key of
    ``--keys-dir``, else
    ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``, and signs a new
