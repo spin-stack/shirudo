@@ -134,7 +134,9 @@ program with that BTF id as its attach target. shirudo then calls
 BTF id the program carries. A function that is not in the target's BTF,
 often because the compiler inlined it, fails inside the loader, as
 ``verifier_rejected`` in phase ``payload_load``, and never reaches the
-attach step.
+attach step. The signed attach metadata records the function, which
+``bpm import`` reports, as it does for ``fmod_ret``, ``lsm`` and
+``tp_btf``.
 
 ``fentry.s`` and ``fexit.s`` declare sleepable programs. The kernel admits
 them only on functions it allows to sleep in: system call entry points
@@ -921,12 +923,16 @@ signed metadata:
    * - ``uprobe.multi``, ``uretprobe.multi``
      - a uprobe multi link with as many offsets as recorded and the same
        direction
-   * - ``fmod_ret``
-     - a tracing link with attach type ``BPF_MODIFY_RETURN``
+   * - ``fentry``, ``fexit``, ``fmod_ret``, ``lsm``
+     - a tracing link with attach type ``BPF_TRACE_FENTRY``,
+       ``BPF_TRACE_FEXIT``, ``BPF_MODIFY_RETURN`` or ``BPF_LSM_MAC``
    * - ``tcx/ingress``, ``tcx/egress``
      - a tcx link on the selected device's ifindex, in the signed
        direction
-   * - ``fentry``, ``fexit``, ``lsm``, ``tp_btf``
+   * - ``tp_btf``
+     - a raw tracepoint link
+   * - ``raw_tracepoint``, an ``fentry``, ``fexit``, ``lsm`` or
+       ``tp_btf`` entry that records no name
      - a tracing or raw tracepoint link
 
 On a mismatch shirudo closes the link, which detaches it, removes the pins

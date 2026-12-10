@@ -270,7 +270,8 @@ signed config image.
        ``--sysroot``, an absolute link resolved there, and refuse a
        ``--uprobe-file`` no section reads
    * - ``t3008-override-metadata``
-     - kprobe override and ``fmod_ret`` attach metadata
+     - kprobe override and ``fmod_ret`` attach metadata, the function
+       included
    * - ``t3009-netfilter-metadata``
      - netfilter attach metadata
    * - ``t3010-unsupported-network-sections``
@@ -299,6 +300,10 @@ signed config image.
        input keeps it, and ``tc``, ``classifier``, ``action``,
        ``tc/*``, a tcx section without a direction or a mask and a
        malformed mask are refused
+   * - ``t3017-btf-hook-metadata``
+     - ``fentry``, ``fexit``, ``fmod_ret``, ``lsm`` and ``tp_btf``
+       sections, sleepable and ``?`` forms included, sign their kind and
+       the name after the prefix; a name past 127 bytes is refused
    * - ``t3101-target-fixtures``
      - Prebuilt fixtures load and unload, foreign and own-keyring
        fixtures are refused, a map fixture exports
@@ -928,7 +933,8 @@ signed config image.
        the import signature, the unload directives name the payloads,
        ``cert.der`` and ``build-environment.json`` name the import key,
        and the report lists each upatch with its load and unload
-       members, its attach points, the map of its serializer, whether
+       members, its attach points, the function of an ``fentry`` among
+       them, the map of its serializer, whether
        it runs a test-run program, and the helpers and kfuncs its
        programs call, each once and sorted, a kfunc whose BTF id the
        loader copies to a second call included. An index
@@ -1440,7 +1446,7 @@ Coverage by area
        ``t6116``, ``t6122``, ``t6128``. Unit: ``kernel_abi``
    * - Attach kinds
      - Offline metadata: ``t3006``, ``t3007``, ``t3008``, ``t3009``,
-       ``t3010``. Loaded on a target: fentry (fixtures), ``lsm``
+       ``t3010``, ``t3017``. Loaded on a target: fentry (fixtures), ``lsm``
        (``t9101``), ``cgroup_skb`` and netfilter (``t6116``),
        ``uprobe``, ``uretprobe``, ``uprobe.multi``, ``uretprobe.multi`` and
        ``uprobe.multi.s`` (``t3107``)

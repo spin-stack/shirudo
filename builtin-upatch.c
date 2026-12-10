@@ -1259,8 +1259,8 @@ static int prog_attach_perf_event(int prog_fd, int perf_fd)
 }
 
 /*
- * UPATCH_ATTACH_RAW_TRACEPOINT is the kind of every program the builder
- * gave none of its own: fentry, fexit, lsm and tp_btf. The link says which.
+ * UPATCH_ATTACH_RAW_TRACEPOINT is the kind of an fentry, fexit, lsm or
+ * tp_btf program whose metadata records no name. The link says which.
  */
 static const char *link_kind_name(const struct prog_spec *spec, int link_fd)
 {
@@ -1414,8 +1414,14 @@ static int prog_attach_for_spec(int prog_fd,
 	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
 		return prog_attach_cgroup_skb(prog_fd,
 					      BPF_CGROUP_INET_EGRESS);
+	case UPATCH_ATTACH_FENTRY:
+	case UPATCH_ATTACH_FEXIT:
+	case UPATCH_ATTACH_TP_BTF:
+		return prog_attach_raw_tp(prog_fd);
 	case UPATCH_ATTACH_FMOD_RET:
 		return prog_attach_btf_link(prog_fd, BPF_MODIFY_RETURN);
+	case UPATCH_ATTACH_LSM:
+		return prog_attach_btf_link(prog_fd, BPF_LSM_MAC);
 	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
 		return prog_attach_netfilter_ipv6_pre_routing(prog_fd);
 	case UPATCH_ATTACH_UPROBE_MULTI:
@@ -1445,6 +1451,21 @@ static int prog_attach_for_spec(int prog_fd,
 
 /* The root of the unified cgroup hierarchy. */
 #define ROOT_CGROUP_ID		1ULL
+
+/* The attach type of a tracing link of an fentry, fexit, fmod_ret or lsm spec. */
+static __u32 tracing_attach_type(__u32 kind)
+{
+	switch (kind) {
+	case UPATCH_ATTACH_FENTRY:
+		return BPF_TRACE_FENTRY;
+	case UPATCH_ATTACH_FEXIT:
+		return BPF_TRACE_FEXIT;
+	case UPATCH_ATTACH_LSM:
+		return BPF_LSM_MAC;
+	default:
+		return BPF_MODIFY_RETURN;
+	}
+}
 
 /*
  * The site a kprobe, uprobe, cgroup or netfilter program attaches at is
@@ -1536,11 +1557,16 @@ static int link_matches_spec(int link_fd,
 		    !!(info.kprobe_multi.flags & BPF_F_KPROBE_MULTI_RETURN) != ret)
 			return -EXDEV;
 		return 0;
+	case UPATCH_ATTACH_FENTRY:
+	case UPATCH_ATTACH_FEXIT:
 	case UPATCH_ATTACH_FMOD_RET:
+	case UPATCH_ATTACH_LSM:
 		if (info.type != BPF_LINK_TYPE_TRACING ||
-		    info.tracing.attach_type != BPF_MODIFY_RETURN)
+		    info.tracing.attach_type != tracing_attach_type(spec->kind))
 			return -EXDEV;
 		return 0;
+	case UPATCH_ATTACH_TP_BTF:
+		return info.type == BPF_LINK_TYPE_RAW_TRACEPOINT ? 0 : -EXDEV;
 	default:
 		if (info.type != BPF_LINK_TYPE_RAW_TRACEPOINT &&
 		    info.type != BPF_LINK_TYPE_TRACING)
