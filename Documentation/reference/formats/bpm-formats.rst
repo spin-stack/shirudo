@@ -389,7 +389,9 @@ signed again, so that a policy can refuse a upatch without parsing it:
          {"kind": "kprobe", "target": "<symbol>", "path": null,
           "offset": 0, "symbols": [], "device_classes": 0}],
        "serializers": [{"map": "<map>"}],
-       "test_run": true}]}
+       "test_run": true,
+       "helpers": ["bpf_map_lookup_elem"],
+       "kfuncs": ["bpf_rcu_read_lock"]}]}
 
 A key is added to schema 1 without a new schema number, so a reader
 ignores the keys it does not know. A key renamed or removed, or a value
@@ -452,6 +454,28 @@ whose type or meaning changes, takes a new schema number.
        the load runs once with ``BPF_PROG_TEST_RUN`` after all
        attachments; ``false`` otherwise. :doc:`/upatches/write/attach-kinds`
        describes both roles.
+   * - ``upatches[].helpers``
+     - The BPF helpers the programs of the load call, each once, in byte
+       order: ``bpf_`` and the name the uapi ``bpf.h`` of
+       ``vendor/libbpf`` gives the helper's id, as
+       ``bpf_map_lookup_elem`` or ``bpf_probe_write_user``. Every
+       program counts, those that attach nowhere too. ``bpm import``
+       refuses a load that calls an id its ``bpf.h`` does not name.
+       Empty for a Java upatch.
+   * - ``upatches[].kfuncs``
+     - The kfuncs the programs of the load call, each once, in byte
+       order, by the name the loader looks each up by in the kernel's
+       BTF. ``bpm import`` refuses a load with a kfunc call that the
+       loader looks up by no name. A call of another function of the
+       program is in neither list. Empty for a Java upatch.
+
+``bpm import`` reads ``helpers`` and ``kfuncs`` from the instructions
+of each program as the signed data holds them, before the loader runs.
+The loader ``shirudo build`` writes with libbpf's gen_loader changes
+only the kfunc calls of a program before it loads it, to the BTF id it
+looked up. ``bpm import`` does not check that a publisher's loader is
+such a loader: one the publisher wrote itself can rewrite a program
+before the load and call a helper that neither list names.
 
 Limits
 ------
