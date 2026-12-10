@@ -6,7 +6,8 @@
 # under /var/lib/shirudo/keys holds the own-keyring certificate, the
 # runtime image holds the primary alone, and the two part as soon as no
 # config image answers for the set: status is the one command that still
-# runs there, and it reports the runtime image's set.
+# runs there, and it reports the runtime image's set. The primary it
+# reports present is that set's, and stays so with the copy out of sight.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -47,7 +48,8 @@ mount --bind /run/shirudo/runtime "$W/run/shirudo/runtime"
 mount --bind "$SUB" "$W/run/shirudo/config"
 mount --rbind "$W/run" /run
 test -e "/var/lib/shirudo/keys/trusted/$OWN_FP.der"
-"$RUNTIME" status --json >"$W/unreadable.json" 2>"$W/unreadable.err"
+[ "\$1" != no-copy ] || mount -t tmpfs none /var/lib/shirudo/keys
+"$RUNTIME" status --json >"$W/\$1.json" 2>"$W/\$1.err"
 EOF
 
 test_expect_success 'the writable copy holds a member the runtime image does not' '
@@ -68,11 +70,12 @@ certs = status["certs"]
 assert len(certs) == 2, certs
 assert any(cert["fingerprint"] == sys.argv[2] for cert in certs), certs
 assert status["certs_enrolled"] == 2, status["certs_enrolled"]
+assert status["cert_present"] is True, status["cert_present"]
 PY
 '
 
 test_expect_success 'status reports the runtime image set with no readable config' '
-	unshare -m sh "$W/run.sh" &&
+	unshare -m sh "$W/run.sh" unreadable &&
 	python3 - "$W/unreadable.json" "$OWN_FP" <<"PY"
 import json
 import sys
@@ -86,6 +89,24 @@ assert certs[0]["primary"] is True, certs
 assert all(cert["fingerprint"] != sys.argv[2] for cert in certs), certs
 assert status["certs_unvouched"] == 0, status["certs_unvouched"]
 assert status["certs_enrolled"] == 2, status["certs_enrolled"]
+assert status["cert_present"] is True, status["cert_present"]
+PY
+'
+
+test_expect_success 'status reports the primary of that set present without the writable copy' '
+	unshare -m sh "$W/run.sh" no-copy &&
+	python3 - "$W/no-copy.json" <<"PY"
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as report:
+    status = json.load(report)
+assert status["config"]["error"] == "Structure needs cleaning", status["config"]
+certs = status["certs"]
+assert len(certs) == 1, certs
+assert certs[0]["primary"] is True, certs
+assert status["cert_present"] is True, status["cert_present"]
+assert status["assets"]["cert"] is True, status["assets"]
 PY
 '
 

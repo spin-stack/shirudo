@@ -31,9 +31,10 @@ Description
 ``status`` reads the state of the host without changing it and prints a
 report. The roles come from what is present:
 
-- target: the certificate (:doc:`init` lists its path), the pinned LSM
-  link ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that
-  ``init`` froze
+- target: the runtime image's certificate
+  ``/run/shirudo/runtime/keys/cert.der``, the pinned LSM link
+  ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that ``init``
+  froze
 - operator: ``/var/lib/shirudo/keys/signing_key.pem``
 
 The report shows seven conditions, each ``OK``, ``WARN`` or ``ALERT``:
