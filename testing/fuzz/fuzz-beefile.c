@@ -34,6 +34,11 @@ int build_bpm_import(int argc, const char **argv)
 	return -ENOSYS;
 }
 
+int build_bpm_index(int argc, const char **argv)
+{
+	return -ENOSYS;
+}
+
 int build_check_keys(const char *pkey, const char *cert)
 {
 	return -ENOSYS;

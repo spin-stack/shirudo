@@ -4,6 +4,7 @@
  *
  * `bpm import`: check a publisher's package against the publisher's signed
  * index and certificate, then sign its upatches again with another key.
+ * `bpm index list` prints what that index lists, checked the same way.
  */
 
 #include <errno.h>
@@ -242,7 +243,7 @@ static int import_parse(struct bpm_import *im, int argc, const char **argv)
 	return 0;
 }
 
-static int cert_fingerprint(const char *path,
+static int cert_fingerprint(const char *cmd, const char *path,
 			    char out[IMPORT_FINGERPRINT_LEN])
 {
 	__u8 digest[CRYPTO_SHA256_LEN];
@@ -250,7 +251,7 @@ static int cert_fingerprint(const char *path,
 	int ret;
 
 	if (cert_read_file(path, &cert)) {
-		pr_err("bpm import: cannot read the certificate %s", path);
+		pr_err("%s: cannot read the certificate %s", cmd, path);
 		return -ENOENT;
 	}
 	ret = cert_pubkey_digest(&cert, digest);
@@ -278,9 +279,9 @@ static int import_keys(struct bpm_import *im)
 		im->pkey = im->pkey_path;
 	if (build_check_keys(im->pkey, im->cert))
 		return -EACCES;
-	ret = cert_fingerprint(im->cert, im->fingerprint);
+	ret = cert_fingerprint("bpm import", im->cert, im->fingerprint);
 	if (!ret)
-		ret = cert_fingerprint(im->signer_cert,
+		ret = cert_fingerprint("bpm import", im->signer_cert,
 				       im->publisher_fingerprint);
 	return ret;
 }
@@ -326,7 +327,7 @@ static int import_find_entry(struct bpm_import *im, struct bpm_oci_client *c)
 	if (!entries)
 		return -ENOMEM;
 	ret = build_fetch_index(c, index_repository, im->index_cert,
-				"bpm import", entries, &n);
+				"bpm import", entries, &n, NULL);
 	if (ret == -ENOENT)
 		pr_err("bpm import: %s/%s:%s does not exist", c->registry,
 		       index_repository, BPM_INDEX_TAG);
@@ -1156,4 +1157,217 @@ int build_bpm_import(int argc, const char **argv)
 out:
 	xfree(im, sizeof(*im));
 	return ret;
+}
+
+/* Room for the generated_at of an index, its NUL included. */
+#define INDEX_TIME_MAX		64
+#define INDEX_EXAMPLES							\
+	"Examples:\n"							\
+	"  shirudo bpm index list oci://quay.io/namespace "		\
+	"--index-cert publisher-index.der"
+
+enum index_list_opt {
+	INDEX_LIST_INDEX_CERT,
+};
+
+static const struct opt_spec index_list_opts[] = {
+	[INDEX_LIST_INDEX_CERT] = { "--index-cert", 0, 0, "<cert.der>",
+		"the certificate of the publisher's repository index" },
+};
+
+static const struct help_section index_list_sections[] = {
+	HELP_OPTIONS("options:", index_list_opts),
+};
+
+static const struct help index_list_help = {
+	.usage	    = "shirudo bpm index list oci://<host>/<namespace> "
+		      "--index-cert <cert.der>",
+	.summary    = "Fetch <namespace>/bpm-index:stable, refuse it unless "
+		      "--index-cert signed it,\nas bpm import does, and print "
+		      "the packages it lists as one JSON object.\nIt takes no "
+		      "key and writes nothing.",
+	.sections   = index_list_sections,
+	.n_sections = ARRAY_SIZE(index_list_sections),
+	.footer	    = INDEX_EXAMPLES,
+};
+
+static const struct help_item index_subcmds[] = {
+	{ "list", "print the packages another publisher's signed index lists" },
+};
+
+static const struct help index_help = {
+	.usage	    = "shirudo bpm index list oci://<host>/<namespace> "
+		      "--index-cert <cert.der>",
+	.summary    = "Read the signed repository index of another publisher.",
+	.sections   = (const struct help_section[]) {
+		HELP_ITEMS("subcommands:", index_subcmds),
+	},
+	.n_sections = 1,
+	.footer	    = INDEX_EXAMPLES,
+};
+
+/* The repository of the index of oci://<host>/<namespace>, c its client. */
+static int index_repository_of(const char *reference,
+			       struct bpm_oci_client *c, char *repository,
+			       size_t cap)
+{
+	char index[PATH_MAX];
+
+	if (strsprintf(index, sizeof(index), "%s/%s", reference,
+		       BPM_INDEX_REPOSITORY_NAME) < 0 ||
+	    bpm_oci_parse_push_repo(index, c, repository, cap) ||
+	    !strchr(repository, '/')) {
+		pr_err("bpm index list: %s is not oci://<host>/<namespace>",
+		       reference);
+		return -EINVAL;
+	}
+	return 0;
+}
+
+static void index_listing_entry(struct json_emit *e,
+				const struct bpm_index_entry *entry)
+{
+	json_obj_value_open(e);
+	json_kv_string_lossy(e, "name", entry->name);
+	json_kv_string_lossy(e, "version", entry->version);
+	json_kv_string_lossy(e, "repository", entry->repository);
+	json_kv_string_lossy(e, "manifest_digest", entry->manifest_digest);
+	json_kv_string_lossy(e, "package_digest", entry->package_digest);
+	json_kv_int(e, "package_size", entry->package_size);
+	if (entry->signer[0])
+		json_kv_string_lossy(e, "signer_fingerprint", entry->signer);
+	else
+		json_kv_null(e, "signer_fingerprint");
+	json_obj_close(e);
+}
+
+/*
+ * The entries bpm_index_parse() read from document, with the time the
+ * document says it was written, which the target does not read.
+ */
+static int index_listing(struct json_emit *e, const char *fingerprint,
+			 const struct bpm_buffer *document,
+			 const struct bpm_index_entry *entries, int n)
+{
+	char generated_at[INDEX_TIME_MAX] = "";
+	struct json_field root[] = {
+		{ .key = "generated_at", .type = JSON_T_STRING,
+		  .dst = generated_at, .dst_cap = sizeof(generated_at) },
+	};
+
+	if (json_parse((const char *)document->data, document->len, root,
+		       ARRAY_SIZE(root))) {
+		pr_err("bpm index list: the generated_at of the repository index is not a string of fewer than %d bytes",
+		       INDEX_TIME_MAX);
+		return -EINVAL;
+	}
+	json_obj_open(e);
+	json_kv_int(e, "schema", 1);
+	json_kv_string(e, "index_fingerprint", fingerprint);
+	if (root[0].seen)
+		json_kv_string_lossy(e, "generated_at", generated_at);
+	else
+		json_kv_null(e, "generated_at");
+	json_arr_open(e, "packages");
+	for (int i = 0; i < n; i++)
+		index_listing_entry(e, &entries[i]);
+	json_arr_close(e);
+	json_obj_close(e);
+	return e->err;
+}
+
+static int index_list_print(const char *reference, const char *index_cert)
+{
+	struct bpm_oci_client c __cleanup(bpm_oci_client_clear) = {};
+	struct json_emit e = { .max = IMPORT_REPORT_MAX };
+	char fingerprint[IMPORT_FINGERPRINT_LEN];
+	char repository[BPM_MAX_ENDPOINT];
+	struct bpm_buffer document = {};
+	struct bpm_index_entry *entries;
+	int n = 0, ret;
+
+	ret = cert_fingerprint("bpm index list", index_cert, fingerprint);
+	if (!ret)
+		ret = index_repository_of(reference, &c, repository,
+					  sizeof(repository));
+	if (ret)
+		return ret;
+	entries = xcalloc(BPM_MAX_ENTRIES, sizeof(*entries));
+	if (!entries)
+		return -ENOMEM;
+	ret = build_fetch_index(&c, repository, index_cert, "bpm index list",
+				entries, &n, &document);
+	if (ret == -ENOENT)
+		pr_err("bpm index list: %s/%s:%s does not exist", c.registry,
+		       repository, BPM_INDEX_TAG);
+	if (!ret)
+		ret = index_listing(&e, fingerprint, &document, entries, n);
+	if (!ret)
+		printf("%.*s\n", (int)e.len, e.buf);
+	xfree(e.buf, e.cap);
+	bpm_buffer_free(&document);
+	xfree(entries, BPM_MAX_ENTRIES * sizeof(*entries));
+	return ret;
+}
+
+static int index_list(int argc, const char **argv)
+{
+	const char *reference = NULL, *index_cert = NULL;
+	struct opt_parser p;
+	int opt, ret;
+
+	OPT_INIT(&p, "bpm index list", index_list_opts, &index_list_help,
+		 argc, argv, 1);
+	for (opt = opt_next(&p); opt != OPT_END; opt = opt_next(&p)) {
+		switch (opt) {
+		case INDEX_LIST_INDEX_CERT:
+			index_cert = p.value;
+			break;
+		case OPT_ARG:
+			if (reference) {
+				opt_usage(&p, "unexpected argument '%s'",
+					  p.value);
+				return EXIT_USAGE;
+			}
+			reference = p.value;
+			break;
+		case OPT_DONE:
+			return 0;
+		default:
+			return EXIT_USAGE;
+		}
+	}
+	if (!reference || !index_cert) {
+		opt_usage(&p, "takes oci://<host>/<namespace> and --index-cert");
+		return EXIT_USAGE;
+	}
+	if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
+		return -EIO;
+	ret = index_list_print(reference, index_cert);
+	curl_global_cleanup();
+	return ret;
+}
+
+int build_bpm_index(int argc, const char **argv)
+{
+	int ret;
+
+	if (argc < 2 || is_help(argv[1])) {
+		print_help(&index_help);
+		return argc < 2 ? EXIT_USAGE : 0;
+	}
+	if (is_list_cmds(argv[1])) {
+		print_subcmd_list(index_subcmds, ARRAY_SIZE(index_subcmds));
+		return 0;
+	}
+	if (strcmp(argv[1], "list")) {
+		pr_err("bpm index: '%s' is not a subcommand", argv[1]);
+		return EXIT_USAGE;
+	}
+	ret = index_list(argc - 1, argv + 1);
+	if (ret == EXIT_USAGE)
+		return EXIT_USAGE;
+	if (ret < 0)
+		pr_err("bpm index list: %s", strerror(-ret));
+	return ret ? 1 : 0;
 }
