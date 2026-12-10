@@ -320,6 +320,18 @@ numbered as in the signed attach metadata. Every call is
      - ``BPF_LINK_TYPE_TCX``, ``tcx.ifindex`` of the selected device and
        ``tcx.attach_type`` as signed. The device class and peer scope
        are checked again after the attach, as for kind 8.
+   * - 16, 17: ``fentry``, ``fexit`` and their ``.s`` forms
+     - None: ``BPF_RAW_TRACEPOINT_OPEN``
+     - ``raw_tracepoint.name`` 0, ``prog_fd``.
+     - A tracing link of ``BPF_TRACE_FENTRY`` or ``BPF_TRACE_FEXIT``.
+   * - 18: ``lsm`` and ``lsm.s``
+     - ``BPF_LSM_MAC``
+     - ``target_fd`` 0.
+     - A tracing link of ``BPF_LSM_MAC``.
+   * - 19: ``tp_btf``
+     - None: ``BPF_RAW_TRACEPOINT_OPEN``
+     - ``raw_tracepoint.name`` 0, ``prog_fd``.
+     - A raw tracepoint link.
 
 A kprobe link's perf event comes from ``perf_event_open(2)`` with
 ``type`` read from ``/sys/bus/event_source/devices/kprobe/type``,

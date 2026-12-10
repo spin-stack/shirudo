@@ -715,6 +715,14 @@ const char *upatch_attach_kind_name(__u32 kind)
 		return "tcx/ingress";
 	case UPATCH_ATTACH_TCX_EGRESS:
 		return "tcx/egress";
+	case UPATCH_ATTACH_FENTRY:
+		return "fentry";
+	case UPATCH_ATTACH_FEXIT:
+		return "fexit";
+	case UPATCH_ATTACH_LSM:
+		return "lsm";
+	case UPATCH_ATTACH_TP_BTF:
+		return "tp_btf";
 	default:
 		return "unknown";
 	}
@@ -967,10 +975,21 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 				goto out;
 			continue;
 		case UPATCH_ATTACH_FMOD_RET:
-			spec->kind = kind;
-			if (prog.target[0] || prog.offset)
+		case UPATCH_ATTACH_FENTRY:
+		case UPATCH_ATTACH_FEXIT:
+		case UPATCH_ATTACH_LSM:
+		case UPATCH_ATTACH_TP_BTF:
+			if (prog.offset)
 				goto out;
-			continue;
+			/*
+			 * An fmod_ret entry may name no function, and its
+			 * link is held to the attach type alone.
+			 */
+			if (kind == UPATCH_ATTACH_FMOD_RET && !prog.target[0]) {
+				spec->kind = kind;
+				continue;
+			}
+			break;
 		case UPATCH_ATTACH_KPROBE:
 		case UPATCH_ATTACH_KRETPROBE:
 			break;

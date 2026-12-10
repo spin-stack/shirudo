@@ -62,6 +62,31 @@ static int expect_attach(const struct upatch *u, __u32 kind,
 	return 0;
 }
 
+/* The modes of the kinds whose target is a name in the kernel's BTF. */
+static const struct {
+	const char *mode;
+	__u32 kind;
+} btf_hooks[] = {
+	{ "fentry", UPATCH_ATTACH_FENTRY },
+	{ "fexit", UPATCH_ATTACH_FEXIT },
+	{ "fmod-ret", UPATCH_ATTACH_FMOD_RET },
+	{ "lsm", UPATCH_ATTACH_LSM },
+	{ "tp-btf", UPATCH_ATTACH_TP_BTF },
+};
+
+static bool btf_hook_mode(const char *mode, __u32 *kind)
+{
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(btf_hooks); i++) {
+		if (strcmp(mode, btf_hooks[i].mode) == 0) {
+			*kind = btf_hooks[i].kind;
+			return true;
+		}
+	}
+	return false;
+}
+
 static int expect_serializer(const struct upatch *u)
 {
 	struct upatch_prog_entry progs[2];
@@ -312,10 +337,11 @@ int main(int argc, char **argv)
 {
 	struct upatch u;
 	const char *mode = "serializer";
+	__u32 hook_kind;
 	int ret;
 
 	if (argc < 2 || argc > 6)
-		return fail("usage: test-upatch-prog-metadata <file.upatch> [mode [names | path names | path pattern count]]");
+		return fail("usage: test-upatch-prog-metadata <file.upatch> [mode [target | names | path names | path pattern count]]");
 	if (argc >= 3)
 		mode = argv[2];
 
@@ -336,9 +362,8 @@ int main(int argc, char **argv)
 	} else if (strcmp(mode, "kprobe-override") == 0) {
 		ret = expect_attach(&u, UPATCH_ATTACH_KPROBE,
 				    "bpf_modify_return_test", 0);
-	} else if (strcmp(mode, "fmod-ret") == 0) {
-		ret = expect_attach(&u, UPATCH_ATTACH_FMOD_RET,
-				    NULL, 0);
+	} else if (btf_hook_mode(mode, &hook_kind) && argc == 4) {
+		ret = expect_attach(&u, hook_kind, argv[3], 0);
 	} else if (strcmp(mode, "netfilter-ipv6-pre-routing") == 0) {
 		ret = expect_attach(&u,
 				    UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING,
