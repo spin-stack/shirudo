@@ -5,15 +5,16 @@
 :page-type: Reference
 :audience: Operators, upatch authors
 
-shirudo bpm import
-==================
+shirudo bpm import and index list
+=================================
 
 Check a package another publisher pushed and sign it again with your
-key.
+key, and list what a publisher's signed index offers.
 
 Runs on: operator host, through the ``shirudo-build`` helper. Requires:
-the publisher's index and signing certificates, and your signing key and
-certificate. Changes measured state: no.
+the publisher's index certificate and, for ``import``, its signing
+certificate and your signing key and certificate. Changes measured
+state: no.
 
 Usage
 -----
@@ -23,11 +24,15 @@ Usage
    shirudo bpm import oci://<registry>/<repository>:<version> --package-digest sha256:<manifest>
                       --index-cert <cert.der> --signer-cert <cert.der> --output <file.bee>
                       [--keys-dir <dir>] [--key-fd <n>] [--report <path>]
+   shirudo bpm index list oci://<registry>/<namespace> --index-cert <cert.der>
 
 ``-o`` is ``--output``.
 
 Description
 -----------
+
+import
+~~~~~~
 
 ``import`` takes a package another publisher pushed, checks it against
 that publisher's signed index and certificate, and signs its upatches
@@ -69,6 +74,26 @@ are yours to choose: a key of their own keeps imported upatches apart
 from the ones you build. Options take the value as the next argument or
 after ``=``.
 
+index list
+~~~~~~~~~~
+
+``index list`` prints what a publisher's signed index lists, so that you
+can choose the version and the ``--package-digest`` of an ``import``
+before you run it. It fetches ``<namespace>/bpm-index:stable`` of
+``oci://<registry>/<namespace>`` and refuses it unless ``--index-cert``
+signed it, as the first step of ``import`` does. It takes no key, runs
+as a normal user and writes nothing, to the registry or to a file. It
+reads the registry variables that ``import`` reads.
+
+It prints one JSON object and a newline, the listing of
+:ref:`bpm-index-listing`. A refusal prints nothing on standard output
+and ``bpm index list: <error>`` on standard error, after a message that
+names what does not match: ``the published repository index is not
+signed by <certificate>`` for an index another key signed,
+``<registry>/<namespace>/bpm-index:stable does not hold one index
+document and one signature`` for a manifest without the signature
+layer, and ``does not exist`` for a namespace without an index.
+
 Exit status
 -----------
 
@@ -89,8 +114,8 @@ Exit status
    * - 127
      - ``shirudo`` cannot execute ``shirudo-build``.
 
-Example
--------
+Examples
+--------
 
 Import version 1.0.0 of a package another publisher pushed, verified
 against that publisher's index and signing certificates, and sign it
@@ -99,6 +124,13 @@ with your key:
 .. code-block:: console
 
    operator$ shirudo bpm import oci://quay.io/vendor/kernel-obs:1.0.0 --package-digest sha256:<manifest> --index-cert vendor-index.der --signer-cert vendor.der --keys-dir ~/shirudo-keys -o kernel-obs-1.0.0.bee --report kernel-obs.json
+
+List the packages that publisher's index holds, with the manifest digest
+of each, before you import one:
+
+.. code-block:: console
+
+   operator$ shirudo bpm index list oci://quay.io/vendor --index-cert vendor-index.der
 
 Related
 -------

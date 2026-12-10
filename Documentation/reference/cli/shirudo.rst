@@ -206,10 +206,11 @@ Operator helper
 ~~~~~~~~~~~~~~~
 
 ``build``, ``keys vouch``, ``image build``, ``image verify``, ``bpm
-build``, ``bpm push``, ``bpm tree create``, ``bpm tree append``, ``bpm
-tree merge``, ``bpm tree show`` and ``bpm config update`` run in the
-separate ``shirudo-build`` binary, which the operator package installs.
-``shirudo`` executes the first of these:
+build``, ``bpm push``, ``bpm import``, ``bpm index list``, ``bpm tree
+create``, ``bpm tree append``, ``bpm tree merge``, ``bpm tree show`` and
+``bpm config update`` run in the separate ``shirudo-build`` binary,
+which the operator package installs. ``shirudo`` executes the first of
+these:
 
 #. ``$SHIRUDO_BUILD``. An empty value is refused.
 #. The path compiled in from ``libexecdir``:
