@@ -194,6 +194,14 @@ static inline bool kind_is_kprobe_multi(__u32 kind)
 	return kind == UPATCH_ATTACH_KPROBE_MULTI || kind == UPATCH_ATTACH_KRETPROBE_MULTI;
 }
 
+/* The kinds whose target the signed loader looks up in the kernel's BTF. */
+static inline bool kind_has_btf_target(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_FENTRY || kind == UPATCH_ATTACH_FEXIT ||
+	       kind == UPATCH_ATTACH_FMOD_RET || kind == UPATCH_ATTACH_LSM ||
+	       kind == UPATCH_ATTACH_TP_BTF;
+}
+
 static inline bool kind_is_tcx(__u32 kind)
 {
 	return kind == UPATCH_ATTACH_TCX_INGRESS || kind == UPATCH_ATTACH_TCX_EGRESS;
@@ -221,6 +229,9 @@ bool policy_path_valid(const char *path, size_t size);
  * pattern for name_glob_match(), else NULL: the path then names one file.
  */
 const char *policy_path_pattern(const char *path);
+
+/* The name of an attach kind as `upatch get` prints it, or "unknown". */
+const char *upatch_attach_kind_name(__u32 kind);
 
 /*
  * Whether the len bytes at sym can be one name of a kprobe multi target:

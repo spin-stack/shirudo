@@ -1258,48 +1258,9 @@ static int prog_attach_perf_event(int prog_fd, int perf_fd)
 	return fd >= 0 ? (int)fd : -errno;
 }
 
-static const char *attach_kind_name(__u32 kind)
-{
-	switch (kind) {
-	case UPATCH_ATTACH_RAW_TRACEPOINT:
-		return "raw_tracepoint";
-	case UPATCH_ATTACH_KPROBE:
-		return "kprobe";
-	case UPATCH_ATTACH_KRETPROBE:
-		return "kretprobe";
-	case UPATCH_ATTACH_CGROUP_SKB_INGRESS:
-		return "cgroup_skb/ingress";
-	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
-		return "cgroup_skb/egress";
-	case UPATCH_ATTACH_FMOD_RET:
-		return "fmod_ret";
-	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
-		return "netfilter/ipv6-pre-routing";
-	case UPATCH_ATTACH_UPROBE_MULTI:
-		return "uprobe.multi";
-	case UPATCH_ATTACH_XDP:
-		return "xdp";
-	case UPATCH_ATTACH_KPROBE_MULTI:
-		return "kprobe.multi";
-	case UPATCH_ATTACH_KRETPROBE_MULTI:
-		return "kretprobe.multi";
-	case UPATCH_ATTACH_URETPROBE_MULTI:
-		return "uretprobe.multi";
-	case UPATCH_ATTACH_UPROBE:
-		return "uprobe";
-	case UPATCH_ATTACH_URETPROBE:
-		return "uretprobe";
-	case UPATCH_ATTACH_TCX_INGRESS:
-	case UPATCH_ATTACH_TCX_EGRESS:
-		return tcx_kind_name(kind);
-	default:
-		return "unknown";
-	}
-}
-
 /*
- * UPATCH_ATTACH_RAW_TRACEPOINT is the kind of every program the builder
- * gave none of its own: fentry, fexit, lsm and tp_btf. The link says which.
+ * UPATCH_ATTACH_RAW_TRACEPOINT is the kind of an fentry, fexit, lsm or
+ * tp_btf program whose metadata records no name. The link says which.
  */
 static const char *link_kind_name(const struct prog_spec *spec, int link_fd)
 {
@@ -1310,7 +1271,7 @@ static const char *link_kind_name(const struct prog_spec *spec, int link_fd)
 	if (spec->kind == UPATCH_ATTACH_RAW_TRACEPOINT &&
 	    !bpf_link_get_info_by_fd(link_fd, &info, &len))
 		kind = upatch_tracing_link_kind(&info);
-	return kind ? kind : attach_kind_name(spec->kind);
+	return kind ? kind : upatch_attach_kind_name(spec->kind);
 }
 
 static int prepare_uprobe_targets(struct prog_spec *specs,
@@ -1453,8 +1414,14 @@ static int prog_attach_for_spec(int prog_fd,
 	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
 		return prog_attach_cgroup_skb(prog_fd,
 					      BPF_CGROUP_INET_EGRESS);
+	case UPATCH_ATTACH_FENTRY:
+	case UPATCH_ATTACH_FEXIT:
+	case UPATCH_ATTACH_TP_BTF:
+		return prog_attach_raw_tp(prog_fd);
 	case UPATCH_ATTACH_FMOD_RET:
 		return prog_attach_btf_link(prog_fd, BPF_MODIFY_RETURN);
+	case UPATCH_ATTACH_LSM:
+		return prog_attach_btf_link(prog_fd, BPF_LSM_MAC);
 	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
 		return prog_attach_netfilter_ipv6_pre_routing(prog_fd);
 	case UPATCH_ATTACH_UPROBE_MULTI:
@@ -1485,6 +1452,45 @@ static int prog_attach_for_spec(int prog_fd,
 /* The root of the unified cgroup hierarchy. */
 #define ROOT_CGROUP_ID		1ULL
 
+/* The attach type of a tracing link of an fentry, fexit, fmod_ret or lsm spec. */
+static __u32 tracing_attach_type(__u32 kind)
+{
+	switch (kind) {
+	case UPATCH_ATTACH_FENTRY:
+		return BPF_TRACE_FENTRY;
+	case UPATCH_ATTACH_FEXIT:
+		return BPF_TRACE_FEXIT;
+	case UPATCH_ATTACH_LSM:
+		return BPF_LSM_MAC;
+	default:
+		return BPF_MODIFY_RETURN;
+	}
+}
+
+/*
+ * An fmod_ret spec may name no function, and its link is then held to
+ * the attach type alone.
+ */
+static int tracing_link_matches(const struct bpf_link_info *info,
+				const struct prog_spec *spec,
+				struct btf **vmlinux)
+{
+	char hook[UPATCH_ATTACH_TARGET_MAX];
+	int ret;
+
+	if (info->type != BPF_LINK_TYPE_TRACING ||
+	    info->tracing.attach_type != tracing_attach_type(spec->kind))
+		return -EXDEV;
+	if (!spec->target[0])
+		return 0;
+	ret = upatch_tracing_link_hook(vmlinux, info, hook, sizeof(hook));
+	if (ret == -E2BIG)
+		return -EXDEV;
+	if (ret)
+		return ret;
+	return strcmp(hook, spec->target) ? -EXDEV : 0;
+}
+
 /*
  * The site a kprobe, uprobe, cgroup or netfilter program attaches at is
  * named by the caller, and the caller's cgroup namespace and mount of
@@ -1496,10 +1502,11 @@ static int prog_attach_for_spec(int prog_fd,
  * kernel reports about the link is compared with the spec before the
  * link is pinned; -EXDEV when they differ. A uprobe's file name is not:
  * the descriptor it was opened through fixes the inode, and the name the
- * kernel reports can differ from the signed path by a symlink.
+ * kernel reports can differ from the signed path by a symlink. vmlinux
+ * is the cache upatch_tracing_link_hook() takes, NULL for a device kind.
  */
-static int link_matches_spec(int link_fd,
-			     const struct prog_spec *spec, __u32 ifindex)
+static int link_matches_spec(int link_fd, const struct prog_spec *spec,
+			     __u32 ifindex, struct btf **vmlinux)
 {
 	char func[UPATCH_ATTACH_TARGET_MAX] = {};
 	struct bpf_link_info info = {};
@@ -1510,6 +1517,9 @@ static int link_matches_spec(int link_fd,
 	    spec->kind == UPATCH_ATTACH_KRETPROBE) {
 		info.perf_event.kprobe.func_name = ptr_to_u64(func);
 		info.perf_event.kprobe.name_len = sizeof(func);
+	} else if (spec->kind == UPATCH_ATTACH_TP_BTF) {
+		info.raw_tracepoint.tp_name = ptr_to_u64(func);
+		info.raw_tracepoint.tp_name_len = sizeof(func);
 	}
 	if (bpf_link_get_info_by_fd(link_fd, &info, &len))
 		return -errno;
@@ -1575,9 +1585,14 @@ static int link_matches_spec(int link_fd,
 		    !!(info.kprobe_multi.flags & BPF_F_KPROBE_MULTI_RETURN) != ret)
 			return -EXDEV;
 		return 0;
+	case UPATCH_ATTACH_FENTRY:
+	case UPATCH_ATTACH_FEXIT:
 	case UPATCH_ATTACH_FMOD_RET:
-		if (info.type != BPF_LINK_TYPE_TRACING ||
-		    info.tracing.attach_type != BPF_MODIFY_RETURN)
+	case UPATCH_ATTACH_LSM:
+		return tracing_link_matches(&info, spec, vmlinux);
+	case UPATCH_ATTACH_TP_BTF:
+		if (info.type != BPF_LINK_TYPE_RAW_TRACEPOINT ||
+		    strcmp(func, spec->target))
 			return -EXDEV;
 		return 0;
 	default:
@@ -1700,7 +1715,7 @@ static int prog_pin_path(char *pin, size_t sz, const char *dir,
 /* What the journal calls a per-device kind. */
 static const char *device_kind_label(__u32 kind)
 {
-	return kind_is_tcx(kind) ? tcx_kind_name(kind) : "XDP";
+	return kind_is_tcx(kind) ? upatch_attach_kind_name(kind) : "XDP";
 }
 
 /*
@@ -1757,7 +1772,7 @@ static int xdp_attach_one(int prog_fd, const struct prog_spec *spec,
 	}
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex);
+	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
 	/* Not to be read as xdp_device_verify()'s "the device changed". */
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
@@ -1787,7 +1802,7 @@ static int tcx_attach_one(int prog_fd, const struct prog_spec *spec,
 			     tcx_attach_type(spec->kind), &opts);
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex);
+	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
 	if (!ret)
@@ -1867,6 +1882,7 @@ static int attach_and_pin_progs(const struct loader_ctx *cx,
 	bool made_dir = false, made_serializers = false;
 	__u32 i, attach_count = 0, attach_seen = 0;
 	struct xdp_device *devices = NULL;
+	struct btf *vmlinux = NULL;
 	char pin[PATH_MAX + 32];
 	__u32 pinned_links = 0;
 	size_t nr_devices = 0;
@@ -1994,36 +2010,37 @@ static int attach_and_pin_progs(const struct loader_ctx *cx,
 		if (link_fd < 0) {
 			if (kind_has_uprobe_target(spec->kind))
 				pr_err("attach prog %u (%s %s:%s): %s", i,
-				       attach_kind_name(spec->kind),
+				       upatch_attach_kind_name(spec->kind),
 				       spec->uprobe_path, spec->target,
 				       strerror(-link_fd));
 			else if (kind_is_kprobe_multi(spec->kind))
 				pr_err("attach prog %u (%s, %u symbols): %s", i,
-				       attach_kind_name(spec->kind), spec->nr_kprobe_syms,
+				       upatch_attach_kind_name(spec->kind), spec->nr_kprobe_syms,
 				       strerror(-link_fd));
 			else if (spec->target[0])
 				pr_err("attach prog %u (%s %s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->target, strerror(-link_fd));
 			else
 				pr_err("attach prog %u (%s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       strerror(-link_fd));
 			ret = link_fd;
 			goto out;
 		}
 		/* Unpinned, a closed link detaches. */
-		ret = link_matches_spec(link_fd, spec, 0);
+		ret = link_matches_spec(link_fd, spec, 0, &vmlinux);
 		if (ret) {
 			if (kind_is_kprobe_multi(spec->kind))
 				pr_err("attach prog %u (%s, %u symbols): the link "
 				       "is not at the site the metadata names: %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->nr_kprobe_syms, strerror(-ret));
 			else
 				pr_err("attach prog %u (%s %s): the link is not at "
 				       "the site the metadata names: %s", i,
-				       attach_kind_name(spec->kind), spec->target, strerror(-ret));
+				       upatch_attach_kind_name(spec->kind),
+				       spec->target, strerror(-ret));
 			close(link_fd);
 			goto out;
 		}
@@ -2084,6 +2101,7 @@ out:
 		if (made_dir)
 			rmdir(dir);
 	}
+	btf__free(vmlinux);
 	xfree(devices, size_mul(nr_devices, sizeof(*devices)));
 	xfree(made, nr_progs * sizeof(*made));
 	return ret;
@@ -2509,6 +2527,41 @@ static int upatch_payload_check(const struct signed_load *sl)
 }
 
 /*
+ * A key the config image scopes may sign only the names its scope
+ * allows, unload directives and loads alike. The kernel admits any
+ * loader a key of the .bpf keyring signed, so the check is here.
+ */
+static int signer_scope_check(const struct upatch *u, const char *name,
+			      struct op_report *rep)
+{
+	__u8 signer[32];
+	char hex[65];
+	int ret;
+
+	ret = upatch_signer_scope(u, name, signer);
+	if (!ret)
+		return 0;
+	if (ret == -EACCES) {
+		hex_encode(signer, sizeof(signer), hex);
+		pr_err("upatch: %s is signed by %s, whose scope in the config image leaves out that name",
+		       name, hex);
+		rep_fail(rep, "signer_scope", "scope_rejected", EACCES,
+			 "name outside the signer's scope");
+	} else if (ret == -EKEYREJECTED) {
+		pr_err("upatch: no trusted certificate verifies the signature of %s",
+		       name);
+		rep_fail(rep, "signer_scope", "signature_rejected", EKEYREJECTED,
+			 "no trusted certificate verifies the signature");
+	} else {
+		pr_err("upatch: cannot check the scope of the signer of %s: %s",
+		       name, strerror(-ret));
+		rep_fail(rep, "signer_scope", "unknown", -ret,
+			 "cannot read the trusted set");
+	}
+	return 1;
+}
+
+/*
  * The attach metadata is signed with the data, which the kernel has
  * not verified yet at this point: parsing it strictly here keeps a
  * malformed artifact from the keyring, the load that follows keeps
@@ -2831,6 +2884,7 @@ static int signed_load_run(struct signed_load *sl)
 	if (refuse_unload_directive(sl) ||
 	    trust_anchor_keyring(&sl->keyring, &sl->serial, sl->rep) ||
 	    upatch_signed_name_check(sl) || upatch_payload_check(sl) ||
+	    signer_scope_check(u, sl->upatch_name, sl->rep) ||
 	    upatch_attach_prepare(sl) || loader_map_prepare(sl) ||
 	    loader_prog_load(sl))
 		return 1;
@@ -2920,7 +2974,7 @@ static int java_apply(const struct upatch *u, const char *label,
 			 "unsafe upatch name");
 		return 1;
 	}
-	if (java_verify(u, label, rep))
+	if (java_verify(u, label, rep) || signer_scope_check(u, name, rep))
 		return 1;
 	if (verify_only)
 		return 0;

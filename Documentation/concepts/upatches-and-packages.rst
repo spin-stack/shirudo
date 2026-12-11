@@ -73,7 +73,8 @@ never meant it to run.
 
 The attach metadata therefore travels as a signed section. Each program
 entry carries a role, an attach kind and, for kprobes, the symbol and
-offset. Uprobe entries add the target binary's path, its GNU build ID and
+offset; for fentry, fexit, fmod_ret, lsm and tp_btf, the function, LSM
+hook or tracepoint. Uprobe entries add the target binary's path, its GNU build ID and
 the probe offsets. After attaching, shirudo compares the link the kernel
 reports with the metadata and refuses with ``attach_scope_mismatch`` when
 they differ. :doc:`/upatches/write/attach-kinds` lists the kinds and the check

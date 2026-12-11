@@ -11,12 +11,14 @@ usage()
 	cat <<'EOF'
 usage: shirudo-gen-image --source <directory> --output <prefix>
        --keys-dir <operator-key-directory> [--kind config|runtime] [--size <MiB>]
-       [--builder <shirudo-build>]
+       [--key-fd <n>] [--builder <shirudo-build>]
 
 Build an ext4 image and detached signed dm-verity metadata on the operator.
 Writes <prefix>.img, <prefix>.verity, <prefix>.roothash and <prefix>.p7s.
 The source directory is the filesystem root; it is not the host rootfs.
 No existing output file is replaced. The private key never enters the image.
+The same source gives the same image and the same root hash, whatever the
+time and whoever runs it.
 EOF
 }
 
@@ -27,6 +29,7 @@ parse_args()
 		--source) source_dir=${2:?}; shift 2 ;;
 		--output) output=${2:?}; shift 2 ;;
 		--keys-dir) keys_dir=${2:?}; shift 2 ;;
+		--key-fd) key_fd_option=(--key-fd "${2:?}"); shift 2 ;;
 		--kind) kind=${2:?}; shift 2 ;;
 		--size) size=${2:?}; shift 2 ;;
 		--builder) builder=${2:?}; shift 2 ;;
@@ -44,9 +47,27 @@ check_inputs()
 	case "$kind" in config|runtime) ;; *) die '--kind must be config or runtime' ;; esac
 	require_command veritysetup 'install veritysetup (cryptsetup-bin or cryptsetup)'
 	require_command mkfs.ext4 'install e2fsprogs (mkfs.ext4)'
+	require_command debugfs 'install e2fsprogs (debugfs)'
+	require_command sha256sum 'install coreutils (sha256sum)'
+	check_e2fsprogs
 	require_command "$builder" 'shirudo-build not found; use --builder'
 	source_dir=$(realpath "$source_dir")
 	keys_dir=$(realpath "$keys_dir")
+}
+
+# e2fsprogs honors SOURCE_DATE_EPOCH from 1.47.1 on. An older one writes
+# the clock into the superblock and gives each file in the image the times
+# it has in the source, so two builds of one source give two images, and
+# whoever kept the root hash cannot build that image again. Refuse it
+# here rather than hand out an image nobody can reproduce.
+check_e2fsprogs()
+{
+	local version
+
+	version=$(mkfs.ext4 -V 2>&1 | sed -n 's/^mke2fs \([0-9][0-9.]*\).*/\1/p')
+	[ -n "$version" ] || die 'mkfs.ext4 does not say which version it is'
+	[ "$(printf '%s\n%s\n' 1.47.1 "$version" | sort -V | head -1)" = 1.47.1 ] ||
+		die "e2fsprogs $version writes the time of the build into an image; 1.47.1 or newer is required"
 }
 
 # The certificates a target of this image trusts, by where each kind of
@@ -72,6 +93,19 @@ source_certificates()
 	esac
 }
 
+# A name own_root() cannot hand debugfs, which reads a quoted word.
+check_names()
+{
+	local path
+
+	while IFS= read -r -d '' path; do
+		case $path in
+		*[\"\\]* | *[[:cntrl:]]*)
+			die "the image source names $(printf '%q' "$path"): a name in an image carries no quote, backslash or control character" ;;
+		esac
+	done < <(cd "$source_dir" && find . -mindepth 1 -print0)
+}
+
 check_source()
 {
 	local -a certificates
@@ -86,30 +120,86 @@ check_source()
 	if find "$source_dir" ! -type d ! -type f ! -type l -print -quit | grep -q .; then
 		die 'the image source contains a special file'
 	fi
+	check_names
 	mapfile -d '' certificates < <(source_certificates)
 	check_certificates "$builder" "${certificates[@]}"
 }
 
+# mkfs.ext4 gives each file the owner it has in the source, so an image
+# built by a normal user held that user's identity and differed from the
+# same image built by root. Nothing in an image is anyone's but root's:
+# only root reads a config or a runtime image, and both are read-only.
+# debugfs reports every inode it set, and the count is the proof that
+# each name in the source reached one. debugfs writes the superblock
+# after its last change, which is why it too runs at the epoch: without
+# that an image carried the second its build reached this pass, and two
+# builds of one source more than a second apart differed.
+own_root()
+{
+	local path entries=0 owned
+
+	true >"$work/own-root"
+	while IFS= read -r -d '' path; do
+		printf 'sif "%s" uid 0\nsif "%s" gid 0\nstat "%s"\n' \
+			"${path#.}" "${path#.}" "${path#.}" >>"$work/own-root"
+		entries=$((entries + 1))
+	done <"$work/paths"
+	SOURCE_DATE_EPOCH=$IMAGE_EPOCH \
+		debugfs -w -f "$work/own-root" "$1" >"$work/own-root.out" 2>&1 ||
+		die 'debugfs failed'
+	owned=$(grep -c -E 'User: +0 +Group: +0' "$work/own-root.out" || true)
+	[ "$owned" -eq "$entries" ] ||
+		die "root owns $owned of the $entries files in the image"
+}
+
+format_filesystem()
+{
+	local image=$1 uuid=$2 hash_seed=$3 files rc=0
+
+	truncate -s "${size}M" "$image"
+	# SOURCE_DATE_EPOCH holds the superblock's times down and clamps
+	# every file's to it, so neither the clock nor a source file's own
+	# times reach the image. The environment's value is ignored: an
+	# image follows from its source alone.
+	SOURCE_DATE_EPOCH=$IMAGE_EPOCH \
+		mkfs.ext4 -q -F -b 4096 -O '^has_journal' -U "$uuid" \
+		-E "root_owner=0:0,hash_seed=$hash_seed" \
+		-d "$source_dir" "$image" 2>"$work/mkfs.err" || rc=$?
+	cat "$work/mkfs.err" >&2
+	if [ "$rc" -ne 0 ]; then
+		if grep -q 'Could not allocate' "$work/mkfs.err"; then
+			files=$(du -s -k --apparent-size "$source_dir" | cut -f1)
+			die "$files KiB of files do not fit an image of $size MiB; raise --size"
+		fi
+		die 'mkfs.ext4 failed'
+	fi
+	own_root "$image"
+}
+
+# mkfs.ext4 draws the file system UUID and the directory hash seed at
+# random. Build the file system under a fixed pair, take its digest, and
+# derive the pair from that digest: the image keeps a UUID of its own,
+# which tells two mounted images apart, and the same source reaches the
+# same one.
 build_filesystem()
 {
-	local files rc=0
+	local probe digest uuid hash_seed
 
-	truncate -s "${size}M" "$work/filesystem.img"
-	mkfs.ext4 -q -F -b 4096 -O '^has_journal' -E root_owner=0:0 \
-		-d "$source_dir" "$work/filesystem.img" 2>"$work/mkfs.err" || rc=$?
-	cat "$work/mkfs.err" >&2
-	[ "$rc" -eq 0 ] && return
-	if grep -q 'Could not allocate' "$work/mkfs.err"; then
-		files=$(du -s -k --apparent-size "$source_dir" | cut -f1)
-		die "$files KiB of files do not fit an image of $size MiB; raise --size"
-	fi
-	die 'mkfs.ext4 failed'
+	(cd "$source_dir" && find . -mindepth 1 -print0) |
+		LC_ALL=C sort -z >"$work/paths"
+	probe=$(derive_uuid 'file system probe' '')
+	format_filesystem "$work/probe.img" "$probe" "$probe"
+	digest=$(image_digest "$work/probe.img")
+	rm -f -- "$work/probe.img"
+	uuid=$(derive_uuid 'file system uuid' "$digest")
+	hash_seed=$(derive_uuid 'directory hash seed' "$digest")
+	format_filesystem "$work/filesystem.img" "$uuid" "$hash_seed"
 }
 
 build_signed_image()
 {
 	"$here/shirudo-gen-verity" --builder "$builder" "$work/filesystem.img" -o "$output" \
-		--kind "$kind" --keys-dir "$keys_dir"
+		--kind "$kind" --keys-dir "$keys_dir" "${key_fd_option[@]}"
 }
 
 main()
@@ -126,7 +216,11 @@ main()
 source_dir=
 output=
 keys_dir=
+key_fd_option=()
 kind=config
 size=1
+# Every time in the image: the superblock's and each file's. Both
+# mkfs.ext4 and debugfs write times, and each takes it from here.
+IMAGE_EPOCH=0
 builder=${SHIRUDO_BUILD:-shirudo-build}
 main "$@"

@@ -126,6 +126,7 @@ line; a section unfolds on its own when its condition is not ``OK``.
      Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
        a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
          CN=shirudo, ML-DSA-87, issued 2026-11-03
+         scope none (any upatch, vouch, tree)
          key 465853497  shirudo: 30dee65057025367c4c384928bcf1e4cd8fe0265  (frozen)
        6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
          CN=shirudo, ML-DSA-87, issued 2026-11-03
@@ -185,11 +186,13 @@ Header
     The host name.
 
 ``Roles``
-    ``target`` when the primary certificate, the ``lsm/bpf`` pin or the
-    keyring is present, ``operator`` when
+    ``target`` when the runtime image's primary certificate, the
+    ``lsm/bpf`` pin or the keyring is present, ``operator`` when
     ``/var/lib/shirudo/keys/signing_key.pem`` exists, both as
     ``target, operator``, or ``none``. A production target shows
-    ``target`` alone. A private signing key on a target breaks the
+    ``target`` alone, and an operator host ``operator`` alone, since
+    ``status`` does not read the certificate ``shirudo genkey`` writes
+    beside the key. A private signing key on a target breaks the
     operator and target split: remove it and treat the key as exposed,
     see :doc:`/operate/maintain/keys`.
 
@@ -396,17 +399,27 @@ roots, read the same way.
     primary certificate and the vouched certificates of the active
     signed config, less its revocations; ``unvouched`` counts
     certificates in the config without a valid vouch, which are
-    therefore not members. :doc:`/operate/maintain/keys` explains the set. For
-    ``.dm-verity`` it is the config certificate the runtime image names,
-    marked ``(config)``.
+    therefore not members. :doc:`/operate/maintain/keys` explains the set.
+    It is the set every load and unload is checked against. Where no
+    config answers for it, as when the activation record cannot vouch
+    for the mounted image, the set is the runtime image's certificates
+    alone, and the count of keys in the keyring still shows what the
+    boot sealed. The writable copy under ``/var/lib/shirudo/keys`` is
+    never reported here. For ``.dm-verity`` it is the config certificate
+    the runtime image names, marked ``(config)``.
 
     Each certificate follows with its public key fingerprint, the
-    runtime image's ``.bpf`` certificate marked ``(primary)``, and two
+    runtime image's ``.bpf`` certificate marked ``(primary)``, and the
     lines below it. The first gives the subject, the key algorithm and
     the date the certificate was issued, the start of its validity
     period. The end of that period is not shown: neither the kernel nor
     shirudo compares it with the clock, and a certificate stays trusted
-    until a signed config revokes it. The second is the key that holds
+    until a signed config revokes it. A ``.bpf`` certificate other than
+    the primary then shows its scope as ``shirudo keys`` does:
+    ``scope none (any upatch, vouch, tree)`` for one without a ``.scope``
+    file, which may sign everything the primary may, else the names it
+    may and may never sign and whether it may vouch and sign tree
+    publications (:ref:`signer-scope`). The last is the key that holds
     the certificate in the keyring, by serial and the kernel's
     description, ``(frozen)`` when ``init`` recorded it. ``not in the
     keyring (enrolled at the next boot)`` marks a ``.bpf`` certificate a
@@ -417,9 +430,12 @@ roots, read the same way.
     Shown only when the keyring holds a link that is no certificate's
     key. Each line names the kind of link, ``key`` for a public key or
     the kernel's type such as ``keyring``, its serial and description,
-    and ``(not frozen)`` when ``init`` did not record it. The kernel
-    trusts every key such a link reaches, so ``KeyringSealed`` is
-    ``ALERT`` and the verdict ``tampered``.
+    and ``(not frozen)`` when ``init`` did not record it. A link
+    ``init`` did not record makes ``KeyringSealed`` ``ALERT`` and the
+    verdict ``tampered``, wherever the section shows it, because the
+    kernel trusts every key such a link reaches. A frozen key listed
+    here holds a certificate the set above no longer has, as happens
+    while no config answers for the set, and raises neither.
 
 Loaded upatches
 ~~~~~~~~~~~~~~~
@@ -487,8 +503,10 @@ Assets
 ~~~~~~
 
 ``keys/cert.der``
-    Whether the primary certificate is present. On a production target
-    this is the runtime image's ``keys/cert.der``.
+    Whether the runtime image's ``keys/cert.der`` is present, the
+    primary of the trusted set with or without an active config image.
+    ``status`` does not read the copy under ``/var/lib/shirudo/keys``
+    for it.
 
 ``keys/signing_key.pem``
     ``absent`` on every target. ``present`` means a private signing key

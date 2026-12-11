@@ -395,6 +395,15 @@ PY
 			-outform DER -out "$payloads-$reference.sig" \
 			-nosmimecap -nocerts -keyid
 	done
+	# t7118: the stable publication signed by the boot signer, which the
+	# scope of config-tree-scoped allows no tree publications.
+	cp "$payloads-stable.json" "$payloads-scoped.json"
+	openssl cms -sign -binary -md sha512 \
+		-in "$payloads-scoped.json" \
+		-signer "$FIXTURE_WORK/own/cert.der" \
+		-inkey "$FIXTURE_WORK/own/signing_key.pem" \
+		-outform DER -out "$payloads-scoped.sig" \
+		-nosmimecap -nocerts -keyid
 
 	python3 - "$registry_dir" "$payloads" <<'PY'
 import hashlib
@@ -418,7 +427,8 @@ empty_config = b"{}"
 write(repo / "blobs" / digest(empty_config), empty_config)
 for reference in ("stable", "updated", "deleted", "restored", "kconfig",
                   "reloaded", "outcomes", "stopped", "fetched", "fixes",
-                  "keepalive", "unmatched", "java-added", "java-deleted"):
+                  "keepalive", "unmatched", "java-added", "java-deleted",
+                  "scoped"):
     stem = payloads.name + "-" + reference
     payload = payloads.with_name(stem + ".json").read_bytes()
     signature = payloads.with_name(stem + ".sig").read_bytes()
@@ -843,6 +853,108 @@ build_policy_exec_graph_fixture()
 		>"$TMP_DIR/fixtures/shirudo-test-policy-exec-graph.unload.upatch"
 }
 
+# t6116 loads basic.bpf.c signed again by the trusted key with do_exit
+# for do_nanosleep in its attach metadata: metadata that names another
+# function than the one its signed loader attaches, as a trusted signer
+# could write it.
+build_scope_fentry_fixture()
+{
+	build_fixture basic.bpf.c shirudo-test-scope-fentry "$FIXTURE_WORK/trusted"
+	python3 - "$TMP_DIR/fixtures/shirudo-test-scope-fentry.upatch" \
+		"$FIXTURE_WORK/trusted" <<'PY'
+import hashlib, pathlib, struct, subprocess, sys
+path, keys = pathlib.Path(sys.argv[1]), sys.argv[2]
+upatch = path.read_bytes()
+loader_off, loader_len, sig_off, sig_len = struct.unpack_from("<4I", upatch, 304)
+data_off, data_len = struct.unpack_from("<II", upatch, 328)
+data = bytearray(upatch[data_off:data_off + data_len])
+magic, version, directory, count = struct.unpack_from("<4sIII", data, data_len - 16)
+assert magic == b"SGTR" and version == 1
+for i in range(count):
+    tag, _, off, length = struct.unpack_from("<4sIII", data, directory + 16 * i)
+    if tag == b"UPGM":
+        break
+else:
+    raise SystemExit("no signed attach metadata")
+at = data.find(b"do_nanosleep\0", off, off + length)
+assert at >= 0, "do_nanosleep not in the attach metadata"
+data[at:at + 13] = b"do_exit".ljust(13, b"\0")
+payload = upatch[loader_off:loader_off + loader_len] + data
+sig = subprocess.run(
+    ["openssl", "cms", "-sign", "-binary", "-md", "sha512", "-nosmimecap",
+     "-nocerts", "-keyid", "-no_signing_time", "-signer", keys + "/cert.der",
+     "-inkey", keys + "/signing_key.pem", "-outform", "DER"],
+    input=payload, capture_output=True, check=True).stdout
+header = bytearray(upatch[:loader_off])
+header[272:304] = hashlib.sha256(payload).digest()
+struct.pack_into("<I", header, 316, len(sig))
+struct.pack_into("<I", header, 328, sig_off + len(sig))
+path.write_bytes(bytes(header) + upatch[loader_off:sig_off] + sig + data)
+PY
+}
+
+# t7117 installs a package a publisher whose key the target does not
+# trust built and listed in an index of its own, and its import: bpm
+# import checks both against the publisher's certificate and signs the
+# upatch again with the trusted key. The report says what payload the
+# target must end up running.
+build_import_fixture()
+{
+	local work="$FIXTURE_WORK/import"
+	local builder="$REPO_ROOT/tools/shirudo-build/shirudo-build"
+	local publisher="$FIXTURE_WORK/publisher"
+	local pid port digest registry
+
+	mkdir -p "$work/pkg"
+	cp "$REPO_ROOT/testing/fixtures/basic.bpf.c" \
+		"$work/pkg/shirudo-test-import.bpf.c"
+	printf '[package]\nname = "import-fixture"\n\n[[upatches]]\nsource = "shirudo-test-import.bpf.c"\n' \
+		>"$work/pkg/Beefile"
+	ln -s "$REPO_ROOT/vendor" "$work/pkg/vendor"
+	ln -s "$REPO_ROOT/bpf" "$work/pkg/bpf"
+	"$REPO_ROOT/shirudo" genkey --keys-dir "$publisher" >/dev/null
+	(
+		cd "$work"
+		SHIRUDO_BUILD="$builder" "$REPO_ROOT/shirudo" bpm build \
+			"$work/pkg" --version 1.0.0 --keys-dir "$publisher" \
+			--vmlinux "$REPO_ROOT/vendor/linux/vmlinux.h" >/dev/null
+	)
+	registry="$work/registry"
+	port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+	python3 "$REPO_ROOT/testing/helper/test-oci-registry.py" \
+		--root "$registry" --port "$port" --writable \
+		--ready-file "$work/ready" &
+	pid=$!
+	for _ in $(seq 50); do
+		[ -e "$work/ready" ] && break
+		sleep 0.1
+	done
+	[ -e "$work/ready" ] || die "the import registry did not start"
+	digest=$(env -u BPM_OCI_CA_FILE -u BPM_OCI_USERNAME -u BPM_OCI_PASSWORD \
+		BPM_OCI_SCHEME=http REGISTRY_AUTH_FILE="$work/absent-auth.json" \
+		NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+		SHIRUDO_BUILD="$builder" "$REPO_ROOT/shirudo" bpm push \
+		"$work/import-fixture-1.0.0.bee" \
+		"oci://127.0.0.1:$port/publisher/import-fixture" \
+		--keys-dir "$publisher" --new-index | cut -d' ' -f2) ||
+		{ kill "$pid"; die "bpm push of the import fixture failed"; }
+	env -u BPM_OCI_CA_FILE -u BPM_OCI_USERNAME -u BPM_OCI_PASSWORD \
+		BPM_OCI_SCHEME=http REGISTRY_AUTH_FILE="$work/absent-auth.json" \
+		NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+		SHIRUDO_BUILD="$builder" "$REPO_ROOT/shirudo" bpm import \
+		"oci://127.0.0.1:$port/publisher/import-fixture:1.0.0" \
+		--package-digest "$digest" --index-cert "$publisher/cert.der" \
+		--signer-cert "$publisher/cert.der" \
+		--keys-dir "$FIXTURE_WORK/trusted" \
+		-o "$TMP_DIR/fixtures/import-fixture-1.0.0.bee" \
+		--report "$TMP_DIR/fixtures/import-report.json" ||
+		{ kill "$pid"; die "bpm import of the import fixture failed"; }
+	kill "$pid"
+	wait "$pid" 2>/dev/null || :
+	cp "$work/import-fixture-1.0.0.bee" \
+		"$TMP_DIR/fixtures/import-publisher-1.0.0.bee"
+}
+
 log "building target-test fixtures"
 mkdir -p "$TMP_DIR/fixtures/decoders" "$FIXTURE_WORK/trusted" \
 	"$FIXTURE_WORK/foreign" "$FIXTURE_WORK/own" "$FIXTURE_WORK/third"
@@ -888,6 +1000,7 @@ queue_fixture build_fixture sleepable.bpf.c shirudo-test-sleepable "$FIXTURE_WOR
 queue_fixture build_fixture scope-netfilter.bpf.c shirudo-test-scope-netfilter "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture scope-cgroup.bpf.c shirudo-test-scope-cgroup "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture scope-kprobe.bpf.c shirudo-test-scope-kprobe "$FIXTURE_WORK/trusted"
+queue_fixture build_scope_fentry_fixture
 queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-virtual "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-conflict "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture xdp-vm.bpf.c shirudo-test-xdp-vm "$FIXTURE_WORK/trusted"
@@ -899,6 +1012,7 @@ queue_fixture build_fixture basic.bpf.c shirudo-test-foreign "$FIXTURE_WORK/fore
 queue_fixture build_fixture basic.bpf.c shirudo-test-own-keyring "$FIXTURE_WORK/own"
 queue_fixture build_policy_labels_fixture
 queue_fixture build_policy_exec_graph_fixture
+queue_fixture build_import_fixture
 queue_fixture build_obs_fixture "$FIXTURE_WORK/trusted"
 queue_fixture build_af_alg_block_fixture "$FIXTURE_WORK/trusted"
 queue_fixture build_alg_splice_block_fixture "$FIXTURE_WORK/trusted"
@@ -991,7 +1105,7 @@ for xdp_name in shirudo-test-xdp-virtual shirudo-test-xdp-conflict \
 		--cert "$FIXTURE_WORK/trusted/cert.der"
 done
 
-for scope in netfilter cgroup kprobe; do
+for scope in netfilter cgroup kprobe fentry; do
 	scope_payload="$($REPO_ROOT/shirudo upatch info \
 		"$TMP_DIR/fixtures/shirudo-test-scope-$scope.upatch" --json |
 		python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"

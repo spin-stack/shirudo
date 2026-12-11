@@ -31,9 +31,10 @@ Description
 ``status`` reads the state of the host without changing it and prints a
 report. The roles come from what is present:
 
-- target: the certificate (:doc:`init` lists its path), the pinned LSM
-  link ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that
-  ``init`` froze
+- target: the runtime image's certificate
+  ``/run/shirudo/runtime/keys/cert.der``, the pinned LSM link
+  ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that ``init``
+  froze
 - operator: ``/var/lib/shirudo/keys/signing_key.pem``
 
 The report shows seven conditions, each ``OK``, ``WARN`` or ``ALERT``:
@@ -179,6 +180,10 @@ Files and environment
   ``/var/lib/shirudo/eventlog``, ``/var/lib/shirudo/keys``, the config
   certificate the runtime image's bootstrap names and the config
   activation records
+- For the trusted set it reports, the directory every load is checked
+  against and no other: the active config image's ``keys/``, else
+  ``/run/shirudo/runtime/keys`` less
+  ``/var/lib/shirudo/keys/revoked``
 - With ``--keepalive`` or ``--otel``: ``state.json``, ``pending.json``, ``outcomes``,
   ``tree-eventlog`` and ``status/`` under
   ``/var/lib/shirudo/bpm/upatch-tree``, ``/etc/os-release`` (else
@@ -271,6 +276,7 @@ system as well:
      Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
        a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
          CN=shirudo, ML-DSA-87, issued 2026-11-03
+         scope none (any upatch, vouch, tree)
          key 465853497  shirudo: 30dee65057025367c4c384928bcf1e4cd8fe0265  (frozen)
        6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
          CN=shirudo, ML-DSA-87, issued 2026-11-03

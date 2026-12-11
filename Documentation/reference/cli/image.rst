@@ -23,7 +23,7 @@ Usage
 
    shirudo image build <filesystem-image> (--output | -o) <prefix>
                        [--kind config|runtime] [--keys-dir <dir>]
-                       [--key <signing-key>] [--cert <certificate>]
+                       [--key <signing-key> | --key-fd <n>] [--cert <certificate>]
                        [--salt <salt>]
    shirudo image verify <prefix> --cert <certificate>
    shirudo image update <prefix>
@@ -51,7 +51,8 @@ arguments, which:
    non-empty, a multiple of 4096 bytes and at most 1 TiB, and that none of
    the four output files exists,
 #. copies the input and runs ``veritysetup format`` with SHA-256, 4096-byte
-   blocks and, with ``--salt``, the given salt,
+   blocks, the salt of ``--salt`` or one derived from the file system's
+   digest, and a UUID derived from that digest,
 #. signs the root hash with ``shirudo-build image sign-root``, verifies
    the result with ``shirudo-build image verify``, and links the four
    files into place,
@@ -209,6 +210,12 @@ Options
      - ``<signing-key>``
      - ``<dir>/signing_key.pem``
      - ``build``: the signing key.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - ``build``: the signing key, read from the inherited descriptor
+       ``<n>`` by ``image sign-root`` as :doc:`build` describes. Not with
+       ``--key``.
    * - ``--cert``
      - ``<certificate>``
      - ``<dir>/cert.der`` for ``build``, required for ``verify``
@@ -216,7 +223,7 @@ Options
        to verify against.
    * - ``--salt``
      - ``<salt>``, 64 hex characters
-     - chosen by ``veritysetup``
+     - derived from the file system
      - ``build``: the dm-verity salt.
    * - ``--cancel``
      - none

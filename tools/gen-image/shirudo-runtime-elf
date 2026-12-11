@@ -62,6 +62,8 @@ def closure(binary):
         return {"static": True, "interpreter": None, "libraries": [], "rpath": "", "needed": []}
     if not interpreter or not Path(safe_path(interpreter)).is_file():
         raise ValueError("bootstrap needs an existing absolute ELF interpreter")
+    if shutil.which("ldd") is None:
+        raise ValueError("ldd is required for a dynamic bootstrap binary")
     # The input is the trusted build product, never an untrusted target upload.
     listing = run(["ldd", str(Path(binary).resolve())])
     if "not found" in listing:

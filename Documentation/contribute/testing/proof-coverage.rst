@@ -1210,8 +1210,9 @@ Upatch format, metadata, and writers
      - A refusal leaves nothing allocated and ``*out`` NULL; an accepted
        program has a known role and kind, a terminated target and map,
        uprobe fields only on a uprobe, kprobe names only on a kprobe
-       multi program, and device classes, set and within the known
-       mask, only on XDP and tcx
+       multi program, device classes, set and within the known mask,
+       only on XDP and tcx, and a BTF name and no offset on fentry,
+       fexit, lsm and tp_btf, the name optional on fmod_ret
    * - ``upatch-prog-count``
      - The program count ``prog_specs_parse()`` takes from the header
      - Tables of 3, 16, 176 and 336 bytes, any count larger than they
@@ -1250,7 +1251,8 @@ Upatch format, metadata, and writers
        the names strictly rising, everything freed
    * - ``upatch-loader``
      - ``loader_lddw()``, ``sys_bpf_call()``, ``map_create_slot()``,
-       ``map_update_slot()``, ``loader_store_source()``
+       ``map_update_slot()``, ``loader_store_source()`` with the
+       ``loader_rel_store()`` it calls
      - Loaders of 4, 5, 25 and 49 instructions
      - Reads only the loader, and only instructions before the call it
        looks back from; reports exactly what it matched; every slot
@@ -1313,8 +1315,9 @@ Upatch format, metadata, and writers
      - ``build_prog_metadata()`` and the section parsers it calls, read
        back by ``prog_specs_parse()``; libbpf's object and the ELF
        resolver modelled, each binary read at the path its section names
-     - 22 objects of 0 to 2 programs from a table: the sections attached
-       by BTF target, cgroup and netfilter, a test run, serializers of
+     - 25 objects of 0 to 2 programs from a table: the sections attached
+       by BTF name, the name at its limit and past it, cgroup and
+       netfilter, a test run, serializers of
        one and two maps, one with any 3 bytes behind its map's first,
        a map name at its limit, and the sections and programs the writer
        must refuse; any map count, any two map names and any output map,
@@ -2040,7 +2043,8 @@ a proof covers.
        :src:`builtin-image.c`, :src:`builtin-init.c`,
        :src:`builtin-keys.c`, :src:`builtin-status.c`,
        :src:`builtin-upatch.c`, :src:`builtin-version.c`,
-       :src:`shirudo.c`, :src:`tools/shirudo-build/bpm-show.c`,
+       :src:`shirudo.c`, :src:`tools/shirudo-build/bpm-import.c`,
+       :src:`tools/shirudo-build/bpm-show.c`,
        :src:`tools/shirudo-build/compile.c`,
        :src:`tools/shirudo-build/image.c`,
        :src:`tools/shirudo-build/shirudo-build.c`,
@@ -2050,7 +2054,9 @@ a proof covers.
        output. ``Shirudo.UpatchLoad`` models the protocols of ``init``,
        ``upatch load`` and ``upatch unload``, by review, and the tree
        sync harnesses read ``builtin-bpm.c``; no proof reads the other
-       commands. ``vouch.c`` has OpenSSL sign the bytes
+       commands. ``bpm-import.c`` reads the archive, the index, the
+       manifest and the upatches through the parsers the proofs cover.
+       ``vouch.c`` has OpenSSL sign the bytes
        ``keys_vouch_payload()`` gives it, which ``vouch-payload`` covers
 
 Not covered yet

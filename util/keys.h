@@ -23,13 +23,39 @@
  */
 #define KEYS_VOUCH_PREFIX	"shirudo-key-vouch"
 
-/* voucher is the admitting member's fingerprint, zero for the primary. */
+#define KEYS_SCOPE_MAX		4096	/* bytes of a .scope file */
+#define KEYS_SCOPE_RULES_MAX	32
+
+/* A upatch name, or a prefix of one ending in '*', which alone is any. */
+struct key_scope_rule {
+	char		pattern[NAME_MAX + 1];
+	bool		deny;
+};
+
+/*
+ * What a certificate of keys/trusted may sign when a .scope file lies
+ * beside it: a upatch whose name a rule allows and no rule denies, and
+ * vouches and tree publications only when the file says so.
+ */
+struct key_scope {
+	struct key_scope_rule	rules[KEYS_SCOPE_RULES_MAX];
+	size_t			n;
+	bool			vouch;
+	bool			tree;
+};
+
+/*
+ * voucher is the admitting member's fingerprint, zero for the primary.
+ * scope is NULL for a member without a .scope file, which may sign
+ * anything the primary may; the store of the loader owns it.
+ */
 struct trusted_cert {
 	char		path[PATH_MAX];
 	__u8		sha256[32];		/* of the DER file */
 	__u8		fingerprint[32];	/* of the public key */
 	__u8		voucher[32];
 	bool		primary;		/* cert.der */
+	const struct key_scope	*scope;
 };
 
 /*
@@ -52,12 +78,65 @@ struct trusted_set {
 };
 
 /*
+ * The lines of a .scope file: "upatch <pattern>", "upatch !<pattern>",
+ * "vouch", "tree", a comment starting with '#' or nothing. -EINVAL with
+ * the number of the first line that is none of these in *bad_line.
+ */
+int keys_scope_parse(const char *text, size_t len, struct key_scope *scope,
+		     size_t *bad_line);
+
+/* What a member may do; NULL is no member and may do nothing. */
+bool keys_may_sign_name(const struct trusted_cert *c, const char *name);
+bool keys_may_vouch(const struct trusted_cert *c);
+bool keys_may_publish_tree(const struct trusted_cert *c);
+/* Whether a member of the set has a scope. */
+bool keys_set_scoped(const struct trusted_set *set);
+
+/* Room for any scope keys_scope_text() writes, its terminator included. */
+#define KEYS_SCOPE_TEXT_MAX	(KEYS_SCOPE_RULES_MAX * (NAME_MAX + 1) + 64)
+
+/*
+ * A member's scope on one line, as keys and status show it after
+ * "scope ": "none (any upatch, vouch, tree)" for NULL, else the names
+ * it allows, those it denies after "not", and whether it may vouch and
+ * publish trees, as in "upatch tls-* web; not tls-debug; vouch no;
+ * tree yes". -E2BIG when size is short of KEYS_SCOPE_TEXT_MAX and the
+ * line does not fit.
+ */
+int keys_scope_text(const struct key_scope *scope, char *buf, size_t size);
+
+/* That line on standard output after indent and "scope ", "?" if cut. */
+void keys_scope_print(const char *indent, const struct key_scope *scope);
+
+struct json_emit;
+
+/*
+ * The "scope" key of a member's JSON object: null for NULL, else an
+ * object of "upatch" and "upatch_denied", the patterns in file order,
+ * and the booleans "vouch" and "tree".
+ */
+void keys_scope_json(struct json_emit *e, const struct key_scope *scope);
+
+/*
  * Load cert.der and, when with_trusted, trusted/<fingerprint>.der from
  * the keys directory, leaving out the keys revoked_dir names; NULL
- * means revoked/ beside them. -ENOENT when there is no cert.der.
+ * means revoked/ beside them. A member takes the scope of the .scope
+ * file beside it, and one that does not parse fails the load with
+ * -EINVAL. A certificate vouched for by a member whose scope allows no
+ * vouching is counted in n_unvouched. -ENOENT when there is no cert.der.
  */
 int keys_load(const char *keys_dir, const char *revoked_dir,
 	      bool with_trusted, struct trusted_set *set);
+
+/*
+ * The set every load and unload check enforces: the active config
+ * image's certificates, read through its verified root, else the
+ * authenticated runtime image's less what /var/lib/shirudo/keys/revoked
+ * names. Its primary is RUNTIME_CERT_PATH either way. status reports
+ * this set, so no command shows an operator members or scopes a check
+ * does not use. Its errors are keys_load()'s.
+ */
+int keys_load_enforced(bool with_trusted, struct trusted_set *set);
 
 /*
  * The set of a config image, read through its root descriptor; historical

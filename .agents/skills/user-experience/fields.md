@@ -45,6 +45,7 @@ to that command brings in line.
 | Start of validity | `Not before:` | | `not_before` | `keys`, `status` | `Issued:` in `keys`, `issued` in `status` text |
 | Keyring serial | `Serial:` | | `serial` | `keys`, `status` | `keyring_serial` in a `status` section |
 | Serial `init` froze | `Frozen serial:` | | `frozen_serial` | `keys`, `status` | `serial_pinned`, `keyring_serial_pinned` in `status` |
+| What a trusted certificate may sign | `scope`, a member's line under its fingerprint | | `scope`, `null` without a `.scope` file, else `upatch`, `upatch_denied`, `vouch`, `tree` | `keys`, `status` | |
 | Key in a keyring | `Serial:`, `Description:` | SERIAL, DESCRIPTION | `serial`, `description` | `keys`, `status` | `key_serial`, `key_description` in `status`; `serial=` cells in `keys` text |
 
 ## Measurement
@@ -66,7 +67,18 @@ to that command brings in line.
 | Package name | `Name:` | NAME | `name` | `bpm list` | |
 | Package version | `Version:` | VERSION | `version` | `bpm list` | |
 | Where it came from | `Source:` | SOURCE | `source` | `bpm list` | |
-| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, the signed index | the options `--package-digest` and `--base-digest` take it |
+| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, `bpm import`, `bpm index list`, the signed index | the options `--package-digest` and `--base-digest` take it |
+| Digest of a package archive | | | `package_digest` | `bpm import`, `bpm index list`, the signed index | |
+| Fingerprint of the certificate a repository index verified against | | | `index_fingerprint` | `bpm index list` | |
+| Time a repository index was written | | | `generated_at` | `bpm index list`, the signed index | |
+| Fingerprint of the key that built a package | | | `signer_fingerprint` | `bpm index list`, the signed index | |
+| Fingerprint of the publisher a package came from | | | `publisher_fingerprint` | `bpm import` | |
+| Attach points the signed metadata names | | | `attach`, of `kind`, `target`, `path`, `offset`, `symbols` and `device_classes` | `bpm import` | |
+| Serializers the signed metadata names | | | `serializers`, of `map` | `bpm import` | |
+| Whether a upatch runs a test-run program at load | | | `test_run` | `bpm import` | |
+| BPF helpers the programs of a upatch call | | | `helpers` | `bpm import` | |
+| kfuncs the programs of a upatch call | | | `kfuncs` | `bpm import` | |
+| Member of a package that holds a load or its unload directive | | | `load_artifact`, `unload_artifact` | `bpm import`, the Beefile's `[upatches.tree]` | |
 
 ## Results
 

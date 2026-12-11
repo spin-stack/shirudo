@@ -394,6 +394,8 @@ links, devices, FIFOs and sockets are refused with ``EPERM``.
        ``keys/trusted/<name>.vouch`` from an already trusted key, and
        holds an ML-DSA-87 key: the target refuses the whole config for
        one that holds another.
+   * - ``keys/trusted/<name>.scope``
+     - What the certificate beside it may sign, see `Signer scope`_.
    * - ``keys/revoked/<fingerprint>.der``
      - A revoked certificate. ``<fingerprint>`` is the lowercase hex
        SHA-256 of its DER ``SubjectPublicKeyInfo``.
@@ -552,6 +554,61 @@ Node labels
   ``env=prod``, not ``env = prod``.
 - Without the file, a tree operation whose selector names a label does
   not match.
+
+.. _signer-scope:
+
+Signer scope
+------------
+
+``keys/trusted/<name>.scope`` in the config image, beside
+``keys/trusted/<name>.der``. Without the file the certificate may sign
+everything the runtime primary may. With it, the certificate may sign
+only what the file grants:
+
+.. code-block:: text
+
+   # The import key: any upatch but those the handoff loads.
+   upatch *
+   upatch !spin-seal
+   upatch !spin-guard*
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Line
+     - Grants
+   * - ``upatch <pattern>``
+     - Loads and unload directives of the upatches whose name matches.
+       ``<pattern>`` is a upatch name, or a prefix of one followed by
+       ``*``; ``*`` alone matches every name.
+   * - ``upatch !<pattern>``
+     - Nothing. A name it matches is refused whatever other lines
+       allow.
+   * - ``vouch``
+     - Vouches for further certificates in ``keys/trusted/``.
+   * - ``tree``
+     - upatch tree publications.
+
+- One rule per line, the keyword and the pattern separated by one
+  space, with no other blank. Empty lines and lines starting with ``#``
+  are ignored.
+- At most 32 ``upatch`` lines and 4096 bytes. A file without a
+  ``upatch`` line allows no name.
+- A line that is none of these fails the load of the trust set, and
+  with it ``init``, ``image update`` and every command that reads the
+  set.
+- The file is part of the image the config key signs, so it carries no
+  signature of its own. The primary in ``keys/cert.der`` has no scope.
+
+``upatch load`` and ``upatch unload``, from the command, from ``bpm`` and
+from the boot restore of ``init``, refuse a upatch whose signer's scope
+leaves out its name (``signer_scope`` phase). The trust set leaves out a
+certificate whose vouch a member without ``vouch`` signed. ``bpm tree
+sync`` refuses a publication whose signer's scope lacks ``tree``. The
+kernel does not know scopes: a root that holds a scoped key's private
+half calls ``BPF_PROG_LOAD`` itself, and the ``.bpf`` keyring admits any
+loader that key signed.
 
 Related
 -------

@@ -214,6 +214,11 @@ signed config image.
    * - ``t2005-keys-signer``
      - Signer identification for a revocation purge, prediction of a
        revoke event
+   * - ``t2006-key-fd``
+     - ``--key-fd`` from a file and from a pipe for ``build``, ``keys
+       vouch`` and ``shirudo-gen-image``, each result verified under the
+       certificate; a descriptor that is not open, open only for writing
+       or without a private key, and ``--key`` with ``--key-fd``
    * - ``t2101-keys``
      - Two enrolled certificates, both keyrings as ``keys`` lists them,
        a upatch signed by the second loads
@@ -221,6 +226,19 @@ signed config image.
      - Live ``keys add`` is refused under a signed config
    * - ``t2103-keys-revoke``
      - Live ``keys revoke`` is refused under a signed config
+   * - ``t2104-key-scope``
+     - A ``.scope`` file in the config image limits the vouched boot
+       signer to one upatch name: its load and unload of that name pass,
+       its load and its unload directive for another name are refused in
+       ``signer_scope`` with ``scope_rejected``, and the primary is not
+       limited
+   * - ``t2105-status-trusted-set``
+     - ``status`` reports the set a load is checked against: with no
+       readable config image it reports the runtime image's
+       certificates, not the writable copy under
+       ``/var/lib/shirudo/keys`` that holds the vouched boot signer, and
+       ``cert_present`` reports that set's primary, the runtime image's,
+       with the writable copy hidden
 
 ``upatch`` (3)
 ~~~~~~~~~~~~~~
@@ -256,7 +274,8 @@ signed config image.
        ``--sysroot``, an absolute link resolved there, and refuse a
        ``--uprobe-file`` no section reads
    * - ``t3008-override-metadata``
-     - kprobe override and ``fmod_ret`` attach metadata
+     - kprobe override and ``fmod_ret`` attach metadata, the function
+       included
    * - ``t3009-netfilter-metadata``
      - netfilter attach metadata
    * - ``t3010-unsupported-network-sections``
@@ -285,6 +304,10 @@ signed config image.
        input keeps it, and ``tc``, ``classifier``, ``action``,
        ``tc/*``, a tcx section without a direction or a mask and a
        malformed mask are refused
+   * - ``t3017-btf-hook-metadata``
+     - ``fentry``, ``fexit``, ``fmod_ret``, ``lsm`` and ``tp_btf``
+       sections, sleepable and ``?`` forms included, sign their kind and
+       the name after the prefix; a name past 127 bytes is refused
    * - ``t3101-target-fixtures``
      - Prebuilt fixtures load and unload, foreign and own-keyring
        fixtures are refused, a map fixture exports
@@ -538,14 +561,17 @@ signed config image.
    * - ``t5001-config-image``
      - Image builder and ``veritysetup`` format, superblock and size
        checks, the ML-DSA-87 root signature, runtime acceptance by the
-       exact root, the generator scripts and their refusal of a
-       certificate that is not ML-DSA-87, and multiple config certificates
+       exact root, the generator scripts, their refusal of a certificate
+       that is not ML-DSA-87, ``ldd`` needed only for a dynamic bootstrap
+       binary, and multiple config certificates
    * - ``t5002-image-config``
      - Settings a config may set, symbolic links and special files
    * - ``t5003-image-keys``
      - Signer set and revocation records in a config; a runtime
        certificate or a vouched signer whose key is not ML-DSA-87
-       refused, at validation and for a live update
+       refused, at validation and for a live update; a vouch by a
+       signer whose scope does not say ``vouch``, and a scope line that
+       is no rule
    * - ``t5004-image-cli``
      - Local key and repository changes refused, ``config`` output,
        repository certificates inside the image, tree trust
@@ -569,6 +595,13 @@ signed config image.
        ``init`` refuses the trusted set and names the certificate,
        ``.bpf`` stays empty and the target runs without enforcement.
        Runs in the signer-algorithm VM
+   * - ``t5011-image-reproducible``
+     - Two runs of the image generators over one source, a second apart,
+       give the same file system, hash tree and root hash, an image
+       carries no time of its build, a source staged later gives the
+       same image, every file in an image is root's, another source
+       gives another root hash and another file system UUID, ``--salt``
+       still sets the salt, and a name with a quote is refused
    * - ``t5100-verity-stage``
      - A new signer may be staged without live enrollment, activation or
        measurement; same-boot init leaves it staged and cancellation is
@@ -668,7 +701,8 @@ signed config image.
        ``/etc/initrd-release``
    * - ``t6116-attach-scope``
      - ``attach_scope_mismatch`` in a foreign network or cgroup
-       namespace, and through a substituted PMU
+       namespace, through a substituted PMU, and for an ``fentry`` whose
+       signed metadata names another function than its loader attaches
    * - ``t6117-signed-metadata``
      - Edited attach metadata, name, map count and unload target
    * - ``t6118-foreign-entries``
@@ -846,7 +880,10 @@ signed config image.
    * - ``t7005-bpm-publish``
      - ``bpm build``, the ``fixes`` lists it takes and refuses, and its
        refusal of a target below another member and of members a target
-       could not unpack together, ``bpm push`` with a signed index,
+       could not unpack together; with ``--key-fd`` and a keys directory
+       that holds only ``cert.der`` it signs as well, and a descriptor
+       that is not open is refused with no package written;
+       ``bpm push`` with a signed index,
        ``bpm tree append`` and its refusal of an XDP device class two
        upatches of a tree select, which a Java upatch beside them does
        not trip, and of an entry no target would take,
@@ -904,6 +941,30 @@ signed config image.
        carries a token, with registry credentials set as without; a
        challenge whose scheme only starts with ``Bearer`` or ``Basic``
        gets neither a token nor credentials
+   * - ``t7013-bpm-import``
+     - ``bpm import`` signs a package another key built and indexed with
+       the import key: each upatch keeps its payload sha256 and carries
+       the import signature, the unload directives name the payloads,
+       ``cert.der`` and ``build-environment.json`` name the import key,
+       and the report lists each upatch with its load and unload
+       members, its attach points, the function of an ``fentry`` among
+       them, the map of its serializer, whether
+       it runs a test-run program, and the helpers and kfuncs its
+       programs call, each once and sorted, a kfunc whose BTF id the
+       loader copies to a second call included. An index
+       another key signed, a manifest the index does not pin, a
+       ``cert.der`` other than ``--signer-cert``, one upatch another key
+       signed, a header name other than the signed one, a upatch without
+       a signed name, two upatches of one signed name, a upatch that
+       calls helper 9999 and one whose kfunc call has no relocation are
+       refused,
+       with neither package nor report written, and so is a ``--report``
+       that is the file ``-o`` names. With ``--key-fd`` and a keys
+       directory that holds only ``cert.der`` it signs as well. ``bpm
+       index list`` prints the entries and ``generated_at`` of the index
+       ``--index-cert`` signed, and exits 1 with nothing on standard
+       output for another certificate, an index without its signature
+       and a namespace without an index
    * - ``t7101-bpm-tree``
      - Tree sync with a selector
    * - ``t7102-bpm-tree-sequential``
@@ -1003,6 +1064,18 @@ signed config image.
        install refuses: neither the archive nor the version lands in
        what the bind shows, nothing is loaded and no state is written.
        Without a bind it installs again.
+   * - ``t7117-bpm-import``
+     - A package ``bpm import`` signed with the trusted key installs on a
+       target whose keyring lacks the publisher's key, which refuses the
+       publisher's own package and, once bpm resumes, leaves no directory
+       of it. The loaded upatch carries the publisher's
+       payload sha256, the one the import's report names, the report
+       names its ``fentry`` function, and the unload directive the import
+       signed uninstalls it
+   * - ``t7118-bpm-tree-scope``
+     - Tree sync refuses a publication signed by a member whose scope
+       in the config image does not say ``tree``, and leaves the tree
+       state as it was
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -1287,6 +1360,8 @@ output.
      - A kernel configuration and ``node.labels``
    * - ``kernel``
      - The kernel's ELF notes
+   * - ``key-scope``
+     - The ``.scope`` file beside a vouched certificate
    * - ``oci-http``
      - Registry and token server responses
    * - ``oci-manifest``
@@ -1303,7 +1378,8 @@ output.
    * - ``registry-auth``
      - The container auth file
    * - ``rodata``
-     - The ``.rodata`` of a ``.upatch`` as ``bpm info data`` reads it
+     - The ``.rodata`` of a ``.upatch`` as ``bpm info data`` reads it,
+       and the calls of its programs as ``bpm import`` lists them
    * - ``serializer``
      - Serializer output pages
    * - ``tpm-wire``
@@ -1385,7 +1461,7 @@ Coverage by area
        ``t6116``, ``t6122``, ``t6128``. Unit: ``kernel_abi``
    * - Attach kinds
      - Offline metadata: ``t3006``, ``t3007``, ``t3008``, ``t3009``,
-       ``t3010``. Loaded on a target: fentry (fixtures), ``lsm``
+       ``t3010``, ``t3017``. Loaded on a target: fentry (fixtures), ``lsm``
        (``t9101``), ``cgroup_skb`` and netfilter (``t6116``),
        ``uprobe``, ``uretprobe``, ``uprobe.multi``, ``uretprobe.multi`` and
        ``uprobe.multi.s`` (``t3107``)
@@ -1404,9 +1480,9 @@ Coverage by area
        ``t5106``, ``t5107``, ``t6004``, ``t6104``, ``t6112``, ``t6129``,
        ``t6140``
    * - Signing keys and the trusted set
-     - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t2005``,
-       ``t5003``, ``t5010``, ``t5101``. Unit: ``crypto_openssl``,
-       ``io``, ``keys``
+     - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t2005``, ``t2006``,
+       ``t2104``, ``t2105``, ``t5003``, ``t5010``, ``t5101``, ``t7118``.
+       Unit: ``crypto_openssl``, ``io``, ``keys``
    * - TPM register
      - ``t4001``, ``t4003``, ``t4101``, ``t4102``, ``t4103``,
        ``t6125``, ``t6128``, ``t6143``, ``t6144``. Unit: ``chain``, ``tpm``
@@ -1421,12 +1497,12 @@ Coverage by area
      - ``t1006``, ``t4002``, ``t4101``, ``t5006``, ``t5010``,
        ``t6115``, ``t6126``, ``t6157``. Unit: ``kernel_prereq``
    * - Config images
-     - ``t4004``, ``t5001`` to ``t5008``, ``t5101`` to ``t5105``,
+     - ``t4004``, ``t5001`` to ``t5008``, ``t5011``, ``t5101`` to ``t5105``,
        ``t6112``, ``t6127``, ``t6130``, ``t6132``. Fuzz: ``config``,
        ``config-update``, ``image``. Unit: ``config_update``
    * - Packages and repositories
      - ``t7001``, ``t7002``, ``t7003``, ``t7004``, ``t7005``,
-       ``t7006``, ``t7114``. Fuzz:
+       ``t7006``, ``t7013``, ``t7114``, ``t7117``. Fuzz:
        ``beefile``, ``bpm-index``, ``bpm-info``, ``bpm-package``,
        ``bpm-tar``, ``oci-http``, ``oci-manifest``, ``oci-ref``,
        ``registry-auth``. Unit:
@@ -1502,9 +1578,9 @@ The threats are those of :doc:`/security/threat-model`.
    * - T6 The boot window
      - ``t1006``, ``t4101``, ``t6115``, ``t6126``
    * - T7 The delivery path
-     - ``t7002``, ``t7003``, ``t7005``, ``t7101``, ``t7102``,
+     - ``t7002``, ``t7003``, ``t7005``, ``t7013``, ``t7101``, ``t7102``,
        ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
-       ``t8005``, ``t9105``
+       ``t7117``, ``t8005``, ``t9105``
    * - T8 Quantum and cryptanalytic attacks
      - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t5001``, ``t5003``,
        ``t5010``, ``t5101``, ``t7001``, ``t7003``, ``t7008``, ``t8005``.

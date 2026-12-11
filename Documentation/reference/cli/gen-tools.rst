@@ -49,16 +49,33 @@ shirudo-gen-image
 .. code-block:: none
 
    shirudo-gen-image --source <directory> --output <prefix> --keys-dir <dir>
-                     [--kind config|runtime] [--size <mib>] [--builder <helper>]
+                     [--kind config|runtime] [--size <mib>] [--key-fd <n>]
+                     [--builder <helper>]
 
 Builds an ext4 file system of ``--size`` MiB from ``<directory>`` (owner
 root, no journal, 4096-byte blocks) and signs it with
 ``shirudo-gen-verity``. It writes ``<prefix>.img``, ``.verity``,
 ``.roothash`` and ``.p7s`` and replaces no existing file.
 
+The same source gives the same image and the same root hash, so whoever
+keeps the root hash alone builds the image again instead of storing its
+bytes. Three things would otherwise differ between two runs, and none of
+them reaches the image: every timestamp in it, the superblock's and each
+file's, is the epoch; every file in it is root's, whoever ran the
+script; and the file system UUID and the directory hash seed come from a
+digest of the file system built under a fixed pair, so each image keeps
+a UUID of its own that tells two mounted images apart.
+``SOURCE_DATE_EPOCH`` in the environment is ignored: the script sets it
+for ``mkfs.ext4`` and ``debugfs``, which take every time they write from
+it, and refuses an e2fsprogs older than 1.47.1, the first to honor it,
+with ``e2fsprogs <version> writes the time of the build into an image;
+1.47.1 or newer is required``.
+
 It refuses a source that contains a file named ``signing_key.pem``, a
-special file, a source that contains the keys directory, and for
-``--kind config`` any symbolic link. It also refuses a source with a
+special file, a source that contains the keys directory, a name that
+carries a quote, a backslash or a control character, which the script
+cannot hand ``debugfs``, and for ``--kind config`` any symbolic link.
+It also refuses a source with a
 certificate a target will not trust, one whose key is not ML-DSA-87:
 for ``--kind config`` a ``keys/trusted/*.der`` or a file of
 ``etc/shirudo/bpm/keys/``, for ``--kind runtime`` ``keys/cert.der`` or
@@ -67,7 +84,8 @@ an ``etc/shirudo/config-cert*.der``. A certificate under
 ``keys: <file> is RSA; shirudo accepts only ML-DSA-87``. Files that do
 not fit ``--size`` make it fail with ``<n> KiB of files do not fit an
 image of <size> MiB; raise --size``. Requires ``mkfs.ext4`` and
-``veritysetup``.
+``debugfs`` of e2fsprogs 1.47.1 or newer, ``veritysetup`` and
+``sha256sum``.
 
 .. list-table::
    :header-rows: 1
@@ -85,6 +103,11 @@ image of <size> MiB; raise --size``. Requires ``mkfs.ext4`` and
    * - ``--keys-dir``
      - required
      - Operator keys directory, outside ``--source``.
+   * - ``--key-fd``
+     - none
+     - The signing key on the inherited descriptor ``<n>``, which
+       ``shirudo-build image sign-root`` reads (:doc:`build`). The keys
+       directory then needs only ``cert.der``.
    * - ``--kind``
      - ``config``
      - ``config`` or ``runtime``.
@@ -103,7 +126,7 @@ shirudo-gen-runtime
    shirudo-gen-runtime --binary <shirudo> --bootstrap-conf <file>
                        --cert <certificate> --config-cert <certificate>
                        --output <prefix> --keys-dir <dir>
-                       [--size <mib>] [--builder <helper>]
+                       [--key-fd <n>] [--size <mib>] [--builder <helper>]
                        [--unit-output <file>] [--extra-binary <file>]...
                        [--config-cert <additional-certificate>]...
 
@@ -131,7 +154,8 @@ and ``shirudo-handover.service`` alike, that clears ``EnvironmentFile=``
 and ``ExecStart=`` and runs the runtime binary with ``init``. No drop-in is written for the other units.
 
 ``ldd`` runs the inputs' dynamic loader on the operator host: pass only
-trusted binaries. Requires ``readelf``, ``ldd`` and ``llvm-strip``.
+trusted binaries. Requires ``readelf`` and ``llvm-strip``, and ``ldd``
+when ``--bootstrap-binary`` is dynamically linked.
 
 .. list-table::
    :header-rows: 1
@@ -162,6 +186,10 @@ trusted binaries. Requires ``readelf``, ``ldd`` and ``llvm-strip``.
    * - ``--keys-dir``
      - required
      - Operator keys directory that signs the image.
+   * - ``--key-fd``
+     - none
+     - The signing key on the inherited descriptor ``<n>``, as for
+       ``shirudo-gen-image``.
    * - ``--size``
      - 15
      - File system size in MiB, 1 to 1048576. The default holds the
@@ -183,7 +211,7 @@ shirudo-gen-verity
 .. code-block:: none
 
    shirudo-gen-verity <filesystem-image> -o <prefix> [--kind config|runtime]
-                      [--keys-dir <dir>] [--key <signing-key>]
+                      [--keys-dir <dir>] [--key <signing-key> | --key-fd <n>]
                       [--cert <certificate>] [--salt <salt>]
                       [--builder <helper>]
 
@@ -191,6 +219,13 @@ Formats the dm-verity hash tree of an existing ext4 image with
 ``veritysetup``, signs the root hash, verifies the result and prints the
 root hash. :doc:`image` describes it as ``shirudo image build``, which
 passes ``--builder`` itself.
+
+The salt and the hash tree's UUID come from a digest of the file system,
+so the same file system gives the same hash tree and the same root hash.
+Both are as public as the image: the hash tree's superblock carries
+them, and the digest covers only bytes the image itself holds.
+``--salt`` overrides the derived salt. Requires ``sha256sum`` besides
+``veritysetup``.
 
 .. list-table::
    :header-rows: 1
@@ -211,8 +246,12 @@ passes ``--builder`` itself.
    * - ``--key``, ``--cert``
      - from ``--keys-dir``
      - Signing key and certificate.
+   * - ``--key-fd``
+     - none
+     - The signing key on the inherited descriptor ``<n>``, passed on to
+       ``image sign-root``. Not with ``--key``.
    * - ``--salt``
-     - chosen by ``veritysetup``
+     - derived from the file system
      - 64 hexadecimal characters.
    * - ``--builder``
      - ``$SHIRUDO_BUILD``, else ``shirudo-build``

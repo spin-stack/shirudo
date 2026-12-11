@@ -49,7 +49,7 @@ determined, as noted.
      - The host name, with U+FFFD for each byte that is no UTF-8.
    * - ``is_target``
      - boolean
-     - ``true`` when the certificate is present, the LSM link is
+     - ``true`` when ``cert_present`` is ``true``, the LSM link is
        pinned or the ``.bpf`` keyring ``init`` recorded exists.
    * - ``is_operator``
      - boolean
@@ -88,13 +88,17 @@ determined, as noted.
        unless both are known.
    * - ``cert_present``
      - boolean
-     - The primary certificate exists: on an image target
-       ``/run/shirudo/runtime/keys/cert.der``.
+     - ``true`` when ``/run/shirudo/runtime/keys/cert.der``, the
+       primary of ``certs``, exists, with or without an active config
+       image.
    * - ``certs``
      - array of object
-     - The trusted certificate set, each with ``sha256`` (of the DER),
-       ``fingerprint`` (SHA-256 of the public key) and ``primary``
-       (boolean). Empty when the set cannot be loaded.
+     - The trusted certificate set every load and unload is checked
+       against, read from the active config image's ``keys/``, else from
+       ``/run/shirudo/runtime/keys``. Each entry has ``sha256`` (of the
+       DER), ``fingerprint`` (SHA-256 of the public key), ``primary``
+       (boolean) and ``scope``, as in ``bpf_keyring``. Empty when the set
+       cannot be loaded.
    * - ``certs_revoked``
      - integer
      - Certificates under ``keys/revoked``.
@@ -428,6 +432,14 @@ Each entry of ``certs``:
    * - ``primary``
      - boolean
      - In ``bpf_keyring`` only: the runtime image's certificate.
+   * - ``scope``
+     - object or ``null``
+     - In ``bpf_keyring`` only: what the member may sign
+       (:ref:`signer-scope`). ``null`` for a member without a ``.scope``
+       file, which may sign everything the primary may, the primary
+       included. Otherwise ``upatch`` and ``upatch_denied``, arrays of the
+       patterns that allow and deny names in the file's order, and the
+       booleans ``vouch`` and ``tree``.
    * - ``config``
      - boolean
      - In ``dm_verity_keyring`` only: always ``true``.
@@ -861,12 +873,14 @@ indented here:
        {
          "sha256": "79b04130628135a03630a0ed9e92a574f8701847404ec281469348a09b9b3b45",
          "fingerprint": "a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f",
-         "primary": false
+         "primary": false,
+         "scope": null
        },
        {
          "sha256": "c00c2d9a30c11dd98bb53200ac79c744b063a50489e5780968ea97bcb5745eb1",
          "fingerprint": "6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858",
-         "primary": true
+         "primary": true,
+         "scope": null
        }
      ],
      "certs_revoked": 0,
@@ -882,6 +896,7 @@ indented here:
            "sha256": "79b04130628135a03630a0ed9e92a574f8701847404ec281469348a09b9b3b45",
            "fingerprint": "a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f",
            "primary": false,
+           "scope": null,
            "subject": "CN=shirudo",
            "algorithm": "ML-DSA-87",
            "not_before": "2026-11-03",
@@ -893,6 +908,7 @@ indented here:
            "sha256": "c00c2d9a30c11dd98bb53200ac79c744b063a50489e5780968ea97bcb5745eb1",
            "fingerprint": "6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858",
            "primary": true,
+           "scope": null,
            "subject": "CN=shirudo",
            "algorithm": "ML-DSA-87",
            "not_before": "2026-11-03",
