@@ -348,7 +348,7 @@ static int cmd_attest_predict(int argc, const char **argv)
 {
 	struct predict_out po = { .e = { .cap = 4096 } };
 	char pcr_key[32];
-	__u8 writer_public[TPM_NV_RSA_BYTES];
+	__u8 writer_public[TPM_NV_WRITER_BYTES];
 	__u8 cert_sha[32], tree_root[32] = {}, set_digest[32], init[32];
 	__u8 cert_shas[KEYS_MAX][32];
 	size_t n_certs = 0;

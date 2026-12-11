@@ -445,6 +445,14 @@ into PCR 11 before init binds the measurement register. Without a
 measured UKI, init logs that PCR 11 holds no phase measurement, and a
 verifier cannot tell an initrd binding from a later one.
 
+A machine that starts the kernel and initrd directly, as a microVM or
+a firmware without UEFI does, gets the same measurement from systemd
+262 or later with ``systemd.tpm2_measured_os=1`` on the kernel command
+line. systemd 262's phase units are ``ConditionSecurity=measured-os``,
+which that option satisfies without ``systemd-stub``. What measured
+the kernel, the command line and the initrd into PCRs 4 and 9 is then
+the firmware's account, not the stub's.
+
 No other unit may seal ``.bpf`` or ``.dm-verity`` before
 ``shirudo-initrd.service`` runs, for example systemd's
 ``systemd-keyring-setup`` where your systemd ships it. Init refuses a

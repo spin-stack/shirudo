@@ -181,7 +181,9 @@ signed config image.
        ``JOURNAL_STREAM`` names
    * - ``t1013-target-deps-pins``
      - ``make target-deps`` refuses a tarball that does not match the
-       recorded SHA-256 and a tpm2-tss checkout at another commit
+       recorded SHA-256 and a tpm2-tss checkout at another commit, and
+       applies the patches carried for tpm2-tss once, before its
+       bootstrap
 
 ``signing`` (2)
 ~~~~~~~~~~~~~~~
@@ -410,7 +412,8 @@ signed config image.
        public areas of the three keys of evidence, and the refusal of
        every other pairing of name algorithm, cipher and scheme
    * - ``t4002-eventlog-pending``
-     - The initrd's pending record and its adoption
+     - The initrd's pending record, its adoption, and a reader between
+       the adoption's append and its removal of the pending file
    * - ``t4003-register``
      - Register lifecycle before ``init``, binding, ``attest``,
        ``verify``, ``predict`` and ``challenge``, a TPM reset, the note
@@ -423,7 +426,11 @@ signed config image.
        and rejection of an incomplete snapshot. Runs in the register VM
    * - ``t4005-tpm-session``
      - Salted HMAC and policy sessions, P-384 and RSA credential
-       activation, rejected key pins, forged and replayed extension
+       activation, an open that joins the held connection without a TPM
+       command and one refused for another frozen key name, a first
+       extension that creates no key but its session's salt key after
+       the writer was created, rejected key pins, forged and replayed
+       extension
        replies, forged NV, PCR, clock and policy-digest readbacks, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
@@ -1361,7 +1368,7 @@ Coverage by area
        ``attest-report``, ``tpm-wire``. Unit: ``crypto_openssl``
    * - Eventlog
      - ``t4002``, ``t4007``, ``t4102``, ``t5007``, ``t6114``, ``t6128``.
-       Fuzz: ``eventlog``. Unit: ``eventlog``, ``io``
+       Fuzz: ``eventlog``. Unit: ``eventlog``, ``io``, ``measured``
    * - Boot and initrd
      - ``t1006``, ``t4002``, ``t4101``, ``t5006``, ``t5010``,
        ``t6115``, ``t6126``, ``t6157``. Unit: ``kernel_prereq``

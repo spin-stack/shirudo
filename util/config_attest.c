@@ -67,13 +67,19 @@ static int replay(const struct config_evidence *view, __u8 out[32])
 	return 0;
 }
 
+struct collect {
+	struct config_evidence *view;
+	struct config_tpm_boot boot;
+};
+
 static int collect_event(const struct config_update_record *record,
 			 void *opaque)
 {
 	struct config_evidence_event event = {};
-	struct config_evidence *view = opaque;
+	struct collect *collect = opaque;
+	struct config_evidence *view = collect->view;
 
-	if (record->reset_count != view->reset_count)
+	if (!config_tpm_boot_same(&record->boot, &collect->boot))
 		return 0;
 	if (record->pcr != view->pcr || record->sequence > INT64_MAX ||
 	    memcmp(record->initial_pcr, view->initial_pcr, 32))
@@ -89,6 +95,7 @@ int config_evidence_collect(struct config_update *update,
 {
 	struct config_update_record active;
 	const struct config_evidence_event *last;
+	struct collect collect = { .view = out };
 	int ret;
 
 	memset(out, 0, sizeof(*out));
@@ -98,10 +105,11 @@ int config_evidence_collect(struct config_update *update,
 	if (ret)
 		return ret;
 	out->pcr = active.pcr;
-	out->reset_count = active.reset_count;
+	out->reset_count = active.boot.reset_count;
 	out->restart_count = active.restart_count;
 	memcpy(out->initial_pcr, active.initial_pcr, 32);
-	ret = config_update_events(update, collect_event, out);
+	collect.boot = active.boot;
+	ret = config_update_events(update, collect_event, &collect);
 	if (!ret)
 		ret = replay(out, out->value);
 	if (!ret) {

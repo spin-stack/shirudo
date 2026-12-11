@@ -26,8 +26,8 @@
 static int append_init(const char *path, const char *bound_in,
 		       __u32 reset_count)
 {
-	char writer_hex[2 * TPM_NV_RSA_BYTES + 1];
-	__u8 modulus[TPM_NV_RSA_BYTES] = { [0] = 0x80, [383] = 1 };
+	char writer_hex[2 * TPM_NV_WRITER_BYTES + 1];
+	__u8 modulus[TPM_NV_WRITER_BYTES] = { [0] = 0x80, [383] = 1 };
 	char buf[4096], ts[32], boot_id[64], nv_index[16], hex[65];
 	struct json_emit e = { .buf = buf, .cap = sizeof(buf) };
 	char name_hex[2 * TPM_NAME_LEN + 1];

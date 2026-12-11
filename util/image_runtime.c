@@ -500,11 +500,19 @@ static int seal_fd(void *ctx, int fd)
 		       0;
 }
 
-static int boot_identity(void *ctx, __u32 *reset, __u32 *restart)
+static int tpm_boot(struct tpm *tpm, struct config_tpm_boot *boot,
+		    __u32 *restart)
+{
+	tpm_session_key_name(tpm, boot->ek_name);
+	return tpm_boot_identity(tpm, &boot->reset_count, restart);
+}
+
+static int boot_identity(void *ctx, struct config_tpm_boot *boot,
+			 __u32 *restart)
 {
 	struct image_context *current = ctx;
 
-	return tpm_boot_identity(current->tpm, reset, restart);
+	return tpm_boot(current->tpm, boot, restart);
 }
 
 static int pcr_read(void *ctx, __u32 pcr, __u8 out[32])
@@ -866,8 +874,9 @@ static int boot_target(struct config_update_target *target)
 	struct config_update_record previous;
 	struct config_image_open opened;
 	struct config_update_target staged;
-	__u32 reset, restart;
+	struct config_tpm_boot live;
 	const char *prefix;
+	__u32 restart;
 	bool selected;
 	int ret;
 
@@ -877,10 +886,10 @@ static int boot_target(struct config_update_target *target)
 	if (ret && ret != -ENOENT)
 		return ret;
 	if (selected) {
-		ret = tpm_boot_identity(image.tpm, &reset, &restart);
+		ret = tpm_boot(image.tpm, &live, &restart);
 		if (!ret)
 			ret = config_update_staged(&image.update, &previous,
-						   reset, &staged);
+						   &live, &staged);
 		if (ret < 0)
 			return ret;
 		if (ret > 0) {
@@ -1230,7 +1239,7 @@ int image_status(bool json)
 		printf("%-22s %d\n", "PCR:", record.pcr);
 		printf("%-22s %lld\n", "Sequence:", (long long)record.sequence);
 		printf("%-22s %lld\n", "TPM reset count:",
-		       (long long)record.reset_count);
+		       (long long)record.boot.reset_count);
 		printf("%-22s %lld\n", "Restart count:",
 		       (long long)record.restart_count);
 		printf("%-22s %s\n", "Pending:", record.pending ?
@@ -1246,7 +1255,7 @@ int image_status(bool json)
 		json_kv_null(&emit, "next_boot_root_hash");
 	json_kv_int(&emit, "pcr", record.pcr);
 	json_kv_int(&emit, "sequence", record.sequence);
-	json_kv_int(&emit, "reset_count", record.reset_count);
+	json_kv_int(&emit, "reset_count", record.boot.reset_count);
 	json_kv_int(&emit, "restart_count", record.restart_count);
 	json_kv_bool(&emit, "pending", record.pending);
 	json_kv_bool(&emit, "consistent", !ret);

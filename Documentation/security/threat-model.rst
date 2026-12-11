@@ -375,7 +375,8 @@ Assets
      - Its write policy and ``lsm/tpm_command`` (T5).
    * - NV writer
      - An RSA-3072 owner-hierarchy primary, recreated from the seed in
-       the identity map
+       the identity map; ``init`` loads the TPM's saved context of the
+       one it created, which it keeps in memory
      - The private key never leaves the TPM; the seed is not secret
        (T5).
    * - Attestation key
@@ -1160,7 +1161,8 @@ only an archive whose load the eventlog records without a later unload
 (``t6144``).
 
 The undo takes only the records the register vouches for: it starts at
-the init record that names the live index and the TPM's reset count,
+the init record that names the live index, the TPM's endorsement key and
+its reset count,
 derives every record's digest from its fields and folds them to the
 value the TPM reports, and refuses ``tampered`` when they do not fold. A
 boot ID that root binds over ``/proc``, or a pending record in a
@@ -1538,8 +1540,10 @@ target that runs one config while its records claim another.
 durable before it extends the PCR. A validation failure before that
 point leaves the active config in use. After it, including on an
 ambiguous TPM response, the target needs a manual reboot. A resume from
-suspend or a TPM restart is none: the TPM boot is the TPM's reset count,
-which neither changes, so a hand-run ``init`` after one records nothing.
+suspend or a TPM restart is none: the TPM boot is the TPM, named by its
+endorsement key, and its reset count, which neither changes, so a
+hand-run ``init`` after one records nothing. A copy of the disk that
+boots on another TPM is in another TPM boot whatever its count.
 The target keeps running, shirudo never reboots it, refuses further
 state changes and config attestation, and ``shirudo status`` reports
 ``reboot-pending``.
@@ -1609,10 +1613,13 @@ in the readable init record.
 
 Every connection recreates the session key, a P-384 endorsement primary,
 and, while enforcement is active, compares its name with the one
-``init`` froze. That primary salts HMAC and policy sessions. Successful
-TPM replies, including the extension acknowledgments and NV, PCR and
-clock readbacks, are authenticated. A device that forwards the key
-creation but suppresses an extension cannot produce a valid success
+``init`` froze. A process holds one connection, and an open that joins
+it makes the same comparison. That primary salts HMAC and policy
+sessions; each policy session creates it again and compares its name
+with the connection's.
+Successful TPM replies, including the extension acknowledgments and NV,
+PCR and clock readbacks, are authenticated. A device that forwards the
+key creation but suppresses an extension cannot produce a valid success
 response or fabricate the readback. Session failures are not retried as
 measurements.
 
@@ -1790,7 +1797,8 @@ R7 The boot window before init
    Before ``init`` attaches ``lsm/bpf`` in the initrd, any process in
    the initrd can load and attach BPF, and what it leaves attached
    stays. The initrd is measured into PCR 9 and, on a measured UKI
-   boot, its phases into PCR 11, and it is in the TCB (A6). Without
+   boot or with systemd 262's ``systemd.tpm2_measured_os=1``, its
+   phases into PCR 11, and it is in the TCB (A6). Without
    the phase measurements PCR 11 holds no phase, and a verifier tells
    an initrd binding from a later one by PCR 9 alone. A first ``init``
    from the root file system runs after every process before it, reads

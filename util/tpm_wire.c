@@ -157,8 +157,8 @@ int tpm_policy_or(const __u8 a[32], const __u8 b[32], __u8 out[32])
  * The primary's fixed TPMT_PUBLIC adds a 24-byte prefix to the modulus.
  * It excludes the outer TPM2B_PUBLIC size field.
  */
-void tpm_writer_public(const __u8 modulus[TPM_NV_RSA_BYTES],
-		       __u8 out[TPM_NV_RSA_PUBLIC_AREA_LEN])
+void tpm_writer_public(const __u8 modulus[TPM_NV_WRITER_BYTES],
+		       __u8 out[TPM_NV_WRITER_PUBLIC_AREA_LEN])
 {
 	put_be16(out, TPM_ALG_RSA);	/* type */
 	put_be16(out + 2, TPM_ALG_SHA256);	/* nameAlg */
@@ -170,7 +170,7 @@ void tpm_writer_public(const __u8 modulus[TPM_NV_RSA_BYTES],
 	put_be16(out + 16, 3072);		/* RSA keyBits */
 	put_be32(out + 18, 65537);	/* RSA exponent F4: 2^16 + 1. */
 	/* unique.rsa: two-byte size at offset 22, public-key bytes at offset 24. */
-	tpm_put2b(out + 22, modulus, TPM_NV_RSA_BYTES);
+	tpm_put2b(out + 22, modulus, TPM_NV_WRITER_BYTES);
 }
 
 int tpm_nv_extend_cphash(const __u8 name[TPM_NAME_LEN],
@@ -202,10 +202,10 @@ int tpm_writer_auth_hash(const __u8 *nonce, size_t nonce_len,
 }
 
 int tpm_policy_signed(const __u8 prev[32],
-		      const __u8 writer_public[TPM_NV_RSA_BYTES],
+		      const __u8 writer_public[TPM_NV_WRITER_BYTES],
 		      __u8 out[32])
 {
-	__u8 public[TPM_NV_RSA_PUBLIC_AREA_LEN];
+	__u8 public[TPM_NV_WRITER_PUBLIC_AREA_LEN];
 	__u8 bytes[32 + sizeof(TPM_NV_POLICY_REF) - 1];
 	__u8 name[TPM_NAME_LEN];
 	int ret;
@@ -236,7 +236,7 @@ int tpm_policy_command_code(const __u8 prev[32],
 
 int tpm_register_policy_final(const __u8 branch_written[32],
 			      const __u8 branch_init[32],
-			      const __u8 writer_public[TPM_NV_RSA_BYTES],
+			      const __u8 writer_public[TPM_NV_WRITER_BYTES],
 			      __u8 policy[32])
 {
 	int ret;
@@ -252,7 +252,7 @@ int tpm_register_policy_final(const __u8 branch_written[32],
 
 int tpm_register_policy(__u32 pcr_mask,
 			const __u8 *pcr_values, size_t n_values,
-			const __u8 writer_public[TPM_NV_RSA_BYTES],
+			const __u8 writer_public[TPM_NV_WRITER_BYTES],
 			__u8 branch_written[32],
 			__u8 branch_init[32], __u8 policy[32])
 {

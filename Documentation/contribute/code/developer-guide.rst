@@ -270,8 +270,10 @@ and LuaJIT archives.
    and stages every archive in ``build/target-deps/lib``. The build
    fails if the OpenSSL or curl tarball does not match the SHA-256 in
    :src:`Makefile.target-deps`, or if the tpm2-tss checkout is not at
-   the commit recorded there. To build another version, pass its hash
-   as well, for example
+   the commit recorded there. tpm2-tss is then built with the patches
+   in :src:`patches/tpm2-tss`, applied in order; each one's message says
+   why it is carried. To build another version, pass its hash as well,
+   for example
    ``make target-deps OPENSSL_VERSION=<version> OPENSSL_SHA256=<hash>``.
    For curl and tpm2-tss the variables are ``CURL_SHA256`` and
    ``TSS_COMMIT``.

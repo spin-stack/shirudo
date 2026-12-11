@@ -103,8 +103,11 @@ hierarchy with object attributes ``0x00040072``: ``fixedTPM``,
 freezes those bytes and the resulting 384-byte modulus in the identity
 map. Each later command recreates the primary from the frozen input,
 compares the public key with the frozen one, has the TPM sign the
-authorization and flushes the key. The private key never leaves the TPM,
-and nothing is kept in a persistent handle or a file.
+authorization and flushes the key. ``init`` itself keeps the context the
+TPM saves of the key it created, in its own memory, and loads it for the
+register's first extension rather than creating the key again. The
+private key never leaves the TPM, and nothing is kept in a persistent
+handle or a file.
 
 The input is not secret. Any process can recreate the same key and have
 the TPM sign. What protects the register is ``lsm/tpm_command``: the
@@ -128,14 +131,20 @@ Every TPM connection creates the session key, a primary in the
 endorsement hierarchy from the ECC endorsement key template on P-384,
 and transports a secret salt to it with ECDH to
 calculate an HMAC session key. This salted HMAC session binds
-communication to the enrolled TPM. Successful responses contain HMACs
-that shirudo verifies.
+communication to the enrolled TPM. A process opens one connection: an
+open while it is held makes the checks of a first open and shares it.
+Successful responses contain HMACs that shirudo verifies. The session
+key is loaded only while a session starts: the kernel's resource
+manager loads every object a connection holds before each command and
+saves and flushes it after.
 
 The session's audit flag allows shirudo to authenticate responses even from
 commands that require no authorization, such as PCR and clock reads.
 NV extensions use separately salted policy sessions with the existing
-command-bound writer authorization. An intermediary that suppresses an
-extension cannot invent or replay a successful response.
+command-bound writer authorization. Each creates the session key again, whose
+name must be the one the connection's HMAC session was salted with. An
+intermediary that suppresses an extension cannot invent or replay a
+successful response.
 
 A TPM whose session key has another name, or an identity map
 without a frozen name, fails the connection, ``tpm: not the TPM init
@@ -319,7 +328,11 @@ file system with ``/run``. Every reader treats the pending record
 as part of this boot's log. The root file system's ``init`` appends it to
 the eventlog and removes the pending file, and so does the first append
 that comes earlier. A record already in the eventlog is not appended
-twice.
+twice. A reader takes the pending record first and the eventlog after
+it, and leaves out a pending line the eventlog already holds, so that a
+reader beside an adoption sees each record once: between the append and
+the removal both files hold it, and an eventlog read before the append
+with a pending file read after the removal would hold it in neither.
 
 "This boot" is every line with the running boot ID from the last ``init``
 record on. Replaying those lines from 32 zero bytes must reproduce the
@@ -395,8 +408,9 @@ The undo removes what the records do not cover, so the records it reads
 must be the register's and nobody else's. The boot ID and the eventlog
 are paths, which root binds over in a mount namespace of its own. The
 undo therefore takes the boot from the TPM, the last ``init`` record
-whose ``nv_name`` and ``tpm_reset_count`` are the live index's name and
-the TPM's reset count, derives every record's digest from its fields,
+whose ``nv_name``, ``tpm_ek_name`` and ``tpm_reset_count`` are the live
+index's name, the TPM's endorsement key name and its reset count,
+derives every record's digest from its fields,
 and folds them to the value the TPM reports for the register. Records
 that do not fold make it refuse, ``tampered``, and so does the append
 failure above until the next reboot. The pending record counts only
@@ -685,8 +699,10 @@ A config PCR is a shared register.
     whatever it held. The config NvPCR is Shirudo's alone and starts at a
     known value.
 
-PCR 11 needs a measured UKI boot.
-    systemd measures the initrd phases only on a measured UKI boot.
+PCR 11 needs a measured boot.
+    systemd measures the initrd phases only on a measured UKI boot or,
+    from systemd 262, with ``systemd.tpm2_measured_os=1`` on the kernel
+    command line.
     Without them PCR 11 does not move, ``init`` warns, and a verifier has
     only the anchor in PCR 9 to tell an initrd binding from a later one.
 
