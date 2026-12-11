@@ -13,8 +13,10 @@ LSM programs, restore the archived upatches and bind the measurement
 register.
 
 Runs on: target, as root. In production ``shirudo-initrd.service`` runs it
-from the initrd and ``shirudo.service`` runs it again with the runtime
-binary after the switch to the root file system. The image gate does not
+from the initrd and ``shirudo-handover.service`` runs it again with the
+runtime binary after the switch to the root file system, or
+``shirudo.service`` before ``sysinit.target`` when the initrd's run did
+not complete. The image gate does not
 apply. Requires: the pre-flight checks below, the bootstrap settings in
 ``/etc/shirudo/shirudo.conf``, and for the first run in a boot the kernel
 parameters ``bpf.keyring_unsealed=1`` and ``dm_verity.keyring_unsealed=1``.
@@ -99,6 +101,8 @@ Pre-flight checks
      - The kernel has every LSM hook the embedded programs attach to.
    * - ``module_signatures``
      - The kernel checks module signatures, or loads no modules.
+   * - ``kernel_lockdown``
+     - Kernel lockdown is not in confidentiality mode.
    * - ``cert_on_disk``
      - The primary certificate exists: ``/etc/shirudo/keys/cert.der`` in
        the initrd, ``/run/shirudo/runtime/keys/cert.der`` with an active
@@ -190,13 +194,14 @@ Run the pre-flight checks on a target:
      OK    signed_loader_kernel_abi
      OK    kernel_lsm_hooks
      OK    module_signatures
+     OK    kernel_lockdown
      OK    cert_on_disk
      OK    cert_algorithm
      OK    cert_kernel_support
      OK    kernel_keyring
      OK    embedded_loader
      OK    tpm2_reachable: TCTI from the config: device:/dev/tpmrm0
-   12 of 12 passed
+   13 of 13 passed
 
 Related
 -------

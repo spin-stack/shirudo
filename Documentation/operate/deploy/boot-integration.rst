@@ -308,6 +308,12 @@ the initrd, from the binary the UKI authenticates.
 
       target# install -D -m 0644 runtime-service.conf \
           /etc/systemd/system/shirudo.service.d/runtime.conf
+      target# install -D -m 0644 runtime-service.conf \
+          /etc/systemd/system/shirudo-handover.service.d/runtime.conf
+
+   ``shirudo.service`` runs ``init`` before ``sysinit.target`` when the
+   initrd's ``init`` did not complete, ``shirudo-handover.service`` after
+   the boot when it did; both need the drop-in.
 
    For the static binary its directives are:
 
@@ -374,10 +380,11 @@ directly (``shirudo-runtime``, installed by the target package as
 only exec of that entry gets Shirudo's full role.
 :doc:`/reference/systemd-units` lists the units and their schedules.
 
-The deb and rpm packages enable ``shirudo.service`` and the five timers
-for the next boot. Their message "To enforce now: systemctl start
-shirudo.service" does not apply: the unit runs only when the initrd has
-mounted the runtime image at ``/run/shirudo/runtime``.
+The deb and rpm packages enable ``shirudo.service``,
+``shirudo-handover.service`` and the five timers for the next boot.
+Their message "To enforce now: systemctl start shirudo.service" does not
+apply: the units run only when the initrd has mounted the runtime image
+at ``/run/shirudo/runtime``.
 
 Build the initrd
 ----------------
@@ -410,7 +417,8 @@ Build the initrd
 
    The check fails unless the archive holds the binary, the certificate,
    the bootstrap file, the unit and its enablement,
-   ``systemd-pcrphase-initrd.service`` and ``/etc/initrd-release``.
+   ``systemd-pcrphase-initrd.service``, ``/etc/initrd-release`` and the
+   tpm2-tss and libcrypto libraries that ``systemd-pcrextend`` loads.
 
 The generator also says that the kernel command line lacks
 ``bpf.keyring_unsealed=1`` and ``dm_verity.keyring_unsealed=1`` when the
@@ -560,15 +568,18 @@ Boot and verify
 
    .. code-block:: console
 
-      target# journalctl -b -u shirudo-initrd.service -u shirudo.service
+      target# journalctl -b -u shirudo-initrd.service \
+          -u shirudo.service -u shirudo-handover.service
 
    The initrd run ends with
    ``tpm: register bound in the initrd and extended (index 0x01818E00,
    PCR 9 anchored, <n> upatches in set)`` and
-   ``init: complete (LSM active, writable state sealed)``. The root run
+   ``init: complete (LSM active, writable state sealed)``. The root run,
+   ``shirudo-handover.service`` once the boot's services have started,
    logs ``tpm: register already bound this boot; chain unchanged`` and
-   completes. :doc:`/operate/deploy/initialize` describes both runs and what to
-   do when one fails.
+   completes; ``shirudo.service`` is skipped by its condition.
+   :doc:`/operate/deploy/initialize` describes both runs and what to do
+   when one fails.
 
 Next steps
 ----------

@@ -489,6 +489,7 @@ cmp -s "$BUNDLE/root/usr/local/bin/shirudo" /usr/local/bin/shirudo ||
 	install -m 0755 "$BUNDLE/root/usr/local/bin/shirudo" /usr/local/bin/shirudo
 TARGET_UNITS=(
 	shirudo.service
+	shirudo-handover.service
 	shirudo-map-export.service
 	shirudo-map-export.timer
 	shirudo-keepalive.service
@@ -670,7 +671,7 @@ if [[ "$VM_MODE" == interactive ]]; then
 	# init above was deliberately run directly so the current boot gets one
 	# TPM measurement; enable the service only for future boots and start the
 	# periodic timers after initialization has completed.
-	systemctl enable shirudo.service
+	systemctl enable shirudo.service shirudo-handover.service
 	systemctl enable --now shirudo-map-export.timer
 	systemctl enable --now shirudo-keepalive.timer
 	install -D -m 0644 "$BUNDLE/root/usr/lib/udev/rules.d/90-shirudo-xdp-reconcile.rules" \

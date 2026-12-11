@@ -174,7 +174,7 @@ install_package()
 		run mkdir -p "$tmp/unpack"
 		run tar -C "$tmp/unpack" -xzf "$package"
 		run sh "$tmp/unpack/install.sh"
-		run systemctl enable shirudo.service
+		run systemctl enable shirudo.service shirudo-handover.service
 		;;
 	*)
 		die "unknown package format: $package"
