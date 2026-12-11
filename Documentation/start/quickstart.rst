@@ -211,7 +211,7 @@ Change to your checkout inside the guest:
         UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
         TpmMeasured        OK      NV index 0x01818E00 readable
         ConfigActive       OK      config bb3a83a57bbd.. is active
-        XdpCovered         OK      every device an XDP upatch selects runs it
+        XdpCovered         OK      every device an XDP or tcx upatch selects runs it
 
       Tamper attempts (this boot):
         LoadNotLoader            15  program load that is not a signed loader

@@ -221,7 +221,7 @@ the condition that is not ``OK`` with it.
        is not written
      - ``ChainIntact`` and ``TpmMeasured`` ``WARN``
    * -
-     - ``a device an XDP upatch selects does not run it``
+     - ``a device an XDP or tcx upatch selects does not run it``
      - ``XdpCovered`` ``WARN``
    * - ``ok``
      - ``null``: none of the above
@@ -358,14 +358,14 @@ bytes: a longer one, such as a long list of names, is cut and ends with
        disagree``
    * - ``XdpCovered``
      - ``OK``
-     - ``every device an XDP upatch selects runs it``
+     - ``every device an XDP or tcx upatch selects runs it``
    * -
      - ``WARN``
-     - ``<n> selected devices run without their XDP upatch: <upatch>
+     - ``<n> selected devices run without their XDP or tcx upatch: <upatch>
        on <device> (<why>), ...``
    * -
      - ``WARN``
-     - ``XDP coverage not checked: <error>``
+     - ``device coverage not checked: <error>``
 
 Keyrings
 --------
@@ -847,7 +847,7 @@ indented here:
        {
          "type": "XdpCovered",
          "status": "OK",
-         "detail": "every device an XDP upatch selects runs it"
+         "detail": "every device an XDP or tcx upatch selects runs it"
        }
      ],
      "lsm_attached": true,

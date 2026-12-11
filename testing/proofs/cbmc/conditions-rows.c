@@ -273,16 +273,16 @@ static bool xdp_row(const struct conditions_input *in,
 		    const struct condition *c)
 {
 	if (in->xdp_uncovered)
-		return WARN("# selected devices run without their XDP upatch: *",
+		return WARN("# selected devices run without their XDP or tcx upatch: *",
 			    .number = { in->xdp_uncovered },
 			    .string = or_unknown(in->xdp_uncovered_detail));
 	if (in->xdp_coverage_rc == -EXDEV)
-		return WARN("XDP coverage not checked: *",
+		return WARN("device coverage not checked: *",
 			    .string = "not in the initial network namespace");
 	if (in->xdp_coverage_rc)
-		return WARN("XDP coverage not checked: *",
+		return WARN("device coverage not checked: *",
 			    .string = strerror(-in->xdp_coverage_rc));
-	return OK("every device an XDP upatch selects runs it");
+	return OK("every device an XDP or tcx upatch selects runs it");
 }
 
 static bool (*const row_holds[CONDITIONS_MAX])(const struct conditions_input *,

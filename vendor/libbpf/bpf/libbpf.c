@@ -753,6 +753,8 @@ struct bpf_object {
 	char *btf_custom_path;
 	/* vmlinux BTF override for CO-RE relocations */
 	struct btf *btf_vmlinux_override;
+	/* vmlinux BTF types by essential name, while CO-RE relocates */
+	struct core_names *core_names;
 	/* Lazily initialized kernel module BTFs */
 	struct module_btf *btf_modules;
 	bool btf_modules_loaded;
@@ -5891,6 +5893,53 @@ void bpf_core_free_cands(struct bpf_core_cand_list *cands)
 	free(cands);
 }
 
+static int bpf_core_add_cand(const struct bpf_core_cand *local_cand,
+			     const struct btf_type *local_t,
+			     const char *local_name,
+			     size_t local_essent_len,
+			     const struct btf *targ_btf,
+			     const char *targ_btf_name,
+			     int i,
+			     struct bpf_core_cand_list *cands)
+{
+	struct bpf_core_cand *new_cands, *cand;
+	const struct btf_type *t;
+	const char *targ_name;
+	size_t targ_essent_len;
+
+	t = btf__type_by_id(targ_btf, i);
+	if (!btf_kind_core_compat(t, local_t))
+		return 0;
+
+	targ_name = btf__name_by_offset(targ_btf, t->name_off);
+	if (str_is_empty(targ_name))
+		return 0;
+
+	targ_essent_len = bpf_core_essential_name_len(targ_name);
+	if (targ_essent_len != local_essent_len)
+		return 0;
+
+	if (strncmp(local_name, targ_name, local_essent_len) != 0)
+		return 0;
+
+	pr_debug("CO-RE relocating [%u] %s %s: found target candidate [%d] %s %s in [%s]\n",
+		 local_cand->id, btf_kind_str(local_t),
+		 local_name, i, btf_kind_str(t), targ_name,
+		 targ_btf_name);
+	new_cands = libbpf_reallocarray(cands->cands, cands->len + 1,
+				      sizeof(*cands->cands));
+	if (!new_cands)
+		return -ENOMEM;
+
+	cand = &new_cands[cands->len];
+	cand->btf = targ_btf;
+	cand->id = i;
+
+	cands->cands = new_cands;
+	cands->len++;
+	return 0;
+}
+
 int bpf_core_add_cands(struct bpf_core_cand *local_cand,
 		       size_t local_essent_len,
 		       const struct btf *targ_btf,
@@ -5898,47 +5947,123 @@ int bpf_core_add_cands(struct bpf_core_cand *local_cand,
 		       int targ_start_id,
 		       struct bpf_core_cand_list *cands)
 {
-	struct bpf_core_cand *new_cands, *cand;
-	const struct btf_type *t, *local_t;
-	const char *targ_name, *local_name;
-	size_t targ_essent_len;
-	int n, i;
+	const struct btf_type *local_t;
+	const char *local_name;
+	int n, i, err;
 
 	local_t = btf__type_by_id(local_cand->btf, local_cand->id);
 	local_name = btf__str_by_offset(local_cand->btf, local_t->name_off);
 
 	n = btf__type_cnt(targ_btf);
 	for (i = targ_start_id; i < n; i++) {
-		t = btf__type_by_id(targ_btf, i);
-		if (!btf_kind_core_compat(t, local_t))
+		err = bpf_core_add_cand(local_cand, local_t, local_name,
+					local_essent_len, targ_btf,
+					targ_btf_name, i, cands);
+		if (err)
+			return err;
+	}
+	return 0;
+}
+
+/*
+ * The types of a target BTF grouped by the hash of their essential name,
+ * so that a candidate search reads the types that can match instead of
+ * every type in vmlinux. Each group lists its type ids in increasing
+ * order, the order the full scan finds them in.
+ */
+struct core_names {
+	__u32 mask;
+	__u32 *start;	/* mask + 2 entries: group b is ids[start[b]..start[b + 1]) */
+	__u32 *ids;
+};
+
+static __u32 core_name_hash(const char *name, size_t len)
+{
+	__u32 h = 0;
+
+	while (len--)
+		h = h * 31 + (unsigned char)*name++;
+	return h;
+}
+
+static void core_names_free(struct core_names *cn)
+{
+	if (!cn)
+		return;
+	free(cn->start);
+	free(cn->ids);
+	free(cn);
+}
+
+static struct core_names *core_names_new(const struct btf *btf)
+{
+	__u32 n = btf__type_cnt(btf), i, bits = 1, *group = NULL, *next = NULL;
+	struct core_names *cn;
+
+	cn = calloc(1, sizeof(*cn));
+	if (!cn)
+		return NULL;
+	while (bits < 31 && (1u << bits) < n)
+		bits++;
+	cn->mask = (1u << bits) - 1;
+	cn->start = calloc(cn->mask + 2, sizeof(*cn->start));
+	cn->ids = calloc(n, sizeof(*cn->ids));
+	group = calloc(n, sizeof(*group));
+	next = calloc(cn->mask + 1, sizeof(*next));
+	if (!cn->start || !cn->ids || !group || !next)
+		goto err_out;
+
+	for (i = 1; i < n; i++) {
+		const struct btf_type *t = btf__type_by_id(btf, i);
+		const char *name = btf__name_by_offset(btf, t->name_off);
+
+		if (str_is_empty(name)) {
+			group[i] = cn->mask + 1;
 			continue;
+		}
+		group[i] = core_name_hash(name, bpf_core_essential_name_len(name)) & cn->mask;
+		cn->start[group[i] + 1]++;
+	}
+	for (i = 0; i <= cn->mask; i++) {
+		cn->start[i + 1] += cn->start[i];
+		next[i] = cn->start[i];
+	}
+	for (i = 1; i < n; i++) {
+		if (group[i] <= cn->mask)
+			cn->ids[next[group[i]]++] = i;
+	}
+	free(group);
+	free(next);
+	return cn;
 
-		targ_name = btf__name_by_offset(targ_btf, t->name_off);
-		if (str_is_empty(targ_name))
-			continue;
+err_out:
+	free(group);
+	free(next);
+	core_names_free(cn);
+	return NULL;
+}
 
-		targ_essent_len = bpf_core_essential_name_len(targ_name);
-		if (targ_essent_len != local_essent_len)
-			continue;
+static int bpf_core_add_named_cands(struct bpf_core_cand *local_cand,
+				    size_t local_essent_len,
+				    const struct btf *targ_btf,
+				    const struct core_names *cn,
+				    struct bpf_core_cand_list *cands)
+{
+	const struct btf_type *local_t;
+	const char *local_name;
+	__u32 group, k;
+	int err;
 
-		if (strncmp(local_name, targ_name, local_essent_len) != 0)
-			continue;
+	local_t = btf__type_by_id(local_cand->btf, local_cand->id);
+	local_name = btf__str_by_offset(local_cand->btf, local_t->name_off);
+	group = core_name_hash(local_name, local_essent_len) & cn->mask;
 
-		pr_debug("CO-RE relocating [%u] %s %s: found target candidate [%d] %s %s in [%s]\n",
-			 local_cand->id, btf_kind_str(local_t),
-			 local_name, i, btf_kind_str(t), targ_name,
-			 targ_btf_name);
-		new_cands = libbpf_reallocarray(cands->cands, cands->len + 1,
-					      sizeof(*cands->cands));
-		if (!new_cands)
-			return -ENOMEM;
-
-		cand = &new_cands[cands->len];
-		cand->btf = targ_btf;
-		cand->id = i;
-
-		cands->cands = new_cands;
-		cands->len++;
+	for (k = cn->start[group]; k < cn->start[group + 1]; k++) {
+		err = bpf_core_add_cand(local_cand, local_t, local_name,
+					local_essent_len, targ_btf, "vmlinux",
+					cn->ids[k], cands);
+		if (err)
+			return err;
 	}
 	return 0;
 }
@@ -6094,7 +6219,12 @@ bpf_core_find_cands(struct bpf_object *obj, const struct btf *local_btf, __u32 l
 
 	/* Attempt to find target candidates in vmlinux BTF first */
 	main_btf = obj->btf_vmlinux_override ?: obj->btf_vmlinux;
-	err = bpf_core_add_cands(&local_cand, local_essent_len, main_btf, "vmlinux", 1, cands);
+	if (obj->core_names && !obj->btf_vmlinux_override)
+		err = bpf_core_add_named_cands(&local_cand, local_essent_len,
+					       main_btf, obj->core_names, cands);
+	else
+		err = bpf_core_add_cands(&local_cand, local_essent_len, main_btf,
+					 "vmlinux", 1, cands);
 	if (err)
 		goto err_out;
 
@@ -6277,6 +6407,10 @@ bpf_object__relocate_core(struct bpf_object *obj, const char *targ_btf_path)
 		goto out;
 	}
 
+	/* Without the index every candidate search scans all of vmlinux. */
+	if (!obj->btf_vmlinux_override && obj->btf_vmlinux)
+		obj->core_names = core_names_new(obj->btf_vmlinux);
+
 	seg = &obj->btf_ext->core_relo_info;
 	sec_num = 0;
 	for_each_btf_ext_sec(seg, sec) {
@@ -6363,6 +6497,8 @@ bpf_object__relocate_core(struct bpf_object *obj, const char *targ_btf_path)
 	}
 
 out:
+	core_names_free(obj->core_names);
+	obj->core_names = NULL;
 	/* obj->btf_vmlinux and module BTFs are freed after object load */
 	btf__free(obj->btf_vmlinux_override);
 	obj->btf_vmlinux_override = NULL;

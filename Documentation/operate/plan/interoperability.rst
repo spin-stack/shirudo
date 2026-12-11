@@ -56,7 +56,9 @@ runtime authority:
 
    * - Call
      - Counter
-   * - ``BPF_PROG_LOAD`` of any type other than ``BPF_PROG_TYPE_SYSCALL``
+   * - ``BPF_PROG_LOAD`` of any type other than ``BPF_PROG_TYPE_SYSCALL``,
+       and of a cgroup device program of another form than a device
+       filter (`Containers and Kubernetes`_)
      - ``LoadNotLoader``
    * - ``BPF_PROG_LOAD`` of a ``BPF_PROG_TYPE_SYSCALL`` program without a
        signature
@@ -73,7 +75,7 @@ runtime authority:
      - ``MapFdWrite``
    * - ``BPF_OBJ_GET``, ``BPF_MAP_GET_FD_BY_ID``,
        ``BPF_LINK_GET_FD_BY_ID``, a read-only map descriptor, opening a
-       pin in shirudo's private bpffs, an XDP program descriptor
+       pin in shirudo's private bpffs, an XDP or tc program descriptor
      - ``ObjGet``
    * - ``BPF_LINK_CREATE``, ``BPF_RAW_TRACEPOINT_OPEN``
      - ``ProgAttach``
@@ -85,7 +87,8 @@ runtime authority:
      - ``PerfAttach``
    * - Every other command, among them ``BPF_TOKEN_CREATE``,
        ``BPF_BTF_LOAD``, ``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``,
-       ``BPF_PROG_ATTACH``, ``BPF_PROG_DETACH``, ``BPF_ITER_CREATE`` and
+       ``BPF_PROG_ATTACH`` and ``BPF_PROG_DETACH`` but of the
+       ``BPF_CGROUP_DEVICE`` attach type, ``BPF_ITER_CREATE`` and
        ``BPF_MAP_DELETE_ELEM``
      - ``BpfCommand``
 
@@ -151,9 +154,12 @@ systemd's BPF-based settings
    ``BpfCommand`` for other commands, such as libbpf's token attempt.
 :What to do: Do not rely on these settings on a target. Enforce address
    and interface policy with nftables, or with a signed upatch of the
-   ``cgroup_skb`` or ``netfilter`` attach kind
-   (:doc:`/upatches/write/attach-kinds`). No upatch attach kind covers cgroup
-   device programs.
+   ``cgroup_skb``, ``netfilter`` or ``tcx`` attach kind
+   (:doc:`/upatches/write/attach-kinds`). Device rules do not hold
+   either, although shirudo admits systemd's device filter
+   (`Containers and Kubernetes`_): systemd decides whether any of these
+   settings work from a single probe, a ``BPF_PROG_TYPE_CGROUP_SKB``
+   load, which stays refused.
 
 .. list-table::
    :header-rows: 1
@@ -165,10 +171,15 @@ systemd's BPF-based settings
        ``IPIngressFilterPath=``, ``IPEgressFilterPath=``
      - Not applied. For the first unit that uses them, the manager logs
        ``unit configures an IP firewall, but the local system does not
-       support BPF/cgroup firewalling.``
+       support BPF/cgroup firewalling.`` These are
+       ``BPF_PROG_TYPE_CGROUP_SKB`` programs, which stay refused even
+       without a map: one writes ``skb->mark`` and ``skb->priority``,
+       which netfilter rules match, and reads packet data.
    * - ``DeviceAllow=``, ``DevicePolicy=``
      - Not applied. On cgroup v2 the device controller exists only as a
-       ``BPF_PROG_TYPE_CGROUP_DEVICE`` program.
+       ``BPF_PROG_TYPE_CGROUP_DEVICE`` program. shirudo would admit the
+       one systemd builds, but systemd never builds it: its
+       ``CGROUP_SKB`` probe was refused.
    * - ``BPFProgram=``
      - Not applied.
    * - ``SocketBindAllow=``, ``SocketBindDeny=``,
@@ -417,9 +428,19 @@ Containers and Kubernetes
    kin gives a container nothing. A container may mount a bpffs of its
    own, but nothing can be pinned there (``ObjPin``).
 :Device rules: On cgroup v2, container runtimes and systemd enforce
-   device access with ``BPF_PROG_TYPE_CGROUP_DEVICE`` programs, and their
-   loads are refused (``LoadNotLoader``). How a runtime reacts is up to
-   the runtime: test yours on an enforcing target.
+   device access with ``BPF_PROG_TYPE_CGROUP_DEVICE`` programs they build
+   at run time. shirudo admits one unsigned when it is a device filter:
+   it reads its context, computes and jumps forward, with no call, map,
+   64-bit immediate or stack, so that its verdict depends on the device
+   and the access alone (:doc:`/internals/enforcement`). runc's filters
+   and systemd's have that form, and ``BPF_PROG_ATTACH`` and
+   ``BPF_PROG_DETACH`` of the ``BPF_CGROUP_DEVICE`` type reach the
+   kernel, so containers start and keep their device rules; systemd
+   does not build its own (`systemd's BPF-based settings`_). A device
+   program of another form is refused (``LoadNotLoader``). Any process
+   with ``CAP_BPF`` and ``CAP_NET_ADMIN``, a privileged container among
+   them, can attach or detach such filters on any cgroup (R25 in
+   :doc:`/security/threat-model`).
 :Networking: A network plugin built on BPF cannot run. Use one that does
    not need BPF.
 :Mounts: The ``/run/shirudo`` tmpfs, the private bpffs and the runtime

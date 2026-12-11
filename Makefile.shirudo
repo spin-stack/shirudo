@@ -244,6 +244,7 @@ UTIL_SRCS := \
     util/loader.c \
     util/upatch.c \
     util/xdp.c \
+    util/tcx.c \
     util/measured.c \
     util/java_agent.c \
     util/keyring.c \
@@ -849,6 +850,7 @@ TEST_HELPERS := $(VERITY_TEST_HELPERS) \
 		testing/helper/test-bpm-source \
                 testing/helper/test-bpf-load \
                 testing/helper/test-bpf-cmd \
+                testing/helper/test-cgroup-device \
                 testing/helper/test-exec-fail \
                 testing/helper/test-exec-shared \
                 testing/helper/test-xfs-attrmulti \
@@ -862,6 +864,7 @@ TEST_HELPERS := $(VERITY_TEST_HELPERS) \
                 testing/helper/test-signed-load \
                 testing/helper/test-upatch-link-lockdown \
                 testing/helper/test-xdp \
+                testing/helper/test-tcx \
                 testing/helper/test-exec-churn \
 		testing/end2end/exec-paths \
 		testing/end2end/policy-exec
@@ -990,6 +993,10 @@ testing/helper/test-bpf-cmd: testing/helper/test-bpf-cmd.c
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $^
 
+testing/helper/test-cgroup-device: testing/helper/test-cgroup-device.c
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) -o $@ $^
+
 testing/helper/test-exec-fail: testing/helper/test-exec-fail.c
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $^
@@ -1014,6 +1021,10 @@ testing/helper/test-xdp: testing/helper/test-xdp.c $(LIBBPF_A)
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(LIBELF_LIBS) $(ZLIB_LIBS)
 
+testing/helper/test-tcx: testing/helper/test-tcx.c $(LIBBPF_A)
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(LIBELF_LIBS) $(ZLIB_LIBS)
+
 # Needs the vendored uapi bpf.h (excl_prog_hash / fd_array_cnt / keyring_id
 # are newer than a stock system header) and libcrypto for SHA-256.
 testing/helper/test-signed-load: testing/helper/test-signed-load.c
@@ -1026,7 +1037,7 @@ testing/helper/test-otel-map: testing/helper/test-otel-map.c util/upatch_maps.o 
                         util/tls_openssl.o util/serializer.o util/seal.o \
                         util/config.o util/image_config.o \
                         util/upatch_decode.o util/upatch_pins.o \
-                        util/upatch_resolve.o \
+                        util/upatch_resolve.o util/tcx.o util/xdp.o \
                         util/upatch.o util/json.o util/string.o util/log.o \
                         util/paths.o \
                         util/io.o util/malloc.o $(LIBBPF_A) util/hex.o util/timefmt.o
@@ -1045,6 +1056,7 @@ testing/helper/test-upatch-prog-metadata: testing/helper/test-upatch-prog-metada
 
 testing/helper/test-upatch-serializer-pages: testing/helper/test-upatch-serializer-pages.c \
                                        util/upatch_maps.o util/upatch_pins.o util/upatch_resolve.o \
+                                       util/tcx.o util/xdp.o \
                                        util/serializer.o util/seal.o \
                                        util/json.o util/string.o \
                                        util/config.o util/image_config.o \
@@ -1200,6 +1212,8 @@ build/unit/curl: LDFLAGS += -Wl,--wrap=curl_slist_free_all
 build/unit/bpm_state: LDFLAGS += -Wl,--wrap=state_root_open
 build/unit/bpm_state: testing/unit/bpm_state_test.h
 build/unit/upatch_pins: LDFLAGS += -Wl,--wrap=opendir,--wrap=readdir64
+build/unit/upatch_verify: LDFLAGS += \
+	-Wl,--wrap=upatch_device_prog_open,--wrap=tcx_device_runs
 build/unit/image_cache: testing/unit/image_cache_test.h
 build/unit/image_cache: LDFLAGS += -Wl,--wrap=fsetxattr -Wl,--wrap=seal_label \
 				  -Wl,--wrap=dm_verity_create,--wrap=dm_verity_verify \
@@ -1326,6 +1340,7 @@ $(FUZZ_OUT)/fuzz-elf: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-serializer: testing/fuzz/fuzz-serializer.c $(FUZZ_BASE) \
                               util/upatch_maps.c util/upatch_pins.c \
                               util/upatch_resolve.c util/serializer.c $(FUZZ_SEAL) util/io.c util/paths.c \
+                              util/tcx.c util/xdp.c \
                               util/timefmt.c $(LIBBPF_A)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
@@ -1396,7 +1411,7 @@ $(FUZZ_OUT)/fuzz-upatch-info: testing/fuzz/fuzz-upatch-info.c $(FUZZ_BASE) \
                               util/upatch_maps_otel.c util/upatch_pins.c \
                               util/upatch_resolve.c util/upatch_table.c \
                               util/upatch_verify.c util/version_id.c \
-                              util/xdp.c $(FUZZ_SEAL) $(LIBBPF_A)
+                              util/tcx.c util/xdp.c $(FUZZ_SEAL) $(LIBBPF_A)
 # util/upatch_decode.c defines upatch_decode_map_signal(), which
 # builtin-upatch.c calls, with LuaJIT alone; upatch info runs no Lua.
 $(FUZZ_OUT)/fuzz-upatch-info: FUZZ_CFLAGS += $(TSS2_CFLAGS) $(LIBELF_CFLAGS) \

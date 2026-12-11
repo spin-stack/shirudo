@@ -236,19 +236,19 @@ size_t conditions(const struct conditions_input *in,
 		c[n].type = "XdpCovered";
 		if (in->xdp_uncovered)
 			set_detail(&c[n], "WARN",
-				   "%d selected devices run without their XDP upatch: %s",
+				   "%d selected devices run without their XDP or tcx upatch: %s",
 				   in->xdp_uncovered,
 				   in->xdp_uncovered_detail ?
 				   in->xdp_uncovered_detail : "?");
 		else if (in->xdp_coverage_rc == -EXDEV)
-			set_detail(&c[n], "WARN", "XDP coverage not checked: %s",
+			set_detail(&c[n], "WARN", "device coverage not checked: %s",
 				   "not in the initial network namespace");
 		else if (in->xdp_coverage_rc)
-			set_detail(&c[n], "WARN", "XDP coverage not checked: %s",
+			set_detail(&c[n], "WARN", "device coverage not checked: %s",
 				   strerror(-in->xdp_coverage_rc));
 		else
 			set_detail(&c[n], "OK",
-				   "every device an XDP upatch selects runs it");
+				   "every device an XDP or tcx upatch selects runs it");
 		n++;
 	}
 	return n;
@@ -330,7 +330,7 @@ const char *status_reason(const struct conditions_input *in)
 	if (strcmp(v, "reboot-pending") == 0)
 		return "a config activation is pending until the next reboot";
 	if (strcmp(v, "degraded") == 0 && in->chain_seen)
-		return "a device an XDP upatch selects does not run it";
+		return "a device an XDP or tcx upatch selects does not run it";
 	if (strcmp(v, "degraded") == 0)
 		return in->tpm_reachable ? "no register bound this boot" :
 		       "no TPM answered";

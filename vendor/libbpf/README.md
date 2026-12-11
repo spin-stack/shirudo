@@ -39,7 +39,10 @@ because the generated loader cannot copy their initial values.
 wrapping them twice, and reads an enum value at an address its size does
 not divide by copying it to an aligned buffer, as it reads such an int,
 where upstream reads it as a bitfield of no bits and shifts a `__u64` by
-64. `include/uapi/linux/types.h` defines `__s128` and
+64. `bpf/libbpf.c` groups vmlinux BTF's types by the hash of their essential
+name while CO-RE relocates an object, so that each candidate search reads
+the types that can match instead of every type in vmlinux; it finds the
+same candidates in the same order. `include/uapi/linux/types.h` defines `__s128` and
 `__u128` as the kernel's own `include/uapi/linux/types.h` does: it
 shadows the system's copy, and the arm64 `asm/sigcontext.h` of current
 kernel headers, which `<signal.h>` pulls in, uses `__u128`. In the
