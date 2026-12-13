@@ -97,8 +97,9 @@ NV writer
 ~~~~~~~~~
 
 The writer is an RSA-3072 RSASSA SHA-256 primary key in the owner
-hierarchy with object attributes ``0x00040072``: ``fixedTPM``,
-``fixedParent``, ``sensitiveDataOrigin``, ``userWithAuth`` and ``sign``.
+hierarchy with object attributes ``0x00040472``: ``fixedTPM``,
+``fixedParent``, ``sensitiveDataOrigin``, ``userWithAuth``, ``noDA``
+and ``sign``.
 ``init`` creates it from 32 random bytes in the ``unique`` field, and
 freezes those bytes and the resulting 384-byte modulus in the identity
 map. Each later command recreates the primary from the frozen input,
@@ -116,6 +117,17 @@ that hook, and it refuses ``TPM2_NV_Extend`` of the frozen index to tasks
 without runtime authority, including through descriptors opened before
 ``init`` or inherited from another process. The hook needs the carried
 kernel patch described in :doc:`kernel-patches`.
+
+For the same reason the writer carries ``noDA``. Its authorization
+value is empty and open to every process, so the TPM's dictionary-attack
+protection guards nothing in it, and a lockout would refuse the writer's
+signature and with it every extension, ``init``'s binding included. A
+TPM counts a failure at startup when its previous boot authorized a key
+without ``noDA`` and ended without ``TPM2_Shutdown``, as a virtual
+machine does when its host stops it, and any process with the TPM device
+can fail authorizations of keys of its own. With swtpm's defaults, three
+failures make the TPM refuse such keys for 1000 seconds with
+``TPM_RC_LOCKOUT``, ``rc=0x00000921`` in shirudo's messages.
 
 A new host boot chooses new input and so a new key. A TPM reset within
 the same host boot keeps the input, and so the key. A TPM clear changes
