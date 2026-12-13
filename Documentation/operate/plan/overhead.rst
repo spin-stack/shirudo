@@ -355,8 +355,8 @@ TPM commands
        another TPM connection, a signature, a policy session and
        ``TPM2_NV_Extend``.
    * - ``init`` in the initrd
-     - One P-256 primary key, the NV writer, whose saved context the
-       first extension loads, the session key of each TPM connection,
+     - Two P-256 primary keys, the NV writer created again for the
+       first extension, the session key of each TPM connection,
        ``TPM2_NV_UndefineSpace`` and ``TPM2_NV_DefineSpace`` of the
        register, the first extension, and extensions of PCR 9 and the
        config PCR.
