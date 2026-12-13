@@ -1544,20 +1544,21 @@ tag does not name. Each segment it passes must start before the one
 after it, which a segment without operations cannot, so the walk
 fetches at most one segment per operation of that distance. A registry
 can neither splice another history in nor keep a node walking without
-end. Nothing at the tag is a tree that has not published yet: a node
-that has processed none applies nothing and succeeds, which leaves it
-where a registry that withholds the tag would leave it anyway, and a
-node that has processed an operation fails the sync. A node that has
-processed no operation walks back to the newest segment that names a
-snapshot, joins through it and fetches no segment before it. The
-publications from the signed one to that segment name the
-snapshot's manifest by digest and its number of operations, and the
-node takes it only under the one canonical manifest, for the tree and
-``seq`` of that segment's base, with the base's ``history_root``
-and with every operation carrying the digest of its canonical form, so a
-registry can serve no other snapshot than the one the operator signed
-for. Nothing the node holds says that those operations are the ones in
-effect in the segments before it (:ref:`R30 <tm-r30>`). A delete applies
+end. Nothing at the tag, or a 404 for a layer the manifest there names,
+is a tree that has not published yet: a node that has processed none
+applies nothing and succeeds, which leaves it where a registry that
+withholds either would leave it anyway, and a node that has processed an
+operation fails the sync. A node that has processed no operation walks
+back to the newest segment that names a snapshot, joins through it and
+fetches no segment before it. The publications from the signed one to
+that segment name the snapshot's manifest by digest and its number of
+operations, and the node takes it only under the one canonical manifest,
+for the tree and ``seq`` of that segment's base, with the base's
+``history_root`` and with every operation carrying the digest of its
+canonical form, so a registry can serve no other snapshot than the one
+the operator signed for. Nothing the node holds says that those
+operations are the ones in effect in the segments before it (:ref:`R30
+<tm-r30>`). A delete applies
 the signed unload directive whose name equals the operation's id, to a
 upatch no tree loaded or one the archive of which records the node's
 tree ID (T4). An
