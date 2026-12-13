@@ -184,7 +184,8 @@ signed config image.
    * - ``t1013-target-deps-pins``
      - ``make target-deps`` refuses a tarball that does not match the
        recorded SHA-256, an unpinned tpm2-tss key, or a signature that
-       does not verify
+       does not verify, and applies the patches carried for tpm2-tss
+       before its configure
 
 ``signing`` (2)
 ~~~~~~~~~~~~~~~
