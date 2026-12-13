@@ -65,6 +65,9 @@ extern const char *const sign_key_fd;
 int sign_key_read_fd(const char *value);
 
 /*
+ * Defined in tools/shirudo-build/sign-command.c, since only the
+ * operator's program runs another.
+ *
  * The command SHIRUDO_SIGN_COMMAND names, or NULL when it is unset or
  * empty. When there is one, cms_sign() signs through it and reads no
  * private key, and sign_key_read_fd() refuses.
