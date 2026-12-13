@@ -21,8 +21,8 @@ Before you begin
   itself.
 - For the unit and operator tests: ``python3``, ``clang``, OpenSSL 3.5
   or newer and the ``openssl`` command. ``veritysetup`` from
-  ``cryptsetup-bin`` and ``mkfs.ext4`` from ``e2fsprogs`` for the image
-  tests, ``libtpms-dev`` for the TPM simulator helper and ``rpmbuild``
+  ``cryptsetup-bin`` and ``mkfs.ext4`` with ``debugfs`` from
+  ``e2fsprogs`` 1.47.1 or newer for the image tests, ``libtpms-dev`` for the TPM simulator helper and ``rpmbuild``
   for the rpm packaging test.
 - For the ``ci-checks`` tests: ``git``, ``jq``, ``pkg-config``,
   ``readelf``, ``spatch`` from Coccinelle with ``libpython3-dev``,
