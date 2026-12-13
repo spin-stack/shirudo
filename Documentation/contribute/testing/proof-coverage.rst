@@ -2705,6 +2705,7 @@ a proof covers.
        :src:`tools/shirudo-build/compile.c`,
        :src:`tools/shirudo-build/image.c`,
        :src:`tools/shirudo-build/shirudo-build.c`,
+       :src:`tools/shirudo-build/sign-command.c`,
        :src:`tools/shirudo-build/vmlinux.c`,
        :src:`tools/shirudo-build/vouch.c`
      - Commands: options, the order of calls into :src:`util/` and
