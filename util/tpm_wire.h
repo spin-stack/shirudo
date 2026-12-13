@@ -49,7 +49,14 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_PCR_COUNT		(8 * TPM_PCR_SELECT_LEN)
 #define TPM_PCR_SELECTION_LEN	(7 + TPM_PCR_SELECT_LEN)
 #define TPM_NV_POLICY_REF		"shirudo-nv-writer-v1"
-#define TPM_WRITER_ATTRS		0x00040072u
+
+/*
+ * fixedTPM, fixedParent, sensitiveDataOrigin, userWithAuth, noDA and
+ * sign. Any process may use the writer, whose authorization is empty, so
+ * the TPM's dictionary-attack lockout guards nothing in it and would
+ * only refuse the register's extensions.
+ */
+#define TPM_WRITER_ATTRS		0x00040472u
 
 /*
  * Records name the TPM they were written on by its endorsement key's
