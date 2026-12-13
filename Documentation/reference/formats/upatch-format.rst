@@ -411,10 +411,10 @@ Each program entry is 160 bytes:
        roles.
    * - +8
      - 8
-     - ``offset`` / ``xdp``
+     - ``offset`` / ``device``
      - Byte offset into the function for ``kprobe`` and for ``uprobe`` at a
        function; the file offset the target uses is in the ``UPUT`` record.
-       For XDP, a
+       For XDP and tcx, a
        little-endian ``u32 device_classes`` followed by ``u32 reserved``
        (0). The mask is nonzero and uses only bits 1 (network-facing),
        2 (virtual), 8 (VM) and 16 (unknown); 27 selects all classes.
@@ -500,12 +500,19 @@ Each program entry is 160 bytes:
      - ``uretprobe/<absolute-path>:<function>``,
        ``uretprobe/<absolute-path>:0x<file-offset>``, and their
        ``uretprobe.s`` forms
+   * - 14
+     - tcx ingress device classes
+     - ``tcx/ingress/<decimal-mask>``
+   * - 15
+     - tcx egress device classes
+     - ``tcx/egress/<decimal-mask>``
 
 :doc:`/upatches/write/attach-kinds` describes how the target attaches each kind.
 XDP retains the 160-byte entry and UPGM version 1; readers that do not
 know kind 8 refuse it. Its ``target`` and ``map`` are empty. A reader
 refuses a device-class mask that sets a bit outside 27, which bit 4 is,
-and a table whose XDP entries share a class.
+and a table whose XDP entries share a class. Kinds 14 and 15 use the
+same entry and mask rules, and their entries may share a class.
 :doc:`/upatches/write/attach-kinds` says how a device is classified.
 
 When any entry has kind 7, 9, 10 or 11, one ``UPUT`` block follows the
