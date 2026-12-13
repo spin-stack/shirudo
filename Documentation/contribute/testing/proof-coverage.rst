@@ -661,7 +661,8 @@ Package tree
        the model refuses, a publication of another tree than the
        subscription names included. The harness also checks that
        per-upatch status is updated before the cursor commits a matched
-       operation.
+       operation, and that a registry with nothing at the tag gets no
+       write and a refusal exactly where the node has a state.
    * - ``bpm-tree-sync-application``
      - ``cmd_bpm_tree_sync()``
      - Two operations with no pending record; every selector answer

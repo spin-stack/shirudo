@@ -1391,7 +1391,11 @@ refused before the node records anything. A node behind the segment the tag name
 through the sealed segments by digest, each signed and naming the one
 before it, up to a limit of 65,536 operations, or 1,048,576 for a node
 that has processed none, so a registry can neither splice another
-history in nor keep a node walking without end. A delete applies
+history in nor keep a node walking without end. Nothing at the tag is a
+tree that has not published yet: a node that has processed none applies
+nothing and succeeds, which leaves it where a registry that withholds
+the tag would leave it anyway, and a node that has processed an
+operation fails the sync. A delete applies
 the signed unload directive whose name equals the operation's id, to a
 upatch no tree loaded or one the archive of which records the node's
 tree ID (T4). An
