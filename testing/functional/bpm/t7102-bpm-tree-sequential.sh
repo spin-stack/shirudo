@@ -59,15 +59,22 @@ test_expect_success 'a re-sync of the applied publication changes nothing' '
 	! grep -q "/v2/shirudo/tree-" "$WORK/requests.log"
 '
 
+# Here and not in the test: a test runs in a subshell, which would lose the
+# PID of a registry it starts, and the registry would hold the port for every
+# test after this one.
+tree_registry_stop
+mkdir "$WORK/empty"
+tree_registry_start "$WORK/empty" "$WORK/empty"
+
 test_expect_success 'nothing at the tag fails the sync of a node that has processed operations' '
-	tree_registry_stop &&
-	mkdir "$WORK/empty" &&
-	tree_registry_start "$WORK/empty" "$WORK/empty" &&
 	! tree_sync "$WORK/gone.json" &&
-	[ "$(tree_state_field last_seq)" = 2 ] &&
-	tree_registry_stop &&
-	tree_registry_start "$REGISTRY" "$WORK"
+	[ "$(tree_state_field last_seq)" = 2 ]
 '
+
+tree_registry_stop
+# The first start's ready file would have the second wait for nothing.
+rm -f "$WORK/ready"
+tree_registry_start "$REGISTRY" "$WORK"
 
 test_expect_success 'the next generation applies only its appended operation' '
 	tree_configure updated &&
