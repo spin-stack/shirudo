@@ -32,11 +32,11 @@ and ``reference``), or the one a tree service names when the file's
 ``endpoint`` is ``shirudo://``. Without that file it finishes a leave
 that an earlier sync recorded, as step 1 says, and otherwise exits with
 0 without reading its options. It exits with 0 as well, and applies
-nothing, when the registry holds nothing at the reference and the node
-has no ``state.json``: the tree has not published yet, as ``tree
-append`` takes it, and there is nothing to apply. With ``state.json``,
-the node was shown a publication there, and nothing at the reference
-fails the sync.
+nothing, when the registry answers 404 for the manifest at the
+reference, or for a layer that manifest names, and the node has no
+``state.json``: the tree has not published yet, as ``tree append`` takes
+it, and there is nothing to apply. With ``state.json``, the node was
+shown a publication there, and either 404 fails the sync.
 
 #. It finishes a leave that an earlier sync recorded in
    ``/var/lib/shirudo/bpm/tree-leaving.json`` and did not finish, also
