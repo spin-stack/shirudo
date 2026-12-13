@@ -2,10 +2,21 @@
 /* Copyright (c) 2026 Authors of shirudo */
 
 #include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#include <shirudo/byteorder.h>
+#include <shirudo/string.h>
 
 #include "chain.h"
 #include "crypto.h"
+#include "eventlog.h"
+#include "hex.h"
+#include "io.h"
+#include "json.h"
 #include "measured.h"
+#include "measured_test.h"
 #include "unit.h"
 
 #define BPF	UPATCH_TYPE_BPF
@@ -67,10 +78,121 @@ static void init_event_tells_java_from_bpf(void)
 	EXPECT_MEMEQ(digest, want, sizeof(want));
 }
 
+/* The register the TPM reports, as chain_live() reads it. */
+static struct chain_live live_tpm;
+
+int __wrap_chain_live(struct chain_live *out)
+{
+	*out = live_tpm;
+	return 0;
+}
+
+static void tpm_name(__u8 fill, __u8 out[TPM_NAME_LEN])
+{
+	memset(out, fill, TPM_NAME_LEN);
+	put_be16(out, TPM_ALG_SHA256);
+}
+
+static char log_dir[4096], log_path[4200];
+
+/*
+ * An eventlog of one init record with an empty set, of the register the
+ * TPM reports, written on the TPM whose endorsement key name is filled
+ * with ek, or on one it does not name for 0.
+ */
+static void init_log(__u8 ek)
+{
+	char line[2048], hex[2 * TPM_NAME_LEN + 1];
+	struct json_emit e = { .buf = line, .cap = sizeof(line) - 1 };
+	__u8 zero[32] = {}, set_digest[32], event[32], name[TPM_NAME_LEN];
+	const char *tmp = getenv("TMPDIR");
+	int fd;
+
+	ASSERT_TRUE(strsprintf(log_dir, sizeof(log_dir),
+			       "%s/shirudo-unit-measured-XXXXXX",
+			       tmp && tmp[0] ? tmp : "/tmp") > 0);
+	ASSERT_TRUE(mkdtemp(log_dir));
+	ASSERT_TRUE(strsprintf(log_path, sizeof(log_path), "%s/eventlog",
+			       log_dir) > 0);
+	ASSERT_EQ(setenv("SHIRUDO_EVENTLOG_PATH", log_path, 1), 0);
+	ASSERT_EQ(setenv("SHIRUDO_EVENTLOG_PENDING_PATH", "/nonexistent", 1),
+		  0);
+	ASSERT_EQ(chain_init_event(zero, NULL, 0, zero, set_digest, event), 0);
+	eventlog_record_open(&e, "init", event);
+	if (ek) {
+		tpm_name(ek, name);
+		hex_encode(name, TPM_NAME_LEN, hex);
+		json_kv_string(&e, "tpm_ek_name", hex);
+	}
+	json_kv_int(&e, "tpm_reset_count", 1);
+	hex_encode(zero, 32, hex);
+	json_kv_string(&e, "cert_sha256", hex);
+	json_kv_string(&e, "tree_root", hex);
+	json_arr_open(&e, "set");
+	json_arr_close(&e);
+	tpm_name(0x11, name);
+	hex_encode(name, TPM_NAME_LEN, hex);
+	json_kv_string(&e, "nv_name", hex);
+	json_obj_close(&e);
+	ASSERT_EQ(e.err, 0);
+	line[e.len++] = '\n';
+	fd = open(log_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	ASSERT_TRUE(fd >= 0);
+	ASSERT_EQ(write_complete(fd, line, e.len), 0);
+	ASSERT_EQ(close(fd), 0);
+
+	memset(&live_tpm, 0, sizeof(live_tpm));
+	tpm_name(0x11, live_tpm.name);
+	live_tpm.reset_count = 1;
+	ASSERT_EQ(chain_fold(live_tpm.value, event), 0);
+}
+
+static void drop_init_log(void)
+{
+	unlink(log_path);
+	rmdir(log_dir);
+}
+
+static int boot_set(void)
+{
+	struct measured_set *set = NULL;
+	int ret;
+
+	ret = measured_set_boot(&set);
+	measured_set_free(set);
+	return ret;
+}
+
+/*
+ * A copy of the disk on another TPM keeps its source's init record, of a
+ * register with the same name at the same reset count as the copy's:
+ * only the endorsement key tells it is not the copy's.
+ */
+static void boot_starts_at_an_init_record_of_this_tpm(void)
+{
+	init_log(0x22);
+	tpm_name(0x22, live_tpm.ek_name);
+	EXPECT_EQ(boot_set(), 0);
+	tpm_name(0x33, live_tpm.ek_name);
+	EXPECT_EQ(boot_set(), -ENOENT);
+	drop_init_log();
+}
+
+/* An init record an older shirudo wrote names no TPM and may be of any. */
+static void unnamed_init_record_is_of_any_tpm(void)
+{
+	init_log(0);
+	tpm_name(0x33, live_tpm.ek_name);
+	EXPECT_EQ(boot_set(), 0);
+	drop_init_log();
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(set_takes_each_upatch_once),
 	UNIT_CASE(member_type_is_bpf_or_java),
 	UNIT_CASE(init_event_tells_java_from_bpf),
+	UNIT_CASE(boot_starts_at_an_init_record_of_this_tpm),
+	UNIT_CASE(unnamed_init_record_is_of_any_tpm),
 	{}
 };
 

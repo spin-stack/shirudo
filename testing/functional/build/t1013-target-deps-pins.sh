@@ -5,7 +5,9 @@
 # t1013 -- make target-deps only builds sources that match their hashes
 # and signatures. Fake download and signature tools serve stand-ins, so
 # nothing is downloaded. Each stand-in configure script creates a marker
-# file, which shows whether the build got that far.
+# file, which shows whether the build got that far. The patches carried
+# for tpm2-tss do not apply to its stand-in, so the cases that reach its
+# configure pass their own.
 
 cd "$(dirname "$0")/../.."
 . ./test-lib.sh
@@ -145,7 +147,19 @@ test_expect_success 'an invalid tpm2-tss signature is not built' '
 
 test_expect_success 'the matching tpm2-tss hash and signature reach configure' '
 	printf "valid\\n" >"$TSS_SIGNATURE" &&
-	! deps "$D/lib/.tpm2-tss-built" TSS_SHA256="$TSS_TEST_SHA256" &&
+	! deps "$D/lib/.tpm2-tss-built" TSS_SHA256="$TSS_TEST_SHA256" \
+		TSS_PATCHES= &&
+	test -e "$WORK/ran-tss"
+'
+
+printf '%s\n' '--- /dev/null' '+++ b/carried' '@@ -0,0 +1 @@' '+carried' \
+	>"$WORK/carried.patch"
+
+test_expect_success 'the carried patches are applied before tpm2-tss is configured' '
+	rm -f "$WORK/ran-tss" &&
+	! deps "$D/lib/.tpm2-tss-built" TSS_SHA256="$TSS_TEST_SHA256" \
+		TSS_PATCHES="$WORK/carried.patch" &&
+	test "$(cat "$D/src/tpm2-tss-$tss_v/carried")" = carried &&
 	test -e "$WORK/ran-tss"
 '
 

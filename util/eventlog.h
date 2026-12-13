@@ -59,7 +59,7 @@ int eventlog_replay(__u8 out[TPM_DIGEST_LEN]);
  * the last one names means the register was bound again.
  */
 struct eventlog_init {
-	__u8		writer_public[TPM_NV_RSA_BYTES];
+	__u8		writer_public[TPM_NV_WRITER_BYTES];
 	__u32		pcr;
 	bool		initrd;		/* bound while the initrd ran */
 	__u8		pcr_before[TPM_DIGEST_LEN];

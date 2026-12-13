@@ -3,10 +3,10 @@
 #ifndef SHIRUDO_TPM_TYPES_H
 #define SHIRUDO_TPM_TYPES_H
 
-#define TPM_NV_RSA_BYTES		384
+#define TPM_NV_WRITER_BYTES		384
 #define TPM_NAME_LEN			34	/* nameAlg and a SHA-256 */
 #define TPM_CC_NV_EXTEND		0x00000136u
-#define TPM_NV_RSA_PUBLIC_AREA_LEN	(24 + TPM_NV_RSA_BYTES)
+#define TPM_NV_WRITER_PUBLIC_AREA_LEN	(24 + TPM_NV_WRITER_BYTES)
 /*
  * The config NvPCR: systemd defines it in the initrd from its .nvpcr file,
  * before the guards attach, and only Shirudo extends it afterwards.
