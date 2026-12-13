@@ -33,6 +33,7 @@
 #include <openssl/x509.h>
 
 #include <shirudo/overflow.h>
+#include <shirudo/string.h>
 
 #include "log.h"
 #include "malloc.h"
@@ -104,12 +105,81 @@ err:
 	return ret;
 }
 
+/* A PEM ML-DSA-87 private key is about 7 KiB. */
+#define SIGN_KEY_FD_MAX		(64 * 1024)
+
+const char *const sign_key_fd = "the --key-fd descriptor";
+static EVP_PKEY *fd_key;
+
+/* What fd holds, to its end; a pipe gives it in pieces. */
+static int read_key_fd(int fd, __u8 *buf, size_t cap, size_t *len)
+{
+	ssize_t n;
+
+	*len = 0;
+	for (;;) {
+		n = read(fd, buf + *len, cap - *len);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			return -errno;
+		if (!n)
+			return 0;
+		*len += (size_t)n;
+		if (*len == cap)
+			return -E2BIG;
+	}
+}
+
+int sign_key_read_fd(const char *value)
+{
+	size_t len = 0;
+	__u64 fd = 0;
+	__u8 *buf;
+	BIO *b;
+	int ret;
+
+	if (fd_key)
+		return -EALREADY;
+	if (parse_u64(value, strlen(value), INT_MAX, &fd)) {
+		pr_err("--key-fd %s is not a descriptor number", value);
+		return -EINVAL;
+	}
+	buf = xmalloc(SIGN_KEY_FD_MAX);
+	if (!buf)
+		return -ENOMEM;
+	ret = read_key_fd((int)fd, buf, SIGN_KEY_FD_MAX, &len);
+	close((int)fd);
+	if (ret) {
+		pr_err("read the signing key from descriptor %llu: %s", fd,
+		       strerror(-ret));
+		goto out;
+	}
+	ret = -EINVAL;
+	b = BIO_new_mem_buf(buf, (int)len);
+	if (b)
+		fd_key = PEM_read_bio_PrivateKey(b, NULL, NULL, NULL);
+	BIO_free(b);
+	ERR_clear_error();
+	if (!fd_key) {
+		pr_err("descriptor %llu holds no PEM private key", fd);
+		goto out;
+	}
+	ret = 0;
+out:
+	memzero_explicit(buf, len);
+	xfree(buf, SIGN_KEY_FD_MAX);
+	return ret;
+}
+
 static EVP_PKEY *read_private_key(const char *pkey_path)
 {
 	EVP_PKEY *private_key = NULL;
 	BIO *b;
 	int fd;
 
+	if (pkey_path == sign_key_fd)
+		return fd_key && EVP_PKEY_up_ref(fd_key) ? fd_key : NULL;
 	fd = open_signing_key(pkey_path);
 	if (fd < 0)
 		return NULL;

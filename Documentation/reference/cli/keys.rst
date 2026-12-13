@@ -25,7 +25,7 @@ Usage
                     [--keys-dir <dir> | --keys-dir=<dir>]
    shirudo keys vouch <certificate> [-o <vouch> | --output <vouch>]
                       [--keys-dir <dir> | --keys-dir=<dir>]
-                      [--key <signing-key>] [--cert <certificate>]
+                      [--key <signing-key> | --key-fd <n>] [--cert <certificate>]
    shirudo keys revoke
    shirudo keys --list-cmds
 
@@ -42,7 +42,14 @@ Display
   the date the certificate was issued
 - the trusted set, when it has more than the primary certificate or
   holds revoked or unvouched entries: each member's SPKI fingerprint, the
-  SHA-256 of its certificate and the certificate that vouched for it
+  SHA-256 of its certificate, and for a member other than the primary
+  the certificate that vouched for it and its scope
+  (:ref:`signer-scope`). ``scope none (any upatch, vouch, tree)`` is a
+  member without a ``.scope`` file, which may sign everything the
+  primary may. A scoped member shows the names it may sign, ``upatch
+  none`` for none, the names it may never sign after ``not``, and
+  whether it may vouch and sign tree publications, as in ``scope upatch
+  tls-* web; not tls-debug; vouch no; tree yes``
 - the ``.bpf`` and ``.dm-verity`` keyrings ``init`` froze: each one's
   serial, the frozen serial and every member, whatever its type, marked
   ``(frozen)`` when ``init`` recorded it and ``(not frozen)`` otherwise
@@ -66,9 +73,10 @@ directory, so that ``init`` enrolls it at the next boot:
    :doc:`/operate/maintain/keys`).
 #. It requires an ML-DSA-87 certificate and a trusted set under the keys
    directory, and refuses a certificate listed under ``<dir>/revoked``.
-#. The vouch must verify under a certificate already in the set. With the
-   default keys directory, that certificate must also be in the ``.bpf``
-   keyring this boot.
+#. The vouch must verify under a certificate already in the set, one
+   without a ``.scope`` file or whose scope says ``vouch``
+   (:ref:`signer-scope`). With the default keys directory, that
+   certificate must also be in the ``.bpf`` keyring this boot.
 #. A certificate already in the set is reported and left alone. The set
    holds at most 16 certificates.
 #. It installs the certificate and its vouch under ``<dir>/trusted``,
@@ -127,7 +135,10 @@ Options
      - Print the key material as one JSON object: ``schema`` (1),
        ``cert`` and ``signing_key`` (objects, or ``null`` when absent),
        ``trusted_set`` (a list of ``fingerprint``, ``sha256``,
-       ``primary`` and ``voucher``) and ``keyrings`` (``.bpf`` and
+       ``primary``, ``voucher`` and ``scope``: ``null`` for a member
+       without a ``.scope`` file, else ``upatch`` and ``upatch_denied``,
+       the patterns that allow and deny in the file's order, and the
+       booleans ``vouch`` and ``tree``) and ``keyrings`` (``.bpf`` and
        ``.dm-verity``, each with ``present``, ``serial``,
        ``frozen_serial`` and ``members``).
    * - ``--vouch``
@@ -142,6 +153,11 @@ Options
      - ``<signing-key>``
      - from the keys directory
      - ``vouch``: the signing key.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - ``vouch``: the signing key, read from the inherited descriptor
+       ``<n>`` as :doc:`build` describes. Not with ``--key``.
    * - ``--cert``
      - ``<certificate>``
      - from the keys directory
@@ -151,7 +167,8 @@ Options
      -
      - Print ``add``, ``revoke`` and ``vouch``, one per line.
 
-``vouch`` takes ``-o``, ``--output``, ``--key`` and ``--cert`` with the
+``vouch`` takes ``-o``, ``--output``, ``--key``, ``--key-fd`` and
+``--cert`` with the
 value as the next argument only.
 
 Exit status
@@ -215,6 +232,7 @@ Show the key material on a target:
      a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
        sha256 79b04130628135a03630a0ed9e92a574f8701847404ec281469348a09b9b3b45
        vouched by 6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858
+       scope none (any upatch, vouch, tree)
      6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
        sha256 c00c2d9a30c11dd98bb53200ac79c744b063a50489e5780968ea97bcb5745eb1
 

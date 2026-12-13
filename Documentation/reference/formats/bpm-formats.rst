@@ -322,6 +322,162 @@ version again with a different ``manifest_digest`` or ``package_digest``.
 The target keeps the verified document as
 ``/var/lib/shirudo/bpm/repos/<source>/index.json``.
 
+.. _bpm-index-listing:
+
+Index listing
+-------------
+
+``bpm index list`` prints one JSON object about the index it verified:
+
+.. code-block:: text
+
+   {"schema": 1,
+    "index_fingerprint": "<hex>",
+    "generated_at": "<utc-time>",
+    "packages": [
+      {"name": "<package>", "version": "<version>",
+       "repository": "<repository>",
+       "manifest_digest": "sha256:<hex>",
+       "package_digest": "sha256:<hex>",
+       "package_size": <bytes>,
+       "signer_fingerprint": "<hex>"}]}
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 74
+
+   * - Key
+     - Value
+   * - ``index_fingerprint``
+     - SHA-256 of the SPKI of ``--index-cert``, the certificate the
+       index verified against.
+   * - ``generated_at``
+     - The index document's ``generated_at``, or ``null`` when it has
+       none.
+   * - ``packages``
+     - The entries of the index document, in its order, with the keys
+       and values of the index document above. ``signer_fingerprint`` is
+       ``null`` for an entry without one.
+
+Keys are added to schema 1 as for the :ref:`bpm-import-report`.
+
+.. _bpm-import-report:
+
+Import report
+-------------
+
+``bpm import --report`` writes one JSON object about the package it
+signed again, so that a policy can refuse a upatch without parsing it:
+
+.. code-block:: text
+
+   {"schema": 1,
+    "name": "<package>", "version": "<version>",
+    "reference": "oci://<registry>/<repository>:<version>",
+    "manifest_digest": "sha256:<hex>",
+    "package_digest": "sha256:<hex>",
+    "publisher_fingerprint": "<hex>",
+    "fingerprint": "<hex>",
+    "output": "<path>",
+    "upatches": [
+      {"name": "<upatch>", "payload_type": "bpf",
+       "payload_sha256": "<hex>",
+       "publisher_fingerprint": "<hex>",
+       "load_artifact": "upatches/<upatch>.upatch",
+       "unload_artifact": "upatches/<upatch>.unload.upatch",
+       "attach": [
+         {"kind": "kprobe", "target": "<symbol>", "path": null,
+          "offset": 0, "symbols": [], "device_classes": 0}],
+       "serializers": [{"map": "<map>"}],
+       "test_run": true,
+       "helpers": ["bpf_map_lookup_elem"],
+       "kfuncs": ["bpf_rcu_read_lock"]}]}
+
+A key is added to schema 1 without a new schema number, so a reader
+ignores the keys it does not know. A key renamed or removed, or a value
+whose type or meaning changes, takes a new schema number.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 74
+
+   * - Key
+     - Value
+   * - ``name``, ``version``
+     - Package name and version, as the publisher's index lists them.
+   * - ``reference``
+     - The reference ``bpm import`` was given.
+   * - ``manifest_digest``, ``package_digest``
+     - The digests of the publisher's manifest and package layer that
+       the index pins.
+   * - ``publisher_fingerprint``
+     - SHA-256 of the SPKI of ``--signer-cert``, which signed every
+       upatch of the publisher's package.
+   * - ``fingerprint``
+     - SHA-256 of the SPKI of the certificate the package is signed with
+       now.
+   * - ``output``
+     - The path of the package written.
+   * - ``upatches``
+     - One object per load, in the order of the archive.
+   * - ``upatches[].name``
+     - The signed name of the upatch, which its header carries as well.
+       No two upatches of a package share one.
+   * - ``upatches[].payload_type``
+     - ``bpf`` or ``java``.
+   * - ``upatches[].payload_sha256``
+     - SHA-256 of ``loader_insns || data``, the same before and after the
+       import.
+   * - ``upatches[].load_artifact``, ``upatches[].unload_artifact``
+     - The members of the package written that hold the load and its
+       unload directive, below the package's top-level directory: the
+       values ``load_artifact`` and ``unload_artifact`` of
+       ``[upatches.tree]`` take in a Beefile (:doc:`beefile`).
+   * - ``upatches[].attach``
+     - The attach points of the signed attach metadata, one per program
+       that attaches; empty for a Java upatch. ``kind`` is the name
+       ``upatch get`` prints. ``target`` is the probe symbol or glob,
+       the function of an ``fentry``, ``fexit`` or ``fmod_ret`` program,
+       the hook of an ``lsm`` one or the tracepoint of a ``tp_btf`` one;
+       ``null`` for a kind the metadata gives none and for a
+       ``raw_tracepoint`` or ``fmod_ret`` entry that records no name.
+       ``path`` is the binary of a uprobe,
+       ``offset`` the probe offset, ``symbols`` the names of a kprobe
+       multi and ``device_classes`` the classes of an XDP program.
+   * - ``upatches[].serializers``
+     - One object per serializer program of the signed attach metadata,
+       ``shirudo_serialize__<map>``, with ``map``, the map it renders.
+       A serializer attaches nowhere: ``shirudo upatch map`` runs it with
+       ``BPF_PROG_TEST_RUN``. Empty for a Java upatch.
+   * - ``upatches[].test_run``
+     - ``true`` when the signed attach metadata holds a test-run
+       program, ``shirudo_test__<id>``, which attaches nowhere and which
+       the load runs once with ``BPF_PROG_TEST_RUN`` after all
+       attachments; ``false`` otherwise. :doc:`/upatches/write/attach-kinds`
+       describes both roles.
+   * - ``upatches[].helpers``
+     - The BPF helpers the programs of the load call, each once, in byte
+       order: ``bpf_`` and the name the uapi ``bpf.h`` of
+       ``vendor/libbpf`` gives the helper's id, as
+       ``bpf_map_lookup_elem`` or ``bpf_probe_write_user``. Every
+       program counts, those that attach nowhere too. ``bpm import``
+       refuses a load that calls an id its ``bpf.h`` does not name.
+       Empty for a Java upatch.
+   * - ``upatches[].kfuncs``
+     - The kfuncs the programs of the load call, each once, in byte
+       order, by the name the loader looks each up by in the kernel's
+       BTF. ``bpm import`` refuses a load with a kfunc call that the
+       loader looks up by no name. A call of another function of the
+       program is in neither list. Empty for a Java upatch.
+
+``bpm import`` reads ``helpers`` and ``kfuncs`` from the instructions
+of each program as the signed data holds them, before the loader runs.
+The loader ``shirudo build`` writes with libbpf's gen_loader changes
+only the kfunc calls of a program before it loads it, to the BTF id it
+looked up. ``bpm import`` does not check that a publisher's loader is
+such a loader: one the publisher wrote itself can rewrite a program
+before the load and call a helper that neither list names.
+
 Limits
 ------
 
