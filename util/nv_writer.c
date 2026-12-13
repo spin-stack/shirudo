@@ -13,7 +13,7 @@
 #include "tpm.h"
 
 int nv_writer_create(__u8 seed[TPM_DIGEST_LEN],
-		     __u8 public[TPM_NV_RSA_BYTES])
+		     __u8 public[TPM_NV_WRITER_BYTES])
 {
 	struct tpm *t = NULL;
 	size_t off = 0;
@@ -39,12 +39,12 @@ int nv_writer_create(__u8 seed[TPM_DIGEST_LEN],
 fail:
 	pr_err("nv writer: TPM key creation failed: %s", strerror(-err));
 	memzero_explicit(seed, TPM_DIGEST_LEN);
-	memset(public, 0, TPM_NV_RSA_BYTES);
+	memset(public, 0, TPM_NV_WRITER_BYTES);
 	return err;
 }
 
 int nv_writer_read(__u8 seed[TPM_DIGEST_LEN],
-		   __u8 public[TPM_NV_RSA_BYTES])
+		   __u8 public[TPM_NV_WRITER_BYTES])
 {
 	struct identity id = {};
 	int err;
@@ -57,7 +57,7 @@ int nv_writer_read(__u8 seed[TPM_DIGEST_LEN],
 		goto fail;
 	}
 	memcpy(seed, id.nv_writer_seed, TPM_DIGEST_LEN);
-	memcpy(public, id.nv_writer_public, TPM_NV_RSA_BYTES);
+	memcpy(public, id.nv_writer_public, TPM_NV_WRITER_BYTES);
 	return 0;
 fail:
 	pr_err("nv writer: public key lookup failed: %s", strerror(-err));
