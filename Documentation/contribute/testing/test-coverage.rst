@@ -228,14 +228,16 @@ signed config image.
        or without a private key, and ``--key`` with ``--key-fd``
    * - ``t2007-sign-command``
      - ``SHIRUDO_SIGN_COMMAND`` backed by ``openssl pkeyutl`` and a key
-       the helper never reads: the trusted set admits a vouch signed
-       through the command; ``build`` signs a CMS that differs
+       the helper never reads: ``keys cert`` writes genkey's certificate
+       for the public key, which the trusted set admits with a vouch
+       signed through the command; ``build`` signs a CMS that differs
        from a key file's only in the signature; ``bpm build``, ``bpm
        push --new-index`` and ``bpm tree append`` sign through it, and
        ``bpm index list`` and ``bpm import`` verify the index and the
        package against the certificate, and ``bpm import`` signs through
        it as well. A command that fails, signs with
-       another key or writes another length, and ``--key-fd`` beside the
+       another key or writes another length, ``keys cert`` without a
+       command or for an Ed25519 key, and ``--key-fd`` beside the
        command are refused with nothing written
    * - ``t2101-keys``
      - Two enrolled certificates, both keyrings as ``keys`` lists them

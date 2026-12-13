@@ -181,8 +181,8 @@ through the command ``SHIRUDO_SIGN_COMMAND`` names. With it set to a
 nonempty value, every command of the helper that signs, ``build``,
 ``keys vouch``, ``image sign-root``, ``upatch rewrite-rodata`` and
 ``bpm build``, ``import``, ``push`` and ``tree append``, reads no
-private key and refuses ``--key-fd``. It still reads the certificate.
-For each signature:
+private key and refuses ``--key-fd``. It still reads the certificate,
+which :doc:`keys` ``cert`` writes for such a key. For each signature:
 
 #. The helper builds the CMS signer as it does with a key file on
    OpenSSL 3.x: SHA-512 digest, the signed attributes ``contentType``
@@ -216,9 +216,9 @@ command for AWS KMS calls ``Sign`` with ``MessageType=RAW`` and
 Other helper commands
 ~~~~~~~~~~~~~~~~~~~~~
 
-The helper also serves ``keys vouch``, ``image build``, ``image verify``
-and the operator ``bpm`` commands, and two commands that only scripts
-and tooling call:
+The helper also serves ``keys vouch``, ``keys cert``, ``image build``,
+``image verify`` and the operator ``bpm`` commands, and two commands
+that only scripts and tooling call:
 
 .. code-block:: none
 

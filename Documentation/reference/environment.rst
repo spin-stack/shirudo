@@ -81,7 +81,7 @@ shirudo and shirudo-build
        ``shirudo-build`` on ``PATH``. ``shirudo`` fails with exit status
        127 when the value is empty.
    * - ``SHIRUDO_SIGN_COMMAND``
-     - ``shirudo-build`` when it signs
+     - ``shirudo-build`` when it signs, and ``keys cert``
      - Command, run with ``/bin/sh -c``, that signs in place of a
        private key: the bytes to sign on standard input, the raw
        ML-DSA-87 signature on standard output. Set and nonempty, the

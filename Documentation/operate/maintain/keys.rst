@@ -127,7 +127,8 @@ host. A signer that holds a key in memory passes it to ``shirudo-build``
 on an inherited descriptor with ``--key-fd``, so that the key is never
 written to a file (:doc:`/reference/cli/build`). A key that never
 leaves a KMS or a hardware module signs through ``SHIRUDO_SIGN_COMMAND``
-instead (:doc:`/reference/cli/build`). A target needs none, and ``shirudo status --show-full`` on a
+instead, and ``shirudo keys cert`` writes its certificate from its
+public key (:doc:`/reference/cli/keys`). A target needs none, and ``shirudo status --show-full`` on a
 target reports ``keys/signing_key.pem absent``.
 
 Create the keys
