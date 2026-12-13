@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Authors of shirudo
+#
+# shirudo handover unit: the root file system's check of a completed
+# initrd run.
+#
+# Once the initrd's init has completed (/run/shirudo/initrd-complete),
+# the guards, the keyrings, the restored upatches and the bound register
+# are in place and init in the root file system enforces nothing new. It
+# checks the frozen identity, the guards, the images, the config record,
+# the restored upatches and the register, and adopts the initrd's
+# eventlog record, which any append adopts first and every reader reads
+# beside the eventlog. A failed check stops no unit, so this one runs
+# with the boot's services rather than before sysinit.target, and the
+# first login does not wait for it.
+#
+# Install the runtime-service.conf drop-in generated with the runtime
+# image for this unit as for shirudo.service: started from the root file
+# system, shirudo has no runtime authority and cannot read its state.
+
+[Unit]
+Description=shirudo: check the initrd's handover and adopt its record
+RequiresMountsFor=/var/lib/shirudo
+ConditionPathIsMountPoint=/run/shirudo/runtime
+ConditionPathExists=/run/shirudo/initrd-complete
+
+[Service]
+Type=oneshot
+SyslogIdentifier=shirudo
+LimitMEMLOCK=infinity
+RemainAfterExit=yes
+KeyringMode=inherit
+EnvironmentFile=-/etc/shirudo/init.env
+ExecStart=@bindir@/shirudo init $SHIRUDO_INIT_ARGS
+
+[Install]
+WantedBy=multi-user.target
