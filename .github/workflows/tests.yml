@@ -95,7 +95,7 @@ jobs:
             vm: '1'
             suite: end2end
           - name: CI host tests (arm64)
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
             vm: '0'
             suite: host
     env:
