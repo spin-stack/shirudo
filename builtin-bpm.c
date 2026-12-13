@@ -3200,10 +3200,23 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	if (!dry_run)
 		tree_reload_held(&sync);
 	ret = tree_source_open(cfg->endpoint, &src);
-	if (!ret)
+	if (!ret) {
 		ret = tree_fetch_checked(&src, cfg->reference, &pub,
 					 manifest_digest,
 					 sizeof(manifest_digest));
+		/*
+		 * Nothing at the reference is a tree that has not published
+		 * yet, as `bpm tree append` takes it, and there is nothing to
+		 * apply. A node that has processed an operation was shown a
+		 * publication there, so for it the reference is gone and the
+		 * sync fails.
+		 */
+		if (ret == -ENOENT && !sync.have_state) {
+			tree_state_start(&sync.state, "");
+			ret = 0;
+			goto out;
+		}
+	}
 	if (ret) {
 		if (!tree_failure.phase)
 			tree_sync_report_error("publication_fetch", NULL, ret);
