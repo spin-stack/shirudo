@@ -414,6 +414,36 @@ out:
 }
 
 /*
+ * Puts the TPM in dictionary-attack lockout, and checks that it refuses
+ * a key without noDA, the attestation key: the lockout is real.
+ */
+static int lockout(struct tpm *t)
+{
+	TPMT_SIG_SCHEME scheme = { .scheme = TPM2_ALG_NULL };
+	TPMT_SIGNATURE *signature = NULL;
+	TPML_PCR_SELECTION pcrs = {};
+	TPM2B_ATTEST *quoted = NULL;
+	TPM2B_DATA nonce = {};
+	struct tpm_key ak = {};
+	int ret = 1;
+
+	CHECK(Esys_DictionaryAttackParameters(t->esys, ESYS_TR_RH_LOCKOUT,
+					      ESYS_TR_PASSWORD, ESYS_TR_NONE,
+					      ESYS_TR_NONE, 0, 1000, 1000) ==
+	      TSS2_RC_SUCCESS);
+	CHECK(!tpm_ak_create(t, &ak));
+	CHECK(Esys_Quote(t->esys, ak.handle, t->session, ESYS_TR_NONE,
+			 ESYS_TR_NONE, &nonce, &scheme, &pcrs, &quoted,
+			 &signature) == TPM2_RC_LOCKOUT);
+	ret = 0;
+out:
+	Esys_Free(quoted);
+	Esys_Free(signature);
+	tpm_key_flush(t, &ak);
+	return ret;
+}
+
+/*
  * attest verify passes the key and signature checks of the evidence
  * attest collects from this TPM, and fails them once a signature is
  * another's.
@@ -686,6 +716,13 @@ int main(int argc, char **argv)
 		t = NULL;
 		CHECK(!credential_comes_back());
 		puts("attest answers a challenge for its endorsement key, and none for another");
+	} else if (!strcmp(argv[1], "lockout")) {
+		CHECK(!lockout(t));
+		CHECK(!tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init,
+				     event));
+		CHECK(!tpm_nv_read(t, TEST_INDEX, after) &&
+		      memcmp(before, after, 32));
+		puts("the NV writer signs an extension while the TPM is in lockout");
 	} else {
 		CHECK(!strcmp(argv[1], "identity"));
 		tpm_close(t);
