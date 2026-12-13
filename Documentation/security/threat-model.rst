@@ -1260,19 +1260,22 @@ that pins the binding values rejects (:ref:`U9 <tm-u9>`).
 
 The NV writer is an RSA-3072 primary key in the owner hierarchy. Its
 private key never leaves the TPM, but the seed it is recreated from is
-not secret, so root can recreate the writer and have the TPM sign. A
-signature alone does not change the register: the TPM must receive the
-``TPM2_NV_Extend``. ``lsm/tpm_command``, the hook of :ref:`A3 <tm-a3>`,
-sees every command written to ``/dev/tpm0`` or ``/dev/tpmrm0`` before
-the driver queues it, and refuses an ``NV_Extend`` of shirudo's frozen
-index from a task without authority, through inherited and nonblocking
-descriptors too (``TpmExtend``). The same hook classifies every other
-command (:doc:`/internals/measurement-register`, TPM command authority).
-Only shirudo may mutate its register, extend or reset the config PCR,
-change the hierarchies or send an unknown command. systemd's NvPCRs
-accept extensions only, so no root process can delete and recreate one
-that its PCR 9 anchor names. Every refusal counts as ``TpmWrite``. Other
-NV indices, other PCRs and TPM signing stay open to everyone.
+not secret, so root can recreate the writer and have the TPM sign. The
+writer carries ``noDA``, so a dictionary-attack lockout, which any
+process with the TPM device can bring about with keys of its own, does
+not refuse its signature. A signature alone does not change the
+register: the TPM must receive the ``TPM2_NV_Extend``.
+``lsm/tpm_command``, the hook of :ref:`A3 <tm-a3>`, sees every command
+written to ``/dev/tpm0`` or ``/dev/tpmrm0`` before the driver queues it,
+and refuses an ``NV_Extend`` of shirudo's frozen index from a task
+without authority, through inherited and nonblocking descriptors too
+(``TpmExtend``). The same hook classifies every other command
+(:doc:`/internals/measurement-register`, TPM command authority). Only
+shirudo may mutate its register, extend or reset the config PCR, change
+the hierarchies or send an unknown command. systemd's NvPCRs accept
+extensions only, so no root process can delete and recreate one that its
+PCR 9 anchor names. Every refusal counts as ``TpmWrite``. Other NV
+indices, other PCRs and TPM signing stay open to everyone.
 
 The order of the steps decides what a crash or a stopped process
 leaves, and Figure 3 in :ref:`register-lock` draws it for a load, an

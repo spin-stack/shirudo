@@ -574,7 +574,10 @@ unit tests offline with the pinned Rust toolchain.
        checks of the evidence ``attest`` collects from the simulator.
        ``attest`` answers a challenge for its endorsement key with the
        credential, and refuses the same challenge under another
-       endorsement key's name, whose blob the TPM would take.
+       endorsement key's name, whose blob the TPM would take. With the
+       TPM in dictionary-attack lockout, which refuses the attestation
+       key's quote, the NV writer still signs an extension of the
+       register.
    * - ``t4006-keepalive-quotes``
      - The quotes of :src:`testing/fixtures/keepalive/quotes.tsv`: each
        row's ``body_sha256`` is SHA-256 of its body file, and fails on
