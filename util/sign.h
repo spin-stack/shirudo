@@ -14,6 +14,10 @@
 
 #define SHA256_LEN	32
 
+#define SIGN_COMMAND_ENV	"SHIRUDO_SIGN_COMMAND"
+/* The size FIPS 204 gives every ML-DSA-87 signature. */
+#define MLDSA87_SIG_LEN		4627U
+
 /*
  * The signature and payload_sha256 both span insns || data, the bytes
  * the kernel reconstructs at BPF_PROG_LOAD; data may be empty.
@@ -59,5 +63,20 @@ extern const char *const sign_key_fd;
  * holds no private key, -EALREADY after an earlier call.
  */
 int sign_key_read_fd(const char *cmd, const char *value);
+
+/*
+ * The command SHIRUDO_SIGN_COMMAND names, or NULL when it is unset or
+ * empty. When there is one, cms_sign() signs through it and reads no
+ * private key, and sign_key_read_fd() refuses.
+ */
+const char *sign_command(void);
+
+/*
+ * Runs the command under /bin/sh with tbs on its stdin, and takes from
+ * its stdout the raw ML-DSA-87 signature over tbs. 0, or -errno logged:
+ * -EIO when the command fails, -EINVAL when it writes another length.
+ */
+int sign_command_run(const void *tbs, size_t tbs_len,
+		     __u8 sig[MLDSA87_SIG_LEN]);
 
 #endif /* SHIRUDO_SIGN_H */

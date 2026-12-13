@@ -194,7 +194,7 @@ int build_check_keys(const char *pkey, const char *cert)
 {
 	int fd;
 
-	if (pkey != sign_key_fd) {
+	if (pkey != sign_key_fd && !sign_command()) {
 		fd = open_signing_key(build_cmd, pkey);
 		if (fd < 0)
 			return 1;

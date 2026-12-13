@@ -223,6 +223,17 @@ signed config image.
        vouch`` and ``shirudo-gen-image``, each result verified under the
        certificate; a descriptor that is not open, open only for writing
        or without a private key, and ``--key`` with ``--key-fd``
+   * - ``t2007-sign-command``
+     - ``SHIRUDO_SIGN_COMMAND`` backed by ``openssl pkeyutl`` and a key
+       the helper never reads: the trusted set admits a vouch signed
+       through the command; ``build`` signs a CMS that differs
+       from a key file's only in the signature; ``bpm build``, ``bpm
+       push --new-index`` and ``bpm tree append`` sign through it, and
+       ``bpm index list`` and ``bpm import`` verify the index and the
+       package against the certificate, and ``bpm import`` signs through
+       it as well. A command that fails, signs with
+       another key or writes another length, and ``--key-fd`` beside the
+       command are refused with nothing written
    * - ``t2101-keys``
      - Two enrolled certificates, both keyrings as ``keys`` lists them
        in text and JSON, a upatch signed by the second loads
@@ -1732,8 +1743,8 @@ Coverage by area
        ``t6140``
    * - Signing keys and the trusted set
      - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t2005``, ``t2006``,
-       ``t2104``, ``t2105``, ``t5003``, ``t5010``, ``t5101``, ``t7128``.
-       Unit: ``certgen``, ``crypto_openssl``, ``io``, ``keys``
+       ``t2007``, ``t2104``, ``t2105``, ``t5003``, ``t5010``, ``t5101``,
+       ``t7128``. Unit: ``certgen``, ``crypto_openssl``, ``io``, ``keys``
    * - TPM register
      - ``t4001``, ``t4003``, ``t4101``, ``t4102``, ``t4103``,
        ``t6125``, ``t6128``, ``t6143``, ``t6144``. Unit: ``chain``, ``tpm``
