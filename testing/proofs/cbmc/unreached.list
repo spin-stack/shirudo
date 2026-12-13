@@ -16,4 +16,6 @@ tpm-kdf.c	sha256_final	a digest's room	KDFa, KDFe and credential protection take
 tpm-kdf.c	sha256_update	hashes only its input	KDFa, KDFe and credential protection take only SHA-384 and MACs; tpm-digest reaches the same model
 bpm-tree-sync-model.c	whole_tree_sync_harness	all of them when nothing fails	bpm-tree-recovery-model renames the harness of the sync proofs, which reach it, and never calls it
 bpm-tree-sync-model.c	whole_tree_sync_harness	a refusal exactly where the model refuses	bpm-tree-recovery-model renames the harness of the sync proofs, which reach it, and never calls it
+bpm-tree-sync-model.c	whole_tree_sync_harness	nothing written for an unpublished tree	bpm-tree-recovery-model renames the harness of the sync proofs, which reach it, and never calls it
+bpm-tree-sync-model.c	whole_tree_sync_harness	an unpublished tree refused exactly with state	bpm-tree-recovery-model renames the harness of the sync proofs, which reach it, and never calls it
 conditions-rows.c	harness	dereferenced function pointer must be one of [lsm_row, keyring_row, chain_row, binaries_row, upatches_row, config_row, tpm_row, xdp_row, tree_row]	CBMC's own check of the call through row_holds, a const array of the functions it names
