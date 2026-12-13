@@ -2649,7 +2649,8 @@ a proof covers.
        extended attributes, mounts, the device mapper, keyrings,
        ``bpf()``, netlink, ``/proc``, signals, sockets and the process's
        own limits
-   * - :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
+   * - :src:`util/certgen.c`,
+       :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
        :src:`util/elf_target.c`, :src:`util/http.c`,
        :src:`util/kernel_abi.c`,
        :src:`util/nv_writer.c`, :src:`util/sign.c`,
