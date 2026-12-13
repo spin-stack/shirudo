@@ -254,6 +254,7 @@ UTIL_SRCS := \
     util/keyring.c \
     util/keys.c \
     util/identity.c \
+    util/certgen.c \
     util/nv_writer.c \
     util/tamper.c \
     util/integrity.c \
