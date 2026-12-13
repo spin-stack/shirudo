@@ -41,6 +41,7 @@
 # Generated systemd units (from systemd/*.service.in)
 /systemd/shirudo.service
 /systemd/shirudo-initrd.service
+/systemd/shirudo-handover.service
 /systemd/shirudo-map-export.service
 /systemd/shirudo-keepalive.service
 /systemd/shirudo-xdp-reconcile.service
