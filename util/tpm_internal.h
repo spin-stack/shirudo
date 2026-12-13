@@ -39,9 +39,9 @@ int tpm_writer_prepare(struct tpm *t, ESYS_TR session,
 		       struct tpm_writer_authorization *authorization);
 int tpm_writer_sign(struct tpm *t, ESYS_TR key,
 		    const __u8 hash[TPM_DIGEST_LEN],
-		    __u8 out[TPM_NV_WRITER_BYTES]);
+		    __u8 out[TPM_NV_WRITER_SIG_BYTES]);
 TSS2_RC tpm_writer_authorize(struct tpm *t, ESYS_TR key, ESYS_TR session,
 			     const struct tpm_writer_authorization *authorization,
-			     const __u8 signature[TPM_NV_WRITER_BYTES]);
+			     const __u8 signature[TPM_NV_WRITER_SIG_BYTES]);
 
 #endif /* SHIRUDO_TPM_INTERNAL_H */
