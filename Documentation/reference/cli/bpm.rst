@@ -197,11 +197,11 @@ tree sync
 ``/etc/shirudo/bpm/upatch-tree.conf`` without one, names (``endpoint``
 and ``reference``). Without that file it exits with 0 at once, without
 reading its options. It exits with 0 as well, and writes nothing, when
-the registry holds nothing at the reference and the node has no
-``state.json``: the tree has not published yet, as ``tree append``
-takes it, and there is nothing to apply. With ``state.json``, the node
-was shown a publication there, and nothing at the reference fails the
-sync.
+the registry answers 404 for the manifest at the reference, or for a
+layer that manifest names, and the node has no ``state.json``: the
+tree has not published yet, as ``tree append`` takes it, and there is
+nothing to apply. With ``state.json``, the node was shown a publication
+there, and either 404 fails the sync.
 
 #. It fetches the publication and checks its tree ID, generation, parent
    and sequence numbers against the state in
