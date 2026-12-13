@@ -787,7 +787,7 @@ around attachment.
    ``PinXattr``, ``BpffsUmount``, ``BpffsUmountAbove``, ``BpffsMount``
 :Tests: ``t6105``, ``t6106``, ``t6107``, ``t6108``, ``t6109``,
    ``t6116``, ``t6119``, ``t6120``, ``t6121``, ``t6138``, ``t6155``,
-   ``t6158``, ``t3111``, ``t3121``
+   ``t6158``, ``t3111``, ``t3123``
 :Residual: R1, R2, R3, U17
 
 .. _tm-t3:
@@ -2137,7 +2137,7 @@ R21 upatches can be neutralized by changing their targets
    them running in that namespace. Reconcile adds no register event: TPM evidence covers
    the signed class mask and loaded artifact, not the device inventory or
    which devices are covered. ``t3111`` and ``t3112`` exercise selection,
-   reconcile and unload, ``t3121`` the same for tcx, a move to another
+   reconcile and unload, ``t3123`` the same for tcx, a move to another
    namespace and back included; driver behavior
    across a namespace move is tested only for veth. tcx coverage is
    reconciled the same way, but a tcx program is never kept off a device:
