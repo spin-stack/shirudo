@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t3121 -- a signed tcx upatch attaches at the head of the chain of every
+# t3123 -- a signed tcx upatch attaches at the head of the chain of every
 # device of its classes in its signed direction, drops what it is signed to
 # drop, follows devices that come and go, and its program is root's neither
 # to take, to move nor to hand to cls_bpf.
@@ -29,12 +29,11 @@ for name in "$NAME" "$SECOND" "$INGRESS" "$MIXED"; do
 done
 
 load() {
-	"$SHIRUDO_BIN" upatch load "$FIXTURES/${1:-$NAME}.upatch" --no-precheck
+	"$SHIRUDO_BIN" upatch load "$FIXTURES/${1:-$NAME}.upatch"
 }
 
 unload() {
-	"$SHIRUDO_BIN" upatch unload "$FIXTURES/${1:-$NAME}.unload.upatch" \
-		--no-precheck
+	"$SHIRUDO_BIN" upatch unload "$FIXTURES/${1:-$NAME}.unload.upatch"
 }
 
 # Whether a program of upatch $1 is pinned under a name matching $2.
@@ -99,7 +98,7 @@ except socket.timeout:
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, int(sys.argv[1], 0))
-s.sendto(b"t3121", (sys.argv[2], 4021))
+s.sendto(b"t3123", (sys.argv[2], 4021))
 ' "$1" "$dst" && wait "$recv"
 }
 
