@@ -650,7 +650,9 @@ Package tree
        nothing is written after a failure or a refusal, every expected
        write happens when nothing fails, and sync refuses exactly what
        the model refuses. The harness also checks that per-upatch status
-       is updated before the cursor commits a matched operation.
+       is updated before the cursor commits a matched operation, and
+       that a registry with nothing at the tag gets no write and a
+       refusal exactly where the node has a state.
    * - ``bpm-tree-sync-application``
      - ``cmd_bpm_tree_sync()``
      - Two operations with no pending record; every selector answer
