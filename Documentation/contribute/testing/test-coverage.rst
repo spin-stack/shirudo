@@ -449,7 +449,7 @@ signed config image.
        file by its signed path. The file rewritten in place, the
        patterns and the reasons a check cannot run are covered by the
        ``upatch_files`` and ``conditions`` unit cases.
-   * - ``t3121-tcx``
+   * - ``t3126-tcx``
      - A ``tcx/egress/2`` upatch attaches to the host end of a veth pair
        whose peer is in another namespace, alone on its egress chain and
        not on ingress, drops a datagram with DSCP 21 and passes others,
