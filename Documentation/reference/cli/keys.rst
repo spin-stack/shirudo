@@ -211,6 +211,8 @@ Files and environment
 - ``/run/shirudo/runtime/keys`` on a target with a config image
 - ``SHIRUDO_KEYS_DIR``: the default keys directory, refused by the image
   gate
+- ``SHIRUDO_SIGN_COMMAND``: the command ``vouch`` signs through
+  (:doc:`build`)
 
 Examples
 --------
