@@ -368,7 +368,8 @@ applied at most once and in order, in the tree eventlog and in this
 boot's records, and that recovery appends an operation exactly when it
 was measured or appended. The CBMC harnesses ``bpm-tree-sync-model``,
 ``bpm-tree-sync-application``, ``bpm-tree-sync-pending``,
-``bpm-tree-sync-walk`` and ``bpm-tree-recovery-model`` check the C
+``bpm-tree-sync-unpublished``, ``bpm-tree-sync-walk`` and
+``bpm-tree-recovery-model`` check the C
 against a restatement of the model's writes, and
 ``bpm-tree-leave-model`` and ``bpm-tree-leave-point`` the order of a
 leave's steps and where it leaves the tree.

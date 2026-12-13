@@ -791,9 +791,16 @@ Package tree
        first fetch alone, of the tag, and fetches every later
        publication by a digest. The harness also checks that
        per-upatch status is updated before the cursor commits a matched
-       operation. It checks the reason written for a skipped add and
-       injects failures when sync opens or reads its cached artifact
-       or checks for its base's status file.
+       operation. It checks
+       the reason written for a skipped add and injects failures when
+       sync opens or reads its cached artifact or checks for its base's
+       status file.
+   * - ``bpm-tree-sync-unpublished``
+     - ``cmd_bpm_tree_sync()``
+     - A registry with nothing at the tag, with every state and pending
+       record of ``bpm-tree-sync-model`` and first failing I/O call, or
+       no failure.
+     - No write, and a refusal exactly where the node has a state.
    * - ``bpm-tree-sync-application``
      - ``cmd_bpm_tree_sync()``
      - Two operations with no pending record; every selector answer

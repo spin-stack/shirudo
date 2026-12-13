@@ -1544,7 +1544,10 @@ tag does not name. Each segment it passes must start before the one
 after it, which a segment without operations cannot, so the walk
 fetches at most one segment per operation of that distance. A registry
 can neither splice another history in nor keep a node walking without
-end. A node that has
+end. Nothing at the tag is a tree that has not published yet: a node
+that has processed none applies nothing and succeeds, which leaves it
+where a registry that withholds the tag would leave it anyway, and a
+node that has processed an operation fails the sync. A node that has
 processed no operation walks back to the newest segment that names a
 snapshot, joins through it and fetches no segment before it. The
 publications from the signed one to that segment name the
@@ -1620,7 +1623,8 @@ of the transport (:ref:`U3 <tm-u3>`).
    ``Shirudo.ArchivePath``, ``bpm-archive-path-model``,
    ``Shirudo.JsonString``, ``Shirudo.TreeSync``, ``bpm-tree-follows``,
    ``bpm-tree-sync-model``, ``bpm-tree-sync-application``,
-   ``bpm-tree-sync-pending``, ``bpm-tree-recovery-model``,
+   ``bpm-tree-sync-pending``, ``bpm-tree-sync-unpublished``,
+   ``bpm-tree-recovery-model``,
    ``bpm-tree-chain-signature``, ``bpm-tree-leave-model``,
    ``bpm-tree-leave-point``, ``bpm-tree-state-pending``,
    ``bpm-tree-state-replay``,

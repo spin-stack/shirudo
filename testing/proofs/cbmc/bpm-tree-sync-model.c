@@ -15,7 +15,11 @@
  * by its digest too, every selector answer and every failure, sync makes the
  * model's writes in the model's order, nothing after a failure or a
  * refusal, all of them when nothing fails, and refuses exactly what the
- * model refuses. Strings are of one byte, as sync only compares them;
+ * model refuses. bpm-tree-sync-unpublished takes a registry with nothing
+ * at the tag instead, which gets no write, and a refusal exactly where the
+ * node has a state: the tree has not published. It is a proof of its own
+ * because a second call of sync in one harness doubles what CBMC unwinds.
+ * Strings are of one byte, as sync only compares them;
  * hashes, hex and paths are stubs the model does not depend on. The
  * functions after the stubs restate the Lean definitions: checked() is
  * Checked, follows() Follows, recover() recover, history_ok() the base and
@@ -177,6 +181,12 @@ static struct tree_operation sealed_ops[SEG_OPS];
 static struct tree_publication fetched, sealed;
 static char fetched_manifest[2], sealed_manifest[2];
 static int fetches;
+/* The registry holds nothing at the tag: the tree has not published. */
+#ifdef TREE_SYNC_UNPUBLISHED_ONLY
+#define UNPUBLISHED	true
+#else
+#define UNPUBLISHED	false
+#endif
 static bool sel_match[NOPS], sel_fail[NOPS];
 /*
  * The history roots the record holds at the cursor and at any other seq,
@@ -430,7 +440,7 @@ int bpm_tree_fetch_publication(struct bpm_oci_client *c,
 {
 	__CPROVER_assert(!fetches++ && !strcmp(reference, "r"),
 			 "sync checks a signature only on the first fetch, of the tag");
-	return serve(0, pub, manifest_digest, fail_here());
+	return serve(UNPUBLISHED ? -1 : 0, pub, manifest_digest, fail_here());
 }
 
 /*
@@ -1651,7 +1661,11 @@ void harness(void)
 	any_publication();
 	any_replay_root();
 	any_name(subscription.tree_id, true);
+#ifdef TREE_SYNC_UNPUBLISHED_ONLY
+	accepted = !have_state;
+#else
 	accepted = run();
+#endif
 	ret = cmd_bpm_tree_sync(&subscription, false, NULL);
 	__CPROVER_assert(failed || n_got == n_want,
 			 "all of them when nothing fails");

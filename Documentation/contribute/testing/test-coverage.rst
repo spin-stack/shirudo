@@ -1215,6 +1215,9 @@ unit tests offline with the pinned Rust toolchain.
        ``--index-cert`` signed, and exits 1 with nothing on standard
        output for another certificate, an index without its signature
        and a namespace without an index.
+   * - ``t7100-bpm-tree-unpublished``
+     - A tree with nothing at the tag syncs with nothing to apply and
+       records no state.
    * - ``t7015-bpm-tree-merge``
      - ``bpm tree create --merge-from`` publishes a merged tree whose
        first generation names its sources, each with a cursor at 0, a
@@ -1254,7 +1257,8 @@ unit tests offline with the pinned Rust toolchain.
    * - ``t7101-bpm-tree``
      - Tree sync with a selector.
    * - ``t7102-bpm-tree-sequential``
-     - Re-sync and the next generation.
+     - Re-sync, nothing at the tag for a node with state, and the next
+       generation.
    * - ``t7103-bpm-tree-delete``
      - A delete operation and adding the upatch back.
    * - ``t7104-bpm-tree-kconfig``
@@ -2235,8 +2239,8 @@ Coverage by area
        ``bpm_oci``, ``bpm_package``
    * - upatch tree
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
-       ``t7015``, ``t7101``, ``t7102``, ``t7103``, ``t7104``, ``t7105``, ``t7106``,
-       ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
+       ``t7015``, ``t7100``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
+       ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
        ``t7125``, ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``,
        ``t9122``, ``t9123``, ``t9124``, ``t9125``, ``t9126``.
        Fuzz: ``tree``, ``tree-merge``, ``tree-union``,
