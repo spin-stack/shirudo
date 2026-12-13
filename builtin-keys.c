@@ -513,6 +513,7 @@ static void keyring_absent(const struct keys_anchor *a, key_serial_t ret,
 
 static const struct help_item keys_subcmds[] = {
 	{ "add", "add a vouched certificate to a keys directory (operator)" },
+	{ "cert", "write the certificate for a key held elsewhere (operator)" },
 	{ "revoke", "refused: a signed config image revokes a signer" },
 	{ "vouch", "sign a vouch for a certificate (operator)" },
 };
@@ -541,7 +542,8 @@ static const struct help keys_help = {
 		   "[--keys-dir <dir>]\n"
 		   "       shirudo keys revoke [<fingerprint>]\n"
 		   "       shirudo keys vouch <cert.der> [-o <file>] "
-		   "[--keys-dir <dir>]",
+		   "[--keys-dir <dir>]\n"
+		   "       shirudo keys cert <public-key.der> -o <cert.der>",
 	.summary = "Show the key material this host holds: the certificate "
 		   "and signing key of\nthe keys directory, the trusted set "
 		   "a target enrolls, and the .bpf and\n.dm-verity keyrings "
@@ -1059,6 +1061,13 @@ static int keys_vouch(int argc, const char **argv)
 			     argc - 1, argv + 1);
 }
 
+static int keys_cert(int argc, const char **argv)
+{
+	return build_forward("keys cert",
+			     (const char *const[]){ "keys", "cert", NULL },
+			     argc - 1, argv + 1);
+}
+
 static int keys_show(int argc, const char **argv);
 
 int cmd_keys(int argc, const char **argv)
@@ -1083,6 +1092,8 @@ int cmd_keys(int argc, const char **argv)
 		return keys_add(argc - 1, argv + 1);
 	if (!strcmp(sub, "revoke"))
 		return keys_revoke(argc - 1, argv + 1);
+	if (!strcmp(sub, "cert"))
+		return keys_cert(argc - 1, argv + 1);
 	return keys_vouch(argc - 1, argv + 1);
 }
 

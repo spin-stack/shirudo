@@ -8,11 +8,11 @@
 shirudo keys
 ============
 
-Show the key material this host holds, and vouch for or add a signing
-certificate.
+Show the key material this host holds, write the certificate of a key
+held elsewhere, and vouch for or add a signing certificate.
 
-Runs on: any host for the display, the operator host for ``vouch`` and
-``add``. ``revoke`` refuses everywhere. Requires: root on a target, with
+Runs on: any host for the display, the operator host for ``cert``,
+``vouch`` and ``add``. ``revoke`` refuses everywhere. Requires: root on a target, with
 the runtime binary. Changes measured state: no.
 
 Usage
@@ -24,6 +24,7 @@ Usage
    shirudo keys add <cert.der> --vouch <file> [--keys-dir <dir>]
    shirudo keys vouch <cert.der> [-o <file>] [--keys-dir <dir>]
                       [--key <signing_key.pem> | --key-fd <n>] [--cert <cert.der>]
+   shirudo keys cert <public-key.der> -o <cert.der>
    shirudo keys revoke [<fingerprint>]
    shirudo keys --list-cmds
 
@@ -113,6 +114,31 @@ for another certificate with this operator's key:
 #. It writes the vouch to ``-o``, else ``<certificate>.vouch``, and prints
    the vouched certificate's fingerprint.
 
+keys cert
+---------
+
+``keys cert`` executes the ``shirudo-build`` helper, which writes the
+certificate :doc:`genkey` writes for a key whose private half stays
+where it is held, in a KMS or a hardware module, and signs only through
+``SHIRUDO_SIGN_COMMAND`` (:doc:`build`):
+
+#. It refuses to run when ``SHIRUDO_SIGN_COMMAND`` is unset or empty.
+#. It reads ``<public-key>``, an ML-DSA-87 SubjectPublicKeyInfo in DER,
+   the form AWS KMS ``GetPublicKey`` returns, and refuses any other
+   algorithm.
+#. It fills the certificate as ``genkey`` does: X.509 v3, serial 1,
+   subject and issuer ``CN=shirudo``, valid from its creation with
+   ``notAfter`` ``99991231235959Z``, ``basicConstraints`` critical
+   ``CA:FALSE``, ``keyUsage`` ``digitalSignature``, and the subject and
+   authority key identifiers of the key.
+#. It has the command sign the DER ``tbsCertificate``, checks the
+   signature under the public key, writes the certificate in DER to
+   ``-o`` with mode 0644, and prints its SPKI fingerprint.
+
+The certificate then goes wherever ``genkey``'s ``cert.der`` goes: in a
+keys directory that holds no ``signing_key.pem``, for the signing
+commands, and in the config images and initrds of the targets.
+
 keys revoke
 -----------
 
@@ -165,9 +191,10 @@ Options
      - none, required
      - ``add``: the vouch an enrolled key signed for the certificate.
    * - ``-o``, ``--output``
-     - ``<file>``
-     - ``<cert.der>.vouch``
-     - ``vouch``: where to write the vouch.
+     - ``<file>``, or ``<cert.der>`` for ``cert``
+     - ``<cert.der>.vouch``; none, required, for ``cert``
+     - ``vouch``: where to write the vouch. ``cert``: where to write the
+       certificate.
    * - ``--key``
      - ``<signing_key.pem>``
      - from the keys directory
@@ -184,7 +211,7 @@ Options
    * - ``--list-cmds``
      - none
      -
-     - Print ``add``, ``revoke`` and ``vouch``, one per line.
+     - Print ``add``, ``cert``, ``revoke`` and ``vouch``, one per line.
 
 An option takes its value as the next argument or after ``=``.
 
@@ -200,7 +227,7 @@ Exit status
    * - 0
      - Display: key material was found and the keyring is consistent.
        ``add``: the certificate is trusted. ``vouch``: the vouch was
-       written.
+       written. ``cert``: the certificate was written.
    * - 1
      - Display: no key material on the host, the certificate or a keyring
        cannot be read, the signing key is not the certificate's, or a
@@ -208,14 +235,17 @@ Exit status
        including on a host with an active config image. ``vouch``: the
        key is unusable, the certificate cannot be read, is not ML-DSA-87
        or is the signing key's own, or signing or writing failed.
-       ``revoke``: always, but for a usage error.
+       ``cert``: ``SHIRUDO_SIGN_COMMAND`` is unset, the public key cannot
+       be read or is not ML-DSA-87, or the command failed, wrote no
+       ML-DSA-87 signature or one that does not verify, or writing
+       failed. ``revoke``: always, but for a usage error.
    * - 2
      - A usage error: an unknown option or subcommand, an option given
-       twice, a value missing or empty, a missing certificate or
-       ``--vouch``, or an extra argument. Display: an unusable keys
+       twice, a value missing or empty, a missing certificate,
+       ``--vouch``, public key or ``-o``, or an extra argument. Display: an unusable keys
        directory path.
    * - 127
-     - ``vouch``: ``shirudo`` cannot execute the helper.
+     - ``cert`` and ``vouch``: ``shirudo`` cannot execute the helper.
 
 Files and environment
 ---------------------
@@ -225,8 +255,8 @@ Files and environment
 - ``/run/shirudo/runtime/keys`` on a target with a config image
 - ``SHIRUDO_KEYS_DIR``: the default keys directory, refused by the image
   gate
-- ``SHIRUDO_SIGN_COMMAND``: the command ``vouch`` signs through
-  (:doc:`build`)
+- ``SHIRUDO_SIGN_COMMAND``: the command ``cert`` and ``vouch`` sign
+  through (:doc:`build`)
 
 Examples
 --------

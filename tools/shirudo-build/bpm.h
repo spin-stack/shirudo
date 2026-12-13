@@ -222,5 +222,6 @@ int build_upatch_name(const char *source, char *out, size_t cap);
 
 int build_keys_vouch(int argc, const char **argv);
 int build_keys_check(int argc, const char **argv);
+int build_keys_cert(int argc, const char **argv);
 
 #endif /* SHIRUDO_BUILD_BPM_H */
