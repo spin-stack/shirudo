@@ -192,7 +192,7 @@ int build_check_keys(const char *pkey, const char *cert)
 {
 	int fd;
 
-	if (pkey != sign_key_fd) {
+	if (pkey != sign_key_fd && !sign_command()) {
 		fd = open_signing_key(pkey);
 		if (fd < 0) {
 			if (fd != -EPERM)
@@ -553,6 +553,9 @@ int main(int argc, char **argv)
 	if (argc >= 3 && strcmp(args[1], "keys") == 0 &&
 	    strcmp(args[2], "check") == 0)
 		return build_keys_check(argc - 2, args + 2);
+	if (argc >= 3 && strcmp(args[1], "keys") == 0 &&
+	    strcmp(args[2], "cert") == 0)
+		return build_keys_cert(argc - 2, args + 2);
 
 	uprobe_source_init(&usrc);
 	ret = build_upatch_main(argc, args, &usrc);

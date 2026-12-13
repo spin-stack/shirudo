@@ -2050,7 +2050,8 @@ a proof covers.
      - Mostly calls into the kernel, which CBMC has no body for: files,
        extended attributes, mounts, the device mapper, keyrings,
        ``bpf()``, netlink, ``/proc`` and the process's own limits
-   * - :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
+   * - :src:`util/certgen.c`,
+       :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
        :src:`util/elf_target.c`, :src:`util/http.c`,
        :src:`util/kernel_abi.c`,
        :src:`util/nv_writer.c`, :src:`util/sign.c`,
@@ -2081,6 +2082,7 @@ a proof covers.
        :src:`tools/shirudo-build/compile.c`,
        :src:`tools/shirudo-build/image.c`,
        :src:`tools/shirudo-build/shirudo-build.c`,
+       :src:`tools/shirudo-build/sign-command.c`,
        :src:`tools/shirudo-build/vmlinux.c`,
        :src:`tools/shirudo-build/vouch.c`
      - Commands: options, the order of calls into :src:`util/` and
