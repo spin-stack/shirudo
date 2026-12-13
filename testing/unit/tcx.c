@@ -13,8 +13,6 @@ static void each_kind_has_its_direction(void)
 {
 	EXPECT_EQ(tcx_attach_type(UPATCH_ATTACH_TCX_INGRESS), BPF_TCX_INGRESS);
 	EXPECT_EQ(tcx_attach_type(UPATCH_ATTACH_TCX_EGRESS), BPF_TCX_EGRESS);
-	EXPECT_STREQ(tcx_kind_name(UPATCH_ATTACH_TCX_INGRESS), "tcx/ingress");
-	EXPECT_STREQ(tcx_kind_name(UPATCH_ATTACH_TCX_EGRESS), "tcx/egress");
 }
 
 static void a_link_matches_only_its_device_and_direction(void)

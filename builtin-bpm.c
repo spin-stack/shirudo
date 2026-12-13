@@ -2476,6 +2476,16 @@ static int cmd_bpm_tree_sync(bool dry_run, const char *report_path)
 		goto out;
 	ret = tree_fetch_checked(&src, cfg.reference, &pub, manifest_digest,
 				 sizeof(manifest_digest));
+	/*
+	 * Nothing at the reference is a tree that has not published yet, as
+	 * `bpm tree append` takes it, and there is nothing to apply. A node
+	 * that has processed an operation was shown a publication there, so
+	 * for it the reference is gone and the sync fails.
+	 */
+	if (ret == -ENOENT && !sync.have_state) {
+		ret = 0;
+		goto out;
+	}
 	if (ret)
 		goto out;
 	ret = tree_publication_follows(&pub, sync.have_state ?
@@ -2700,6 +2710,8 @@ static const struct help_item bpm_subcmds[] = {
 	{ "pull", "download an OCI package into the current directory" },
 	{ "info", "print a local or OCI package README" },
 	{ "push", "publish an OCI package and its signed index entry" },
+	{ "import", "check another publisher's package and sign it again" },
+	{ "index", "list the packages of another publisher's signed index" },
 	{ "build", "build a signed OCI package from a Beefile" },
 	{ "install", "download and activate a repository or OCI package" },
 	{ "upgrade", "activate newer cached package versions" },
@@ -2744,7 +2756,7 @@ static const struct help bpm_target_help = {
 };
 
 static const struct help bpm_operator_help = {
-	.usage = "shirudo bpm <config|repo|tree|key|pull|info|push|build|install|upgrade|list|uninstall>",
+	.usage = "shirudo bpm <config|repo|tree|key|pull|info|push|import|index|build|install|upgrade|list|uninstall>",
 	.summary = "Manage signed OCI packages and publish packages from the operator.",
 	.sections = (const struct help_section[]) {
 		HELP_ITEMS("subcommands:", bpm_subcmds),
@@ -3540,7 +3552,8 @@ int cmd_bpm(int argc, const char **argv)
 		return bpm_exec_operator("config", argc, argv);
 	if (!strcmp(sub, "config"))
 		return cmd_bpm_config(argc - 1, argv + 1);
-	if (!strcmp(sub, "build") || !strcmp(sub, "push"))
+	if (!strcmp(sub, "build") || !strcmp(sub, "push") ||
+	    !strcmp(sub, "import") || !strcmp(sub, "index"))
 		return bpm_exec_operator(sub, argc, argv);
 	if (!strcmp(sub, "key"))
 		return cmd_bpm_key(argc - 1, argv + 1);

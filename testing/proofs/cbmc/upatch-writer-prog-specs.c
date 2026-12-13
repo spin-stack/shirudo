@@ -175,10 +175,10 @@ static const struct {
 	{ 1, { GLOB(AT("uprobe.multi", A127), UPROBE_MULTI, A127, 20) } },
 	{ 2, { GLOB(AT("uprobe.multi", "f*"), UPROBE_MULTI, "f*", 20),
 	       UPROBE(AT("uprobe", "g+9"), UPROBE, "g", 9, 3) } },
-	{ 2, { PLAIN("fentry/f", RAW_TRACEPOINT),
+	{ 2, { PROBE("fentry/f", FENTRY, "f", 0),
 	       UPROBE(AT("uretprobe", "g"), URETPROBE, "g", 0, 20) } },
 	{ 2, { UPROBE(AT("uprobe.s", "0x8"), UPROBE, "0x8", 0, 2),
-	       PLAIN("tp_btf/f", RAW_TRACEPOINT) } },
+	       PROBE("tp_btf/f", TP_BTF, "f", 0) } },
 	{ 1, { REFUSE(AT("uretprobe", "f+1")) } },
 	{ 1, { REFUSE(AT("uprobe", "0xg")) } },
 	{ 1, { REFUSE(AT("uprobe.multi", "f,g")) } },
@@ -192,10 +192,10 @@ static const struct {
 	{ 1, { NO_BINARY(AT("uprobe", "f"), UPROBE) } },
 #else
 	{ 0 },
-	{ 1, { PLAIN("fentry/f", RAW_TRACEPOINT) } },
-	{ 1, { PLAIN("?lsm.s/f", RAW_TRACEPOINT) } },
-	{ 1, { PLAIN("fmod_ret/f", FMOD_RET) } },
-	{ 1, { PLAIN("fmod_ret.s/f", FMOD_RET) } },
+	{ 1, { PROBE("fentry/f", FENTRY, "f", 0) } },
+	{ 1, { PROBE("?lsm.s/f", LSM, "f", 0) } },
+	{ 1, { PROBE("fmod_ret/f", FMOD_RET, "f", 0) } },
+	{ 1, { PROBE("fmod_ret.s/f", FMOD_RET, "f", 0) } },
 	{ 1, { PLAIN("netfilter", NETFILTER_IPV6_PRE_ROUTING) } },
 	{ 2, { PLAIN("cgroup_skb/ingress", CGROUP_SKB_INGRESS),
 	       PLAIN("cgroup_skb/egress", CGROUP_SKB_EGRESS) } },
@@ -216,6 +216,9 @@ static const struct {
 	{ 1, { REFUSE("sk_skb") } },
 	{ 1, { REFUSE("socket") } },
 	{ 1, { REFUSE("tracepoint/f") } },
+	{ 1, { PROBE("fexit.s/f", FEXIT, "f", 0) } },
+	{ 1, { PROBE("tp_btf/" A127, TP_BTF, A127, 0) } },
+	{ 1, { REFUSE("lsm/" A127 "a") } },
 #endif
 };
 

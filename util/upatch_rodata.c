@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* Copyright (c) 2026 Authors of shirudo */
 
+#include <ctype.h>
 #include <errno.h>
 #include <linux/bpf.h>
 #include <linux/btf.h>
@@ -126,9 +127,24 @@ static bool map_update_slot(const struct bpf_insn *insns, size_t count,
 }
 
 /*
+ * Whether the instructions at i store the address of the data offset
+ * source at the data offset dest, as libbpf's gen_loader writes a
+ * pointer into its data.
+ */
+static bool loader_rel_store(const struct bpf_insn *insns, size_t count,
+			     size_t i, __u32 *dest, __u32 *source)
+{
+	return i + 4 < count &&
+	       loader_lddw(insns, count, i, BPF_REG_0, source) &&
+	       loader_lddw(insns, count, i + 2, BPF_REG_1, dest) &&
+	       insns[i + 4].code == (BPF_STX | BPF_DW | BPF_MEM) &&
+	       insns[i + 4].dst_reg == BPF_REG_1 &&
+	       insns[i + 4].src_reg == BPF_REG_0 && !insns[i + 4].off;
+}
+
+/*
  * The data offset the loader stores into the attr field at field before
- * the sys_bpf() call at call, as libbpf's gen_loader writes a pointer
- * into its data.
+ * the sys_bpf() call at call.
  */
 static bool loader_store_source(const struct bpf_insn *insns, size_t count,
 				size_t call, __u32 field, __u32 *source)
@@ -139,17 +155,60 @@ static bool loader_store_source(const struct bpf_insn *insns, size_t count,
 	for (i = start; i + 4 < call; i++) {
 		__u32 source_off, dest_off;
 
-		if (!loader_lddw(insns, count, i, BPF_REG_0, &source_off) ||
-		    !loader_lddw(insns, count, i + 2, BPF_REG_1, &dest_off) ||
-		    dest_off != field ||
-		    insns[i + 4].code != (BPF_STX | BPF_DW | BPF_MEM) ||
-		    insns[i + 4].dst_reg != BPF_REG_1 ||
-		    insns[i + 4].src_reg != BPF_REG_0 || insns[i + 4].off)
+		if (!loader_rel_store(insns, count, i, &dest_off,
+				      &source_off) ||
+		    dest_off != field)
 			continue;
 		*source = source_off;
 		return true;
 	}
 	return false;
+}
+
+static bool loader_mov_imm(const struct bpf_insn *insn, __u8 reg)
+{
+	return insn->code == (BPF_ALU64 | BPF_MOV | BPF_K) &&
+	       insn->dst_reg == reg && !insn->src_reg && !insn->off;
+}
+
+/*
+ * Whether the instructions at i look a kfunc up by name, as gen_loader's
+ * emit_bpf_find_by_name_kind() writes it: the data offset of the name
+ * and its length with the NUL.
+ */
+static bool loader_find_kfunc(const struct bpf_insn *insns, size_t count,
+			      size_t i, __u32 *name_off, __u32 *name_len)
+{
+	if (i + 5 >= count ||
+	    !loader_lddw(insns, count, i, BPF_REG_1, name_off) ||
+	    !loader_mov_imm(&insns[i + 2], BPF_REG_2) ||
+	    !loader_mov_imm(&insns[i + 3], BPF_REG_3) ||
+	    insns[i + 3].imm != BTF_KIND_FUNC ||
+	    !loader_mov_imm(&insns[i + 4], BPF_REG_4) || insns[i + 4].imm ||
+	    insns[i + 5].code != (BPF_JMP | BPF_CALL) ||
+	    insns[i + 5].src_reg ||
+	    insns[i + 5].imm != BPF_FUNC_btf_find_by_name_kind)
+		return false;
+	*name_len = (__u32)insns[i + 2].imm;
+	return true;
+}
+
+/*
+ * Whether the instructions at i copy the four bytes at the data offset
+ * source to the data offset dest, as gen_loader's move_blob2blob() does.
+ */
+static bool loader_copy_word(const struct bpf_insn *insns, size_t count,
+			     size_t i, __u32 *dest, __u32 *source)
+{
+	return i + 5 < count &&
+	       loader_lddw(insns, count, i, BPF_REG_2, source) &&
+	       insns[i + 2].code == (BPF_LDX | BPF_W | BPF_MEM) &&
+	       insns[i + 2].dst_reg == BPF_REG_0 &&
+	       insns[i + 2].src_reg == BPF_REG_2 && !insns[i + 2].off &&
+	       loader_lddw(insns, count, i + 3, BPF_REG_1, dest) &&
+	       insns[i + 5].code == (BPF_STX | BPF_W | BPF_MEM) &&
+	       insns[i + 5].dst_reg == BPF_REG_1 &&
+	       insns[i + 5].src_reg == BPF_REG_0 && !insns[i + 5].off;
 }
 
 static bool map_name_rodata(const char *name)
@@ -388,6 +447,188 @@ int upatch_rodata_symbol_range(const struct upatch *u,
 	ret = found ? 0 : -ENOENT;
 out:
 	btf__free(view.btf);
+	return ret;
+}
+
+/* A program a BPF_PROG_LOAD of the loader loads, as data holds it. */
+struct loaded_prog {
+	const __u8 *insns;
+	__u32 off;
+	__u32 cnt;
+	/* By instruction: the name a kfunc call is looked up by. */
+	const char **kfuncs;
+};
+
+static bool loaded_prog_index(const struct loaded_prog *prog, __u32 at,
+			      __u32 *index)
+{
+	__u32 rel = at - prog->off;
+
+	if (at < prog->off || rel % sizeof(struct bpf_insn) ||
+	    rel / sizeof(struct bpf_insn) >= prog->cnt)
+		return false;
+	*index = rel / sizeof(struct bpf_insn);
+	return true;
+}
+
+/*
+ * The len bytes at the data offset off, NUL included, as the name of a
+ * kfunc: NULL unless they are a C identifier, the name a function has in
+ * BTF.
+ */
+static const char *kfunc_name(const struct upatch *u, __u32 off, __u32 len)
+{
+	const char *name;
+
+	if (len < 2 || off > u->hdr.data_len || len > u->hdr.data_len - off)
+		return NULL;
+	name = (const char *)upatch_data(u) + off;
+	for (__u32 i = 0; i + 1 < len; i++)
+		if (name[i] != '_' && !isalpha((__u8)name[i]) &&
+		    !(i && isdigit((__u8)name[i])))
+			return NULL;
+	return name[len - 1] ? NULL : name;
+}
+
+/*
+ * The program the BPF_PROG_LOAD at call loads: the attr.insn_cnt of its
+ * attr in data, and the data offset the loader stores into attr.insns
+ * after the sys_bpf() call before it, at from.
+ */
+static int loaded_prog_find(const struct upatch *u, size_t from, size_t call,
+			    __u32 attr_off, __u32 attr_size,
+			    struct loaded_prog *prog)
+{
+	const struct bpf_insn *insns = upatch_loader(u);
+	const __u8 *data = upatch_data(u);
+	union bpf_attr attr = {};
+	__u32 field, dest, source;
+
+	if (attr_size > sizeof(attr) ||
+	    attr_size < offsetofend(union bpf_attr, insns) ||
+	    attr_off > u->hdr.data_len ||
+	    attr_size > u->hdr.data_len - attr_off ||
+	    check_add_overflow(attr_off, offsetof(union bpf_attr, insns),
+			       &field))
+		return -EINVAL;
+	memcpy(&attr, data + attr_off, attr_size);
+	for (size_t i = from; i < call; i++) {
+		if (!loader_rel_store(insns, call, i, &dest, &source) ||
+		    dest != field)
+			continue;
+		if (source > u->hdr.data_len ||
+		    attr.insn_cnt > (u->hdr.data_len - source) /
+				    sizeof(struct bpf_insn))
+			return -EINVAL;
+		prog->insns = data + source;
+		prog->off = source;
+		prog->cnt = attr.insn_cnt;
+		return 0;
+	}
+	return -EINVAL;
+}
+
+/*
+ * The name each kfunc call of prog is looked up by, from the relocations
+ * the loader runs between from and call. gen_loader points r8 at the
+ * call, then looks the kfunc up by name, or copies the BTF id it found
+ * for an earlier call of the same kfunc in the program.
+ */
+static void loaded_prog_kfuncs(const struct upatch *u, size_t from,
+			       size_t call, struct loaded_prog *prog)
+{
+	const __u32 imm_off = offsetof(struct bpf_insn, imm);
+	const struct bpf_insn *insns = upatch_loader(u);
+
+	for (size_t i = from; i < call; i++) {
+		__u32 at, index, name_off, name_len, dest, source, first;
+
+		if (!loader_lddw(insns, call, i, BPF_REG_8, &at) ||
+		    !loaded_prog_index(prog, at, &index))
+			continue;
+		if (loader_find_kfunc(insns, call, i + 2, &name_off,
+				      &name_len))
+			prog->kfuncs[index] = kfunc_name(u, name_off, name_len);
+		else if (loader_copy_word(insns, call, i + 2, &dest, &source) &&
+			 dest == at + imm_off && source >= imm_off &&
+			 loaded_prog_index(prog, source - imm_off, &first))
+			prog->kfuncs[index] = prog->kfuncs[first];
+	}
+}
+
+static int loaded_prog_each_call(const struct loaded_prog *prog,
+				 int (*cb)(__s32 helper, const char *kfunc,
+					   void *ctx),
+				 void *ctx)
+{
+	int ret = 0;
+
+	for (__u32 i = 0; i < prog->cnt && !ret; i++) {
+		struct bpf_insn insn;
+
+		memcpy(&insn, prog->insns + (size_t)i * sizeof(insn),
+		       sizeof(insn));
+		if (insn.code == (BPF_LD | BPF_DW | BPF_IMM)) {
+			i++;
+			continue;
+		}
+		if (insn.code != (BPF_JMP | BPF_CALL) ||
+		    insn.src_reg == BPF_PSEUDO_CALL)
+			continue;
+		if (insn.src_reg == BPF_PSEUDO_KFUNC_CALL)
+			ret = prog->kfuncs[i] ? cb(0, prog->kfuncs[i], ctx) :
+			      -ENOENT;
+		else
+			ret = insn.src_reg ? -EINVAL : cb(insn.imm, NULL, ctx);
+	}
+	return ret;
+}
+
+/* The calls of the program the BPF_PROG_LOAD at call loads. */
+static int loaded_prog_calls(const struct upatch *u, size_t from,
+			     size_t call, __u32 attr_off, __u32 attr_size,
+			     int (*cb)(__s32 helper, const char *kfunc,
+				       void *ctx),
+			     void *ctx)
+{
+	struct loaded_prog prog = {};
+	int ret;
+
+	ret = loaded_prog_find(u, from, call, attr_off, attr_size, &prog);
+	if (ret)
+		return ret;
+	prog.kfuncs = xcalloc(prog.cnt, sizeof(*prog.kfuncs));
+	if (!prog.kfuncs)
+		return -ENOMEM;
+	loaded_prog_kfuncs(u, from, call, &prog);
+	ret = loaded_prog_each_call(&prog, cb, ctx);
+	xfree(prog.kfuncs, prog.cnt * sizeof(*prog.kfuncs));
+	return ret;
+}
+
+int upatch_prog_calls(const struct upatch *u,
+		      int (*cb)(__s32 helper, const char *kfunc, void *ctx),
+		      void *ctx)
+{
+	const struct bpf_insn *insns = upatch_loader(u);
+	size_t count = u->hdr.loader_insns_len / sizeof(*insns), from = 0;
+	int ret = 0;
+
+	if (u->hdr.loader_insns_len % sizeof(*insns))
+		return -EINVAL;
+	for (size_t i = 0; i < count && !ret; i++) {
+		__u32 cmd, attr_off, attr_size;
+
+		if (insns[i].code != (BPF_JMP | BPF_CALL) ||
+		    insns[i].src_reg || insns[i].imm != BPF_FUNC_sys_bpf)
+			continue;
+		if (!sys_bpf_call(insns, count, i, &cmd, &attr_off, &attr_size))
+			return -EINVAL;
+		if (cmd == BPF_PROG_LOAD)
+			ret = loaded_prog_calls(u, from, i, attr_off, attr_size,
+						cb, ctx);
+		from = i + 1;
+	}
 	return ret;
 }
 

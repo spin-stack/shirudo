@@ -72,7 +72,8 @@ What is signed
    * - Publication document
      - Detached CMS signature over the exact document bytes.
      - ``bpm tree sync``, against the active config's non-revoked BPF
-       signer set.
+       signer set, by a member whose scope, if it has one, says ``tree``
+       (:ref:`signer-scope`).
    * - Artifact manifest and ``.upatch`` layer
      - Not signed. Each signed operation pins them by
        ``manifest_digest``, ``layer_digest`` and ``payload_sha256``.
@@ -382,7 +383,8 @@ Target acceptance
 #. The manifest has one document layer and one signature layer, each
    matching its descriptor's digest and size.
 #. The signature verifies against the active config's non-revoked BPF
-   signer set.
+   signer set, under a member without a scope or whose scope says
+   ``tree``.
 #. The document parses with the rules above, ``tree_id`` is a package
    name, and every operation has a valid ``id``, ``op`` and digests and a
    correct ``operation_digest``.
