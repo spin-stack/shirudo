@@ -337,13 +337,13 @@ without the protection.
    * - .. _tm-a15:
 
        A15
-     - The TPM is a correct TPM 2.0 with RSA-3072, ECC P-384, SHA-384
+     - The TPM is a correct TPM 2.0 with ECC P-256 and P-384, SHA-384
        and AES-256 support and an endorsement hierarchy without an
        authorization value.
      - The register, the NV writer, the session key and the attestation
        key live in it.
      - Partly. ``init`` requires P-384 session key creation, salted
-       session setup and RSA-3072 NV writer creation.
+       session setup and P-256 NV writer creation.
    * - .. _tm-a16:
 
        A16
@@ -436,7 +436,7 @@ Assets
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (:ref:`T5 <tm-t5>`).
    * - NV writer
-     - An RSA-3072 owner-hierarchy primary, recreated from the seed in
+     - An ECDSA P-256 owner-hierarchy primary, recreated from the seed in
        the identity map; ``init`` loads the TPM's saved context of the
        one it created, which it keeps in memory
      - The private key never leaves the TPM; the seed is not secret
@@ -1258,7 +1258,7 @@ policy cannot be written, because PCR 11 has moved. One recreated under
 a policy over the runtime PCR values has another name, which a verifier
 that pins the binding values rejects (:ref:`U9 <tm-u9>`).
 
-The NV writer is an RSA-3072 primary key in the owner hierarchy. Its
+The NV writer is an ECDSA P-256 primary key in the owner hierarchy. Its
 private key never leaves the TPM, but the seed it is recreated from is
 not secret, so root can recreate the writer and have the TPM sign. The
 writer carries ``noDA``, so a dictionary-attack lockout, which any
@@ -2269,14 +2269,18 @@ R9 Classical pieces
    quantum computer or through cryptanalysis, can decrypt it. The
    attestation key is ECDSA P-384, because TPM chips in deployed
    machines have no post-quantum signature algorithm, the NV writer's
-   authorization is RSA-3072, and credential activation uses the
+   authorization is ECDSA P-256, and credential activation uses the
    P-384 or the RSA-2048 endorsement key. The target chooses the key
    it presents, so only a verifier that pins the name of the key on
    P-384 or passes ``--require-p384-ek`` refuses the one on RSA-2048.
    The evidence is therefore classical even though the artifacts it
    describes are not. An adversary that computes the private
    attestation key from its public part can sign evidence for a state
-   the target is not in (:ref:`G5 <tm-g5>`). An adversary that forges a
+   the target is not in (:ref:`G5 <tm-g5>`). One that computes the
+   private NV writer key gains nothing: its seed is not secret, so the
+   TPM already signs for anyone who recreates it, and the register still
+   needs an ``NV_Extend`` that ``lsm/tpm_command`` refuses to a task
+   without authority (:ref:`T5 <tm-t5>`). An adversary that forges a
    WebPKI certificate can impersonate a registry or a collector. It
    receives the credentials a target sends and can do what
    :ref:`R8 <tm-r8>` and :ref:`R17 <tm-r17>` describe, but it cannot

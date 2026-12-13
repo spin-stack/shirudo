@@ -52,7 +52,7 @@ int nv_writer_read(__u8 seed[TPM_DIGEST_LEN],
 	err = identity_read(&id);
 	if (err)
 		goto fail;
-	if (!(id.nv_writer_public[0] & 0x80)) {
+	if (!tpm_writer_public_set(id.nv_writer_public)) {
 		err = -EKEYREJECTED;
 		goto fail;
 	}
