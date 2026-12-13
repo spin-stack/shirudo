@@ -250,6 +250,7 @@ UTIL_SRCS := \
     util/keyring.c \
     util/keys.c \
     util/identity.c \
+    util/certgen.c \
     util/nv_writer.c \
     util/tamper.c \
     util/integrity.c \
@@ -587,6 +588,7 @@ tools/shirudo-build/shirudo-build: $(BUILD_OBJS) $(SIGN_OBJ) util/config_image.o
                                    util/elf_target.o util/hex.o util/keys.o \
                                    util/seal.o util/harden.o util/string.o \
                                    util/crypto_openssl.o util/tls_openssl.o \
+                                   util/certgen.o \
                                    util/bpm_oci.o util/curl.o util/bpm_package.o \
                                    util/upatch_rodata.o util/format.o \
                                    util/bpm_tree.o util/bpm_tree_overlap.o \

@@ -20,21 +20,27 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+#include <openssl/asn1t.h>
 #include <openssl/bio.h>
 #include <openssl/cms.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/opensslv.h>
 #include <openssl/pem.h>
+#include <openssl/sha.h>
 #include <openssl/x509.h>
 
 #include <shirudo/overflow.h>
 #include <shirudo/string.h>
 
+#include "io.h"
 #include "log.h"
 #include "malloc.h"
 #include "sign.h"
@@ -141,6 +147,11 @@ int sign_key_read_fd(const char *value)
 
 	if (fd_key)
 		return -EALREADY;
+	if (sign_command()) {
+		pr_err("--key-fd and %s name two signers; give one",
+		       SIGN_COMMAND_ENV);
+		return -EINVAL;
+	}
 	if (parse_u64(value, strlen(value), INT_MAX, &fd)) {
 		pr_err("--key-fd %s is not a descriptor number", value);
 		return -EINVAL;
@@ -233,6 +244,126 @@ static bool pkey_is_mldsa87(const EVP_PKEY *pkey)
 	return EVP_PKEY_is_a(pkey, "ML-DSA-87");
 }
 
+const char *sign_command(void)
+{
+	const char *command = getenv(SIGN_COMMAND_ENV);
+
+	return command && *command ? command : NULL;
+}
+
+static int sign_command_wait(pid_t pid)
+{
+	int status;
+
+	while (waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR)
+			return -errno;
+	}
+	if (WIFEXITED(status) && !WEXITSTATUS(status))
+		return 0;
+	if (WIFEXITED(status))
+		pr_err("%s exited with status %d", SIGN_COMMAND_ENV,
+		       WEXITSTATUS(status));
+	else
+		pr_err("%s was killed by signal %d", SIGN_COMMAND_ENV,
+		       WTERMSIG(status));
+	return -EIO;
+}
+
+/*
+ * The bytes reach the command from a memfd rather than a pipe, so a
+ * command that exits without reading them cannot leave shirudo-build
+ * blocked in a write or killed by SIGPIPE.
+ */
+static int sign_command_spawn(int in, int out, pid_t *pid)
+{
+	*pid = fork();
+	if (*pid < 0)
+		return -errno;
+	if (*pid)
+		return 0;
+	if (dup2(in, STDIN_FILENO) < 0 || dup2(out, STDOUT_FILENO) < 0)
+		_exit(126);
+	execl("/bin/sh", "sh", "-c", sign_command(), (char *)NULL);
+	_exit(127);
+}
+
+int sign_command_run(const void *tbs, size_t tbs_len,
+		     __u8 sig[MLDSA87_SIG_LEN])
+{
+	int in, out[2] = { -1, -1 };
+	__u8 *written = NULL;
+	size_t len = 0;
+	pid_t pid;
+	int ret;
+
+	in = memfd_create("shirudo-sign", MFD_CLOEXEC);
+	if (in < 0)
+		return -errno;
+	ret = write_complete(in, tbs, tbs_len);
+	if (!ret && lseek(in, 0, SEEK_SET))
+		ret = -errno;
+	if (!ret && pipe2(out, O_CLOEXEC))
+		ret = -errno;
+	if (!ret)
+		ret = sign_command_spawn(in, out[1], &pid);
+	close(in);
+	if (out[1] >= 0)
+		close(out[1]);
+	if (ret) {
+		pr_err("run %s: %s", SIGN_COMMAND_ENV, strerror(-ret));
+		goto out;
+	}
+	ret = read_stream(out[0], MLDSA87_SIG_LEN, &written, &len);
+	/* Closed first: a command still writing gets EPIPE, not a reader that waits. */
+	close(out[0]);
+	out[0] = -1;
+	if (sign_command_wait(pid)) {
+		ret = -EIO;
+	} else if (ret == -EFBIG || (!ret && len != MLDSA87_SIG_LEN)) {
+		pr_err("%s wrote %s bytes, not the %u of an ML-DSA-87 signature",
+		       SIGN_COMMAND_ENV, ret ? "more" : "fewer",
+		       MLDSA87_SIG_LEN);
+		ret = -EINVAL;
+	} else if (ret) {
+		pr_err("read the signature from %s: %s", SIGN_COMMAND_ENV,
+		       strerror(-ret));
+	} else {
+		memcpy(sig, written, MLDSA87_SIG_LEN);
+	}
+out:
+	if (out[0] >= 0)
+		close(out[0]);
+	xfree(written, len + 1);
+	return ret;
+}
+
+/*
+ * What CMS_SignerInfo_sign() encodes and signs: the signed attributes
+ * as a DER SET, sorted, which is how a SignerInfo encodes them too.
+ * The template is at the end of the file: checkpatch reads its macros
+ * as a statement that runs on into the code after them.
+ */
+static const struct ASN1_ITEM_st *signed_attrs_it(void);
+
+static int signed_attrs_der(CMS_SignerInfo *si, __u8 **der)
+{
+	struct stack_st_X509_ATTRIBUTE *attrs = sk_X509_ATTRIBUTE_new_null();
+	int i, len = -1;
+
+	if (!attrs)
+		return -1;
+	for (i = 0; i < CMS_signed_get_attr_count(si); i++)
+		if (!sk_X509_ATTRIBUTE_push(attrs, CMS_signed_get_attr(si, i)))
+			goto out;
+	*der = NULL;
+	len = ASN1_item_i2d((ASN1_VALUE *)attrs, der,
+			    ASN1_ITEM_rptr(signed_attrs));
+out:
+	sk_X509_ATTRIBUTE_free(attrs);
+	return len;
+}
+
 /*
  * Never a signing time: the kernel refuses a signature whose signing
  * time falls outside the signer's validity period
@@ -240,16 +371,107 @@ static bool pkey_is_mldsa87(const EVP_PKEY *pkey)
  * certificate's dates decide what loads. Every OpenSSL shirudo builds
  * with has the flag, so it is not guarded.
  */
+#define SIGNER_FLAGS	(CMS_NOCERTS | CMS_BINARY | CMS_NOSMIMECAP | \
+			 CMS_NO_SIGNING_TIME | CMS_USE_KEYID | CMS_NOATTR)
+
+static int add_key_signer(CMS_ContentInfo *cms, X509 *x509, BIO *bd_in,
+			  const char *pkey_path)
+{
+	EVP_PKEY *private_key;
+	int err = 0;
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L && OPENSSL_VERSION_NUMBER < 0x40000000L
+	/*
+	 * OpenSSL 3.x cannot combine ML-DSA with CMS_NOATTR, so fall back
+	 * to signedAttrs, where the kernel accepts only SHA-512 for ML-DSA
+	 * (crypto/asymmetric_keys/public_key.c). Same workaround as
+	 * bpftool and module signing; OpenSSL 4 signs the content directly.
+	 */
+	unsigned int signer_flags = SIGNER_FLAGS & ~CMS_NOATTR;
+	const EVP_MD *cms_digest = EVP_sha512();
+#else
+	unsigned int signer_flags = SIGNER_FLAGS;
+	const EVP_MD *cms_digest = EVP_sha256();
+#endif
+
+	private_key = read_private_key(pkey_path);
+	if (!private_key)
+		return -EINVAL;
+	if (!pkey_is_mldsa87(private_key)) {
+		pr_err("%s: %s key; shirudo signs with ML-DSA-87 only "
+		       "(re-key with shirudo genkey)", pkey_path,
+		       EVP_PKEY_get0_type_name(private_key) ?: "unknown");
+		err = -EINVAL;
+		goto out;
+	}
+
+	if (!CMS_add1_signer(cms, x509, private_key, cms_digest,
+			     signer_flags))
+		err = -EINVAL;
+	else if (CMS_final(cms, bd_in, NULL, CMS_NOCERTS | CMS_BINARY) != 1)
+		err = -EIO;
+out:
+	EVP_PKEY_free(private_key);
+	return err;
+}
+
+/*
+ * The SignerInfo add_key_signer() makes on OpenSSL 3.x, signed
+ * attributes over SHA-512 included, on every OpenSSL: the command gets
+ * the encoded attributes, a few hundred bytes, never the content, which
+ * a signer such as KMS takes only up to 4096 bytes. The certificate's
+ * own key stands in for the private one, which CMS_add1_signer() only
+ * matches against the certificate.
+ */
+static int add_command_signer(CMS_ContentInfo *cms, X509 *x509,
+			      const void *content, size_t content_sz)
+{
+	__u8 digest[SHA512_DIGEST_LENGTH], sig[MLDSA87_SIG_LEN];
+	EVP_PKEY *pub = X509_get0_pubkey(x509);
+	CMS_SignerInfo *si;
+	__u8 *tbs = NULL;
+	int tbs_len, err;
+
+	if (!pub || !pkey_is_mldsa87(pub)) {
+		pr_err("the signing certificate's key is not ML-DSA-87; "
+		       "shirudo signs with ML-DSA-87 only");
+		return -EINVAL;
+	}
+	si = CMS_add1_signer(cms, x509, pub, EVP_sha512(),
+			     SIGNER_FLAGS & ~CMS_NOATTR);
+	if (!si)
+		return -EINVAL;
+	if (EVP_Digest(content, content_sz, digest, NULL, EVP_sha512(),
+		       NULL) != 1 ||
+	    !CMS_signed_add1_attr_by_NID(si, NID_pkcs9_messageDigest,
+					 V_ASN1_OCTET_STRING, digest,
+					 sizeof(digest)) ||
+	    !CMS_signed_add1_attr_by_NID(si, NID_pkcs9_contentType,
+					 V_ASN1_OBJECT,
+					 CMS_get0_eContentType(cms), -1))
+		return -EIO;
+	tbs_len = signed_attrs_der(si, &tbs);
+	if (tbs_len <= 0)
+		return -EIO;
+	err = sign_command_run(tbs, (size_t)tbs_len, sig);
+	OPENSSL_free(tbs);
+	if (err)
+		return err;
+	if (!ASN1_STRING_set(CMS_SignerInfo_get0_signature(si), sig,
+			     sizeof(sig)))
+		return -ENOMEM;
+	if (CMS_SignerInfo_verify(si) != 1) {
+		pr_err("the signature %s wrote does not verify under the "
+		       "signing certificate", SIGN_COMMAND_ENV);
+		return -EKEYREJECTED;
+	}
+	return 0;
+}
+
 int cms_sign(struct sign_io *io,
 	     const char *pkey_path, const char *cert_path)
 {
-	unsigned int signer_flags = CMS_NOCERTS | CMS_BINARY | CMS_NOSMIMECAP |
-				    CMS_NO_SIGNING_TIME | CMS_USE_KEYID |
-				    CMS_NOATTR;
 	unsigned int hash_len = SHA256_LEN;
-	const EVP_MD *cms_digest = EVP_sha256();
 	BIO *bd_in = NULL, *bd_out = NULL;
-	EVP_PKEY *private_key = NULL;
 	CMS_ContentInfo *cms = NULL;
 	long actual_sig_len = 0;
 	void *content = NULL;
@@ -260,7 +482,7 @@ int cms_sign(struct sign_io *io,
 	/*
 	 * The signature and the payload hash both span insns || data --
 	 * the concatenation the kernel folds and verifies at load. Build
-	 * that once and feed it to both CMS_final and the digest.
+	 * that once and feed it to both the signer and the digest.
 	 */
 	if (check_add_overflow(io->insns_sz, io->data_sz, &content_sz) ||
 	    content_sz > INT_MAX) {
@@ -282,37 +504,11 @@ int cms_sign(struct sign_io *io,
 		goto cleanup;
 	}
 
-	private_key = read_private_key(pkey_path);
-	if (!private_key) {
-		err = -EINVAL;
-		goto cleanup;
-	}
-	if (!pkey_is_mldsa87(private_key)) {
-		pr_err("%s: %s key; shirudo signs with ML-DSA-87 only "
-		       "(re-key with shirudo genkey)", pkey_path,
-		       EVP_PKEY_get0_type_name(private_key) ?: "unknown");
-		err = -EINVAL;
-		goto cleanup;
-	}
-
 	x509 = read_x509(cert_path);
 	if (!x509) {
 		err = -EINVAL;
 		goto cleanup;
 	}
-
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L && OPENSSL_VERSION_NUMBER < 0x40000000L
-	/*
-	 * OpenSSL 3.x cannot combine ML-DSA with CMS_NOATTR, so fall back
-	 * to signedAttrs, where the kernel accepts only SHA-512 for ML-DSA
-	 * (crypto/asymmetric_keys/public_key.c). Same workaround as
-	 * bpftool and module signing; OpenSSL 4 signs the content directly.
-	 */
-	if (pkey_is_mldsa87(private_key)) {
-		signer_flags &= ~CMS_NOATTR;
-		cms_digest = EVP_sha512();
-	}
-#endif
 
 	cms = CMS_sign(NULL, NULL, NULL, NULL,
 		       CMS_NOCERTS | CMS_PARTIAL | CMS_BINARY | CMS_DETACHED |
@@ -322,16 +518,12 @@ int cms_sign(struct sign_io *io,
 		goto cleanup;
 	}
 
-	if (!CMS_add1_signer(cms, x509, private_key, cms_digest,
-			     signer_flags)) {
-		err = -EINVAL;
+	if (sign_command())
+		err = add_command_signer(cms, x509, content, content_sz);
+	else
+		err = add_key_signer(cms, x509, bd_in, pkey_path);
+	if (err)
 		goto cleanup;
-	}
-
-	if (CMS_final(cms, bd_in, NULL, CMS_NOCERTS | CMS_BINARY) != 1) {
-		err = -EIO;
-		goto cleanup;
-	}
 
 	if (EVP_Digest(content, content_sz, io->payload_sha256,
 		       &hash_len, EVP_sha256(), NULL) != 1) {
@@ -371,9 +563,13 @@ cleanup:
 	BIO_free(bd_out);
 	CMS_ContentInfo_free(cms);
 	X509_free(x509);
-	EVP_PKEY_free(private_key);
 	BIO_free(bd_in);
 	xfree(content, content_sz);
 	DISPLAY_OSSL_ERR(err < 0);
 	return err;
 }
+
+ASN1_ITEM_TEMPLATE(signed_attrs) =
+	ASN1_EX_TEMPLATE_TYPE(ASN1_TFLG_SET_ORDER, 0, signed_attrs,
+			      X509_ATTRIBUTE)
+static_ASN1_ITEM_TEMPLATE_END(signed_attrs)
