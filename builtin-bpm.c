@@ -2477,10 +2477,11 @@ static int cmd_bpm_tree_sync(bool dry_run, const char *report_path)
 	ret = tree_fetch_checked(&src, cfg.reference, &pub, manifest_digest,
 				 sizeof(manifest_digest));
 	/*
-	 * Nothing at the reference is a tree that has not published yet, as
-	 * `bpm tree append` takes it, and there is nothing to apply. A node
-	 * that has processed an operation was shown a publication there, so
-	 * for it the reference is gone and the sync fails.
+	 * A 404 for the manifest at the reference, or for a layer that
+	 * manifest names, is a tree that has not published yet, as `bpm tree
+	 * append` takes it, and there is nothing to apply. A node that has
+	 * processed an operation was shown a publication there, so for it
+	 * either 404 fails the sync.
 	 */
 	if (ret == -ENOENT && !sync.have_state) {
 		ret = 0;
