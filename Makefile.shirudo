@@ -374,6 +374,7 @@ BUILD_SRCS := \
     tools/shirudo-build/bpm-import.c \
     tools/shirudo-build/bpm-show.c \
     tools/shirudo-build/vouch.c \
+    tools/shirudo-build/sign-command.c \
     tools/shirudo-build/image.c
 
 # shirudo-quote-check is a backend's program: it checks keepalive quotes
