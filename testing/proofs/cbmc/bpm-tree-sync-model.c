@@ -14,7 +14,9 @@
  * digest too, every selector answer and every failure, sync makes the
  * model's writes in the model's order, nothing after a failure or a
  * refusal, all of them when nothing fails, and refuses exactly what the
- * model refuses. Strings are of one byte, as sync only compares them;
+ * model refuses. A registry with nothing at the tag gets no write, and a
+ * refusal exactly where the node has a state: the tree has not published.
+ * Strings are of one byte, as sync only compares them;
  * hashes, hex and paths are stubs the model does not depend on. The
  * functions after the stubs restate the Lean definitions: checked() is
  * Checked, follows() Follows, recover() recover, history_ok() the base and
@@ -151,6 +153,8 @@ static struct tree_operation sealed_ops[SEG_OPS];
 static struct tree_publication fetched, sealed;
 static char fetched_manifest[2], sealed_manifest[2];
 static int fetches;
+/* The registry holds nothing at the tag: the tree has not published. */
+static bool unpublished;
 static bool sel_match[NOPS], sel_fail[NOPS];
 /*
  * The history roots the record holds at the cursor and at any other seq,
@@ -417,7 +421,7 @@ int bpm_tree_fetch_publication(struct bpm_oci_client *c,
 	*pub = *served_pub(s);
 	if (failure)
 		return -EIO;
-	if (s < 0)
+	if (s < 0 || (fetches == 1 && unpublished))
 		return -ENOENT;
 	copy_short(manifest_digest, served_name(s));
 	return 0;
@@ -1389,10 +1393,11 @@ static void any_replay_root(void)
 void harness(void)
 {
 	__u32 first_failure;
-	bool accepted;
+	bool accepted, nothing_at_tag;
 	int ret;
 
 	fail_at = first_failure;
+	unpublished = nothing_at_tag;
 	any_node();
 #ifdef TREE_SYNC_APPLICATION_ONLY
 	__CPROVER_assume(!have_pending);
@@ -1401,6 +1406,14 @@ void harness(void)
 #endif
 	any_publication();
 	any_replay_root();
+	if (unpublished) {
+		ret = cmd_bpm_tree_sync(false, NULL);
+		__CPROVER_assert(failed || n_got == 0,
+				 "nothing written for an unpublished tree");
+		__CPROVER_assert(failed || (ret == 0) == !have_state,
+				 "an unpublished tree refused exactly with state");
+		return;
+	}
 	accepted = run();
 	ret = cmd_bpm_tree_sync(false, NULL);
 	__CPROVER_assert(failed || n_got == n_want,
