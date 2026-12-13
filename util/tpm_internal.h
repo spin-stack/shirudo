@@ -16,8 +16,6 @@ struct tpm {
 	__u8			writer_seed[TPM_DIGEST_LEN];
 	__u8			writer_public[TPM_NV_WRITER_BYTES];
 	bool			writer_set;
-	TPMS_CONTEXT		*writer_saved;
-	__u8			writer_saved_public[TPM_NV_WRITER_BYTES];
 };
 
 struct tpm_writer_authorization {
