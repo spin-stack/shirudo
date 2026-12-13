@@ -482,6 +482,7 @@ static void keyring_absent(const struct keys_anchor *a, key_serial_t ret,
 
 static const struct help_item keys_subcmds[] = {
 	{ "add", "trust a certificate an enrolled key vouched for (target)" },
+	{ "cert", "write the certificate for a key held elsewhere (operator)" },
 	{ "revoke", "stop trusting a certificate now and for good (target)" },
 	{ "vouch", "sign a vouch for a certificate (operator)" },
 };
@@ -507,7 +508,8 @@ static const struct help keys_help = {
 	.usage   = "shirudo keys [--keys-dir <dir>] [--json]\n"
 		   "       shirudo keys add <cert.der> --vouch <file>\n"
 		   "       shirudo keys revoke\n"
-		   "       shirudo keys vouch <cert.der> [-o <file>]",
+		   "       shirudo keys vouch <cert.der> [-o <file>]\n"
+		   "       shirudo keys cert <public-key.der> -o <cert.der>",
 	.summary = "Inspect the shirudo key material this host holds: the "
 		   "on-disk cert and\nsigning key (if present), the trusted "
 		   "set a target enrols, and the kernel\nkeyring holding it "
@@ -992,6 +994,13 @@ static int keys_vouch(int argc, const char **argv)
 			     argc - 1, argv + 1);
 }
 
+static int keys_cert(int argc, const char **argv)
+{
+	return build_forward("keys cert",
+			     (const char *const[]){ "keys", "cert", NULL },
+			     argc - 1, argv + 1);
+}
+
 static int keys_show(int argc, const char **argv);
 
 int cmd_keys(int argc, const char **argv)
@@ -1016,6 +1025,8 @@ int cmd_keys(int argc, const char **argv)
 		return keys_add(argc - 1, argv + 1);
 	if (!strcmp(sub, "revoke"))
 		return keys_revoke(argc - 1, argv + 1);
+	if (!strcmp(sub, "cert"))
+		return keys_cert(argc - 1, argv + 1);
 	return keys_vouch(argc - 1, argv + 1);
 }
 

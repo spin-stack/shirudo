@@ -4,12 +4,13 @@
 #
 # t2007 -- shirudo-build signs through SHIRUDO_SIGN_COMMAND, here openssl
 # with a private key shirudo-build never reads, as a key held in a KMS
-# signs: a vouch the trusted set admits, a upatch whose CMS differs from
-# a key file's only in the signature, a package, a new repository index
-# that bpm index list and bpm import verify against the certificate, an
-# imported package and a tree. A command that fails, signs with another
-# key or writes another length is refused with nothing written, and so
-# is --key-fd beside it.
+# signs: a upatch whose CMS differs from a key file's only in the
+# signature, a package, a new repository index that bpm index list and
+# bpm import verify against the certificate, an imported package and a
+# tree. keys cert writes the certificate genkey writes for the public
+# key, which the trusted set admits. A command that fails, signs with
+# another key or writes another length is refused with nothing written,
+# and so is --key-fd beside it.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -49,8 +50,9 @@ for k in kms other; do
 done
 mkdir "$WORK/file" "$WORK/cert"
 cp "$WORK/kms/signing_key.pem" "$WORK/kms/cert.der" "$WORK/file/"
-cp "$WORK/kms/cert.der" "$WORK/cert/"
-openssl x509 -inform DER -in "$WORK/cert/cert.der" -out "$WORK/cert.pem"
+openssl pkey -in "$WORK/kms/signing_key.pem" -pubout -outform DER \
+	-out "$WORK/kms.spki" 2>/dev/null ||
+	test_skip_all "cannot write the public key"
 
 # $1 the private key: a command that signs its standard input with it.
 signer() {
@@ -62,7 +64,22 @@ signer "$WORK/kms/signing_key.pem"
 signer "$WORK/other/signing_key.pem"
 KMS="$WORK/sign-kms"
 
-test_expect_success 'the trusted set admits what the command vouches with the certificate' '
+test_expect_success 'keys cert writes the certificate genkey writes for the key' '
+	SHIRUDO_SIGN_COMMAND=$KMS "$S" keys cert "$WORK/kms.spki" \
+		-o "$WORK/cert/cert.der" >"$WORK/cert.fp" &&
+	"$S" bpm key fingerprint "$WORK/kms/cert.der" | cmp - "$WORK/cert.fp" &&
+	for c in kms cert; do
+		openssl x509 -inform DER -in "$WORK/$c/cert.der" -noout -text \
+			-certopt no_sigdump,no_validity >"$WORK/$c.text" || return 1
+	done &&
+	cmp "$WORK/kms.text" "$WORK/cert.text" &&
+	openssl x509 -inform DER -in "$WORK/cert/cert.der" -noout -enddate |
+		grep -qx "notAfter=Dec 31 23:59:59 9999 GMT" &&
+	openssl x509 -inform DER -in "$WORK/cert/cert.der" -out "$WORK/cert.pem" &&
+	openssl verify -check_ss_sig -CAfile "$WORK/cert.pem" "$WORK/cert.pem"
+'
+
+test_expect_success 'the trusted set admits the certificate and what the command vouches with it' '
 	./helper/test-keys load "$WORK/cert" | grep -qx "n=1 revoked=0 unvouched=0" &&
 	SHIRUDO_SIGN_COMMAND=$KMS "$S" keys vouch "$WORK/other/cert.der" \
 		--keys-dir "$WORK/cert" -o "$WORK/other.vouch" >/dev/null &&
@@ -259,6 +276,17 @@ test_expect_success 'a signature of another length is refused' '
 		"wrote fewer bytes, not the 4627 of an ML-DSA-87 signature" &&
 	refused long "cat >/dev/null; head -c 70000 /dev/zero" \
 		"wrote more bytes, not the 4627 of an ML-DSA-87 signature"
+'
+
+test_expect_success 'keys cert refuses without a command, and another key algorithm' '
+	! "$S" keys cert "$WORK/kms.spki" -o "$WORK/none.der" 2>"$WORK/none.err" &&
+	grep -q "set SHIRUDO_SIGN_COMMAND" "$WORK/none.err" &&
+	openssl genpkey -algorithm ED25519 2>/dev/null |
+		openssl pkey -pubout -outform DER -out "$WORK/ed.spki" &&
+	! SHIRUDO_SIGN_COMMAND=$KMS "$S" keys cert "$WORK/ed.spki" \
+		-o "$WORK/ed.der" 2>"$WORK/ed.err" &&
+	grep -q "accepts only ML-DSA-87" "$WORK/ed.err" &&
+	test ! -e "$WORK/none.der" && test ! -e "$WORK/ed.der"
 '
 
 test_expect_success '--key-fd beside the command is refused' '
