@@ -113,7 +113,9 @@ The BPF signing keys and the config signing key are ML-DSA-87 keys from
 keys or a separate key. Keep the private signing keys on the operator
 host. A signer that holds a key in memory passes it to ``shirudo-build``
 on an inherited descriptor with ``--key-fd``, so that the key is never
-written to a file (:doc:`/reference/cli/build`). A target needs none, and ``shirudo status --show-full`` on a
+written to a file (:doc:`/reference/cli/build`). A key that never
+leaves a KMS or a hardware module signs through ``SHIRUDO_SIGN_COMMAND``
+instead (:doc:`/reference/cli/build`). A target needs none, and ``shirudo status --show-full`` on a
 target reports ``keys/signing_key.pem absent``.
 
 What can change when
