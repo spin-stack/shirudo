@@ -207,7 +207,12 @@ tree sync
 ``/etc/shirudo/bpm/upatch-tree.conf`` without one, names (``endpoint``
 and ``reference``), or the one a tree service names when the file's
 ``endpoint`` is ``shirudo://``. Without that file it exits with 0 at
-once, without reading its options.
+once, without reading its options. It exits with 0 as well, and
+applies nothing, when the registry holds nothing at the reference and
+the node has no ``state.json``: the tree has not published yet, as
+``tree append`` takes it, and there is nothing to apply. With
+``state.json``, the node was shown a publication there, and nothing at
+the reference fails the sync.
 
 #. It finishes a leave that an earlier sync recorded in
    ``/var/lib/shirudo/bpm/tree-leaving.json`` and did not finish, also
