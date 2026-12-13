@@ -242,16 +242,54 @@ static bool pkey_is_mldsa87(const EVP_PKEY *pkey)
  * certificate's dates decide what loads. Every OpenSSL shirudo builds
  * with has the flag, so it is not guarded.
  */
+#define SIGNER_FLAGS	(CMS_NOCERTS | CMS_BINARY | CMS_NOSMIMECAP | \
+			 CMS_NO_SIGNING_TIME | CMS_USE_KEYID | CMS_NOATTR)
+
+static int add_key_signer(CMS_ContentInfo *cms, X509 *x509, BIO *bd_in,
+			  const char *pkey_path)
+{
+	EVP_PKEY *private_key;
+	int err = 0;
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L && OPENSSL_VERSION_NUMBER < 0x40000000L
+	/*
+	 * OpenSSL 3.x cannot combine ML-DSA with CMS_NOATTR, so fall back
+	 * to signedAttrs, where the kernel accepts only SHA-512 for ML-DSA
+	 * (crypto/asymmetric_keys/public_key.c). Same workaround as
+	 * bpftool and module signing; OpenSSL 4 signs the content directly.
+	 */
+	unsigned int signer_flags = SIGNER_FLAGS & ~CMS_NOATTR;
+	const EVP_MD *cms_digest = EVP_sha512();
+#else
+	unsigned int signer_flags = SIGNER_FLAGS;
+	const EVP_MD *cms_digest = EVP_sha256();
+#endif
+
+	private_key = read_private_key(pkey_path);
+	if (!private_key)
+		return -EINVAL;
+	if (!pkey_is_mldsa87(private_key)) {
+		pr_err("%s: %s key; shirudo signs with ML-DSA-87 only "
+		       "(re-key with shirudo genkey)", pkey_path,
+		       EVP_PKEY_get0_type_name(private_key) ?: "unknown");
+		err = -EINVAL;
+		goto out;
+	}
+
+	if (!CMS_add1_signer(cms, x509, private_key, cms_digest,
+			     signer_flags))
+		err = -EINVAL;
+	else if (CMS_final(cms, bd_in, NULL, CMS_NOCERTS | CMS_BINARY) != 1)
+		err = -EIO;
+out:
+	EVP_PKEY_free(private_key);
+	return err;
+}
+
 int cms_sign(struct sign_io *io,
 	     const char *pkey_path, const char *cert_path)
 {
-	unsigned int signer_flags = CMS_NOCERTS | CMS_BINARY | CMS_NOSMIMECAP |
-				    CMS_NO_SIGNING_TIME | CMS_USE_KEYID |
-				    CMS_NOATTR;
 	unsigned int hash_len = SHA256_LEN;
-	const EVP_MD *cms_digest = EVP_sha256();
 	BIO *bd_in = NULL, *bd_out = NULL;
-	EVP_PKEY *private_key = NULL;
 	CMS_ContentInfo *cms = NULL;
 	long actual_sig_len = 0;
 	void *content = NULL;
@@ -262,7 +300,7 @@ int cms_sign(struct sign_io *io,
 	/*
 	 * The signature and the payload hash both span insns || data --
 	 * the concatenation the kernel folds and verifies at load. Build
-	 * that once and feed it to both CMS_final and the digest.
+	 * that once and feed it to both the signer and the digest.
 	 */
 	if (check_add_overflow(io->insns_sz, io->data_sz, &content_sz) ||
 	    content_sz > INT_MAX) {
@@ -284,37 +322,11 @@ int cms_sign(struct sign_io *io,
 		goto cleanup;
 	}
 
-	private_key = read_private_key(pkey_path);
-	if (!private_key) {
-		err = -EINVAL;
-		goto cleanup;
-	}
-	if (!pkey_is_mldsa87(private_key)) {
-		pr_err("%s: %s key; shirudo signs with ML-DSA-87 only "
-		       "(re-key with shirudo genkey)", pkey_path,
-		       EVP_PKEY_get0_type_name(private_key) ?: "unknown");
-		err = -EINVAL;
-		goto cleanup;
-	}
-
 	x509 = read_x509(cert_path);
 	if (!x509) {
 		err = -EINVAL;
 		goto cleanup;
 	}
-
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L && OPENSSL_VERSION_NUMBER < 0x40000000L
-	/*
-	 * OpenSSL 3.x cannot combine ML-DSA with CMS_NOATTR, so fall back
-	 * to signedAttrs, where the kernel accepts only SHA-512 for ML-DSA
-	 * (crypto/asymmetric_keys/public_key.c). Same workaround as
-	 * bpftool and module signing; OpenSSL 4 signs the content directly.
-	 */
-	if (pkey_is_mldsa87(private_key)) {
-		signer_flags &= ~CMS_NOATTR;
-		cms_digest = EVP_sha512();
-	}
-#endif
 
 	cms = CMS_sign(NULL, NULL, NULL, NULL,
 		       CMS_NOCERTS | CMS_PARTIAL | CMS_BINARY | CMS_DETACHED |
@@ -324,16 +336,9 @@ int cms_sign(struct sign_io *io,
 		goto cleanup;
 	}
 
-	if (!CMS_add1_signer(cms, x509, private_key, cms_digest,
-			     signer_flags)) {
-		err = -EINVAL;
+	err = add_key_signer(cms, x509, bd_in, pkey_path);
+	if (err)
 		goto cleanup;
-	}
-
-	if (CMS_final(cms, bd_in, NULL, CMS_NOCERTS | CMS_BINARY) != 1) {
-		err = -EIO;
-		goto cleanup;
-	}
 
 	if (EVP_Digest(content, content_sz, io->payload_sha256,
 		       &hash_len, EVP_sha256(), NULL) != 1) {
@@ -373,7 +378,6 @@ cleanup:
 	BIO_free(bd_out);
 	CMS_ContentInfo_free(cms);
 	X509_free(x509);
-	EVP_PKEY_free(private_key);
 	BIO_free(bd_in);
 	xfree(content, content_sz);
 	DISPLAY_OSSL_ERR(err < 0);
