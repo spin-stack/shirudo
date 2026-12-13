@@ -388,6 +388,7 @@ BUILD_SRCS := \
     tools/shirudo-build/tree-merge.c \
     tools/shirudo-build/tree-classes.c \
     tools/shirudo-build/vouch.c \
+    tools/shirudo-build/sign-command.c \
     tools/shirudo-build/image.c \
     util/usdt.c
 
