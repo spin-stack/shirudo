@@ -45,14 +45,16 @@ static int record_encode(const struct config_update_record *record,
 			 bool state, char *out, size_t cap, size_t *length)
 {
 	struct json_emit emit = { .buf = out, .cap = cap - 1 };
-	char root[65], initial[65];
+	char root[65], initial[65], ek[2 * TPM_NAME_LEN + 1];
 
 	hex_encode(record->target.root_hash, 32, root);
 	hex_encode(record->initial_pcr, 32, initial);
+	hex_encode(record->boot.ek_name, TPM_NAME_LEN, ek);
 	json_obj_open(&emit);
-	json_kv_int(&emit, "schema", 1);
+	json_kv_int(&emit, "schema", 2);
 	json_kv_int(&emit, "sequence", record->sequence);
-	json_kv_int(&emit, "reset_count", record->reset_count);
+	json_kv_string(&emit, "ek_name", ek);
+	json_kv_int(&emit, "reset_count", record->boot.reset_count);
 	json_kv_int(&emit, "restart_count", record->restart_count);
 	json_kv_int(&emit, "pcr", record->pcr);
 	json_kv_int(&emit, "kind", record->kind);
@@ -75,6 +77,7 @@ static int record_decode(const char *data, size_t length, bool state,
 {
 	__s64 schema = 0, sequence = 0, reset = 0, restart = 0;
 	char root[65] = {}, initial[65] = {};
+	char ek[2 * TPM_NAME_LEN + 1] = {};
 	__s64 pcr = 0, kind = 0;
 	int pending = 0;
 	size_t i;
@@ -82,6 +85,7 @@ static int record_decode(const char *data, size_t length, bool state,
 	struct json_field fields[] = {
 		{ "schema", JSON_T_INT, &schema, 0, 0, NULL, 0 },
 		{ "sequence", JSON_T_INT, &sequence, 0, 0, NULL, 0 },
+		{ "ek_name", JSON_T_STRING, ek, sizeof(ek), 0, NULL, 0 },
 		{ "reset_count", JSON_T_INT, &reset, 0, 0, NULL, 0 },
 		{ "restart_count", JSON_T_INT, &restart, 0, 0,
 		  NULL, 0 },
@@ -101,9 +105,13 @@ static int record_decode(const char *data, size_t length, bool state,
 	if (ret)
 		return ret;
 	for (i = 0; i < ARRAY_SIZE(fields) - (state ? 0 : 2); i++)
-		if (!fields[i].seen)
+		if (!fields[i].seen && fields[i].dst != ek)
 			return -EBADMSG;
-	if (schema != 1 || sequence <= 0 || reset < 0 ||
+	/* Schema 1 is a record from before the TPM was named. */
+	if (schema != (ek[0] ? 2 : 1) ||
+	    (ek[0] && (hex_decode(ek, record->boot.ek_name, TPM_NAME_LEN) ||
+		       !tpm_ek_name_set(record->boot.ek_name))) ||
+	    sequence <= 0 || reset < 0 ||
 	    reset > UINT32_MAX || restart < 0 || restart > UINT32_MAX ||
 	    pcr < 0 || pcr > UINT32_MAX || config_measure_pcr_valid(pcr) ||
 	    (kind != CONFIG_EVENT_BOOT &&
@@ -113,7 +121,7 @@ static int record_decode(const char *data, size_t length, bool state,
 	    (state && target_valid(&record->target)))
 		return -EBADMSG;
 	record->sequence = sequence;
-	record->reset_count = reset;
+	record->boot.reset_count = reset;
 	record->restart_count = restart;
 	record->pcr = pcr;
 	record->kind = kind;
@@ -335,14 +343,15 @@ static int state_save(struct config_update *update,
 }
 
 /*
- * A TPM boot ends only at a TPM reset: a Resume or a Restart keeps it, so
- * that only a reboot ends a pending activation. The restart count is left
- * to the checks of one command, which refuse a TPM restart in the middle.
+ * A TPM boot ends only at a TPM reset or on another TPM: a Resume or a
+ * Restart keeps it, so that only a reboot ends a pending activation. The
+ * restart count is left to the checks of one command, which refuse a TPM
+ * restart in the middle.
  */
 static bool same_boot(const struct config_update_record *a,
 		      const struct config_update_record *b)
 {
-	return a->reset_count == b->reset_count;
+	return config_tpm_boot_same(&a->boot, &b->boot);
 }
 
 static bool same_target(const struct config_update_target *a,
@@ -513,18 +522,21 @@ static int event_append(struct config_update *update,
 }
 
 static int live_read(struct config_update *update, __u32 pcr,
-		     __u32 *reset, __u32 *restart, __u8 value[32])
+		     struct config_tpm_boot *boot, __u32 *restart,
+		     __u8 value[32])
 {
-	__u32 reset_after, restart_after;
+	struct config_tpm_boot after;
+	__u32 restart_after;
 	int ret;
 
-	ret = update->ops->boot_identity(update->ctx, reset, restart);
+	ret = update->ops->boot_identity(update->ctx, boot, restart);
 	if (!ret)
 		ret = update->ops->pcr_read(update->ctx, pcr, value);
 	if (!ret)
-		ret = update->ops->boot_identity(update->ctx, &reset_after,
+		ret = update->ops->boot_identity(update->ctx, &after,
 						 &restart_after);
-	if (!ret && (*reset != reset_after || *restart != restart_after))
+	if (!ret && (!config_tpm_boot_same(boot, &after) ||
+		     *restart != restart_after))
 		ret = -ESTALE;
 	return ret;
 }
@@ -534,15 +546,16 @@ static int check_record(struct config_update *update,
 {
 	struct config_update_record last;
 	__u8 expected[32], value[32];
-	__u32 reset, restart;
+	struct config_tpm_boot boot;
+	__u32 restart;
 	int ret;
 
 	ret = events_scan(update, &last, expected, NULL, false, NULL, NULL);
 	if (!ret && !same_event(record, &last))
 		ret = -EUCLEAN;
 	if (!ret)
-		ret = live_read(update, record->pcr, &reset, &restart, value);
-	if (!ret && reset != record->reset_count)
+		ret = live_read(update, record->pcr, &boot, &restart, value);
+	if (!ret && !config_tpm_boot_same(&boot, &record->boot))
 		ret = -ESTALE;
 	if (!ret && memcmp(value, expected, 32))
 		ret = -EUCLEAN;
@@ -596,7 +609,8 @@ static int begin_event(struct config_update *update,
 {
 	struct config_update_record record = {};
 	__u8 before[32], expected[32], value[32], event[32];
-	__u32 reset, restart;
+	struct config_tpm_boot boot;
+	__u32 restart;
 	int ret;
 
 	if (previous->sequence == INT64_MAX)
@@ -609,7 +623,7 @@ static int begin_event(struct config_update *update,
 	record.pcr = pcr;
 	record.kind = kind;
 	record.pending = true;
-	ret = live_read(update, pcr, &record.reset_count, &record.restart_count,
+	ret = live_read(update, pcr, &record.boot, &record.restart_count,
 			before);
 	if (ret)
 		return ret;
@@ -631,8 +645,8 @@ static int begin_event(struct config_update *update,
 	if (!ret)
 		ret = checkpoint(update, CONFIG_CHECK_EXTEND);
 	if (!ret)
-		ret = live_read(update, pcr, &reset, &restart, value);
-	if (!ret && (reset != record.reset_count ||
+		ret = live_read(update, pcr, &boot, &restart, value);
+	if (!ret && (!config_tpm_boot_same(&boot, &record.boot) ||
 		     restart != record.restart_count ||
 		     memcmp(value, expected, 32)))
 		ret = -EUCLEAN;
@@ -686,7 +700,8 @@ int config_update_stage(struct config_update *update,
 
 static int next_boot_target(struct config_update *update,
 			    const struct config_update_record *previous,
-			    struct config_update_target *target, const __u32 *reset)
+			    struct config_update_target *target,
+			    const struct config_tpm_boot *live)
 {
 	struct config_update_record staged = {};
 	int ret;
@@ -698,12 +713,13 @@ static int next_boot_target(struct config_update *update,
 		return ret == -ENOENT ? 0 : ret;
 	if (staged.pending)
 		return -EBADMSG;
-	if ((reset && staged.reset_count == *reset) ||
-	    same_target(&staged.target, &previous->target))
+	if (live && config_tpm_boot_same(&staged.boot, live))
+		return 0;
+	if (same_target(&staged.target, &previous->target))
 		return 0;
 	if (staged.sequence != previous->sequence ||
 	    !same_boot(&staged, previous)) {
-		if (reset)
+		if (live)
 			pr_warn("image: ignoring staged config because the active selection changed");
 		return 0;
 	}
@@ -720,9 +736,12 @@ int config_update_next_boot(struct config_update *update,
 
 int config_update_staged(struct config_update *update,
 			 const struct config_update_record *previous,
-			 __u32 reset, struct config_update_target *target)
+			 const struct config_tpm_boot *live,
+			 struct config_update_target *target)
 {
-	return next_boot_target(update, previous, target, &reset);
+	if (!live)
+		return -EINVAL;
+	return next_boot_target(update, previous, target, live);
 }
 
 static int complete_staged(struct config_update *update)
@@ -773,7 +792,8 @@ int config_update_boot(struct config_update *update,
 {
 	struct config_update_record previous = {}, last;
 	struct config_update_target staged = {};
-	__u32 reset, restart;
+	struct config_tpm_boot live;
+	__u32 restart;
 	int ret;
 
 	if (!update || update->dir_fd < 0 || target_valid(t) ||
@@ -783,10 +803,10 @@ int config_update_boot(struct config_update *update,
 	ret = config_update_read(update, &previous);
 	if (ret && ret != -ENOENT)
 		return ret;
-	ret = update->ops->boot_identity(update->ctx, &reset, &restart);
+	ret = update->ops->boot_identity(update->ctx, &live, &restart);
 	if (ret)
 		return ret;
-	if (previous.sequence && previous.reset_count == reset) {
+	if (previous.sequence && config_tpm_boot_same(&previous.boot, &live)) {
 		if (previous.pending)
 			return -EINPROGRESS;
 		if (previous.pcr != pcr ||
@@ -795,7 +815,7 @@ int config_update_boot(struct config_update *update,
 		return config_update_check(update, NULL);
 	}
 	if (previous.sequence && !same_target(t, &previous.target)) {
-		ret = config_update_staged(update, &previous, reset, &staged);
+		ret = config_update_staged(update, &previous, &live, &staged);
 		if (ret < 0)
 			return ret;
 		if (!ret || !same_target(t, &staged))
