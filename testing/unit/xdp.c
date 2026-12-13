@@ -375,6 +375,28 @@ static void kernel_discovery_revalidates_devices(void)
 	xfree(devices, count * sizeof(*devices));
 }
 
+static void a_device_is_asked_for_the_program_it_runs(void)
+{
+	struct xdp_device *devices = NULL;
+	size_t count = 0, i;
+	int ret;
+
+	/* No device has that ifindex, and no program the id 0. */
+	EXPECT_EQ(xdp_device_runs(0x7ffffff0u, 1), 0);
+	EXPECT_EQ(xdp_device_runs(1, 0), 0);
+	ret = xdp_devices_read(&devices, &count);
+	if (ret == -EPERM || ret == -EACCES || ret == -EAFNOSUPPORT)
+		unit_skip("kernel network discovery unavailable");
+	ASSERT_EQ(ret, 0);
+	for (i = 0; i < count; i++) {
+		__u32 runs = xdp_device_attached(&devices[i]);
+
+		EXPECT_EQ(xdp_device_runs(devices[i].ifindex, runs),
+			  runs ? 1 : 0);
+	}
+	xfree(devices, count * sizeof(*devices));
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(classes_are_exclusive),
 	UNIT_CASE(netdevsim_is_virtual_whatever_its_port_says),
@@ -395,6 +417,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(link_messages_are_checked),
 	UNIT_CASE(the_network_namespace_is_known),
 	UNIT_CASE(kernel_discovery_revalidates_devices),
+	UNIT_CASE(a_device_is_asked_for_the_program_it_runs),
 	{}
 };
 

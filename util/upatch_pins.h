@@ -19,14 +19,19 @@ struct upatch_pins {
 	__u32	nr_links;
 	__u32	first_link;
 	__u32	last_link;
-	__u32	nr_xdp_progs;
-	__u32	first_xdp_prog;
+	__u32	nr_device_progs;
+	__u32	first_device_prog;
+	/* XDP_PROG_PIN_PREFIX or TCX_PROG_PIN_PREFIX, that of first_device_prog. */
+	const char *first_device_prefix;
 };
 
 void upatch_pins_note(struct upatch_pins *pins, const char *entry);
 bool upatch_pins_loaded(const struct upatch_pins *pins);
 
-/* Whether the pins are the links of an upatch of nr_attach non-XDP programs. */
+/*
+ * Whether the pins are the links of an upatch of nr_attach programs none
+ * of which attaches per device.
+ */
 bool upatch_pins_complete(const struct upatch_pins *pins, __u32 nr_attach);
 
 /*
@@ -54,14 +59,23 @@ int upatch_each_link(const char *name,
 /* Numbered link index in the pin directory dir: 0 or -ENAMETOOLONG. */
 int upatch_link_pin(char *out, size_t cap, const char *dir, __u32 index);
 
-/* The pin that keeps XDP program index of name loaded: 0 or -ENAMETOOLONG. */
-int upatch_xdp_prog_pin(char *out, size_t cap, const char *name, __u32 index);
+/* The pin prefix of a program of kind, XDP or tcx, that attaches per device. */
+const char *upatch_device_prog_prefix(__u32 kind);
 
 /*
- * The fd of XDP program index pinned for name, its id in *id, or -errno;
- * -ESTALE when the pin holds a program that is not XDP.
+ * The pin, prefix and index, that keeps a device program of name loaded:
+ * 0 or -ENAMETOOLONG.
  */
-int upatch_xdp_prog_open(const char *name, __u32 index, __u32 *id);
+int upatch_device_prog_pin(char *out, size_t cap, const char *name,
+			   const char *prefix, __u32 index);
+
+/*
+ * The fd of the device program pinned for name under prefix and index, its
+ * id in *id, or -errno; -ESTALE when the pin holds a program of another
+ * type than the prefix names, XDP or sched_cls.
+ */
+int upatch_device_prog_open(const char *name, const char *prefix,
+			    __u32 index, __u32 *id);
 
 /*
  * The payload hash a load set on the pin directory of name: 0,
