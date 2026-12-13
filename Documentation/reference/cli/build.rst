@@ -56,7 +56,9 @@ Building a upatch
    ``cert.der`` in the keys directory, which is ``--keys-dir``, else
    ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``. A key file must
    be a regular file with mode 0600 and the certificate readable. A key
-   on a descriptor never touches a file system.
+   on a descriptor never touches a file system. With
+   ``SHIRUDO_SIGN_COMMAND`` set, the helper reads no private key at all
+   (see "Signing through a command" below).
 #. It selects the output: ``-o``, else the input path with a trailing
    ``.c``, ``.o`` or ``.jar`` replaced by ``.upatch``, beside the input
    (``fix.bpf.c`` becomes ``fix.bpf.upatch``, ``agent.jar``
@@ -154,10 +156,50 @@ A target applies a directive only to a upatch whose loaded payload
 digest equals the signed one (:doc:`upatch-unload`); a directive with
 any other digest is refused with ``payload_mismatch``.
 
+Signing through a command
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A key whose private half never leaves a KMS or a hardware module signs
+through the command ``SHIRUDO_SIGN_COMMAND`` names. With it set to a
+nonempty value, every command of the helper that signs, ``build``,
+``keys vouch``, ``image sign-root``, ``upatch rewrite-rodata`` and
+``bpm build``, ``import``, ``push`` and ``tree append``, reads no
+private key and refuses ``--key-fd``. It still reads the certificate,
+which :doc:`keys` ``cert`` writes for such a key. For each signature:
+
+#. The helper builds the CMS signer as it does with a key file on
+   OpenSSL 3.x: SHA-512 digest, the signed attributes ``contentType``
+   and ``messageDigest`` and no others, the signer named by its subject
+   key identifier, no certificate in the envelope. On every OpenSSL
+   version the signature covers these attributes, never the content
+   itself, so the command signs a few hundred bytes whatever the size of
+   the upatch.
+#. It runs ``/bin/sh -c "$SHIRUDO_SIGN_COMMAND"`` with the DER of the
+   signed attributes on standard input, from a file the command may read
+   or ignore, and standard error passed through.
+#. The command writes the raw ML-DSA-87 signature, 4627 bytes, on
+   standard output and exits 0. A command that exits with another
+   status, is killed or writes another length fails the signing.
+#. The helper checks the signature under the certificate and refuses
+   one that does not verify, so a command that signs with another key
+   writes nothing.
+
+A command for a local key, which the tests use:
+
+.. code-block:: sh
+
+   #!/bin/sh
+   cat >/tmp/tbs && exec openssl pkeyutl -sign -rawin -inkey private.pem -in /tmp/tbs
+
+``openssl pkeyutl -rawin`` needs a file it can size, hence the copy. A
+command for AWS KMS calls ``Sign`` with ``MessageType=RAW`` and
+``SigningAlgorithm=ML_DSA_SHAKE_256``, which takes a message of up to
+4096 bytes.
+
 Other helper commands
 ~~~~~~~~~~~~~~~~~~~~~
 
-The helper also serves ``keys vouch``, ``image build``, ``image verify``
+The helper also serves ``keys vouch``, ``keys cert``, ``image build``, ``image verify``
 and the operator ``bpm`` commands, and three commands that only scripts
 and tooling call:
 
@@ -302,6 +344,8 @@ Files and environment
   ``/var/lib/shirudo/upatches/<name>.upatch``
 - Writes the output, and ``/tmp/shirudo-build-*.bpf.o`` while it compiles
 - ``SHIRUDO_KEYS_DIR``: the default keys directory
+- ``SHIRUDO_SIGN_COMMAND``: the command that signs in place of a key
+  file (see `Signing through a command`_)
 - ``SHIRUDO_BUILD``: the helper ``shirudo`` executes
 
 Examples
