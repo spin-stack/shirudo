@@ -273,7 +273,10 @@ shirudo-xdp-reconcile.service
    * - ``ConditionPathIsMountPoint``
      - ``/run/shirudo/runtime``
    * - ``ConditionPathExists``
-     - ``/run/shirudo/bpffs/lsm_link``
+     - ``/run/shirudo/bpffs/lsm_link``, and not
+       ``/run/shirudo/eventlog.pending``: a start while the initrd's
+       record is pending is skipped, and the handover starts a pass once
+       it has adopted it
    * - ``StartLimitIntervalSec``
      - ``0``, because a burst of new veths would otherwise disable it
    * - ``TimeoutStartSec``
