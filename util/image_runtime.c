@@ -79,6 +79,8 @@ struct image_context {
 	struct config_certificate certificates[KEYS_MAX];
 	int config_state;	/* what current_config() refused status with */
 	char command[48];	/* the running command, for messages */
+	dev_t runtime_device;	/* the runtime the certificates were read from */
+	bool runtime_loaded;
 	bool loaded;
 	bool boot_keys_open;
 	bool boot_target_valid;
@@ -289,6 +291,7 @@ static void close_config_certificates(void)
 {
 	size_t i;
 
+	image.runtime_loaded = false;
 	for (i = 0; i < KEYS_MAX; i++) {
 		cert_free(&image.certificates[i].parsed);
 		xfree(image.certificates[i].der, image.certificates[i].size);
@@ -406,6 +409,8 @@ static int load_runtime_config(bool trusted_boot)
 		return ret;
 
 	/* Keep the certificates read from the verified runtime for this command. */
+	image.runtime_device = root.st_dev;
+	image.runtime_loaded = true;
 	return 0;
 }
 
@@ -429,8 +434,11 @@ static int mount_runtime(bool trusted_boot)
 	if (!image.loaded)
 		return -EINVAL;
 	if (!trusted_boot && !stat(RUNTIME_DIR, &st) &&
-	    !runtime_observed(st.st_dev))
+	    !runtime_observed(st.st_dev)) {
+		if (image.runtime_loaded && image.runtime_device == st.st_dev)
+			return 0;
 		return load_runtime_config(trusted_boot);
+	}
 	ret = config_image_open_root(image.bootstrap.runtime,
 				     image.bootstrap.runtime_root,
 				     &opened);
@@ -1209,9 +1217,6 @@ static int image_gate(const char *command, int argc, const char **argv)
 		return -EPROTO;
 	ret = image_bootstrap_load();
 	if (ret < 0)
-		return ret;
-	ret = load_runtime_config(false);
-	if (ret)
 		return ret;
 	if (refuse_operator_option(command, argc, argv))
 		return 1;
