@@ -229,7 +229,15 @@ check() { return 255; }
 depends() { return 0; }
 
 install() {
-	local f lib needed
+	local f lib needed u
+
+	# A bound, never carried (spin-stack/machine#983): the initrd's udevd and
+	# journald without the seccomp settings their executors compile.
+	for u in systemd-udevd systemd-journald; do
+		mkdir -p "$initdir/usr/lib/systemd/system/$u.service.d"
+		printf '[Service]\nSystemCallFilter=\nSystemCallArchitectures=\nSystemCallErrorNumber=\nRestrictAddressFamilies=\nRestrictNamespaces=no\nRestrictRealtime=no\nRestrictSUIDSGID=no\nLockPersonality=no\nMemoryDenyWriteExecute=no\nProtectKernelModules=no\nProtectKernelTunables=no\nProtectClock=no\nProtectHostname=no\nProtectKernelLogs=no\n' \
+			>"$initdir/usr/lib/systemd/system/$u.service.d/99-bound.conf"
+	done
 
 	for f in usr/bin/journalctl \
 		 usr/lib/udev/ata_id usr/lib/udev/scsi_id usr/lib/udev/cdrom_id \
