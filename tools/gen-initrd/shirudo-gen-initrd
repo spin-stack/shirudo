@@ -238,10 +238,10 @@ install() {
 		rm -f "$initdir/$f"
 	done
 
-	command -v readelf >/dev/null 2>&1 || return 0
-	needed=$(find "$initdir" -type f -print0 |
-		xargs -0 readelf -d 2>/dev/null |
-		sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)
+	needed=$(find "$initdir" -type f \( -perm -u+x -o -name '*.so*' \) -print0 |
+		xargs -0 -n 50 ldd 2>/dev/null |
+		sed -n 's/^[[:space:]]*\([^[:space:]]*\.so[^[:space:]]*\) =>.*/\1/p' | sort -u)
+	[ -n "$needed" ] || return 0
 	for lib in libgcrypt.so.20 libgpg-error.so.0 liblzma.so.5 liblz4.so.1 \
 		   libzstd.so.1 libxxhash.so.0; do
 		if grep -qxF "$lib" <<<"$needed"; then
