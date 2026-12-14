@@ -867,6 +867,13 @@ static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 		pr_err("bpf_object__load: %d", err);
 		return err;
 	}
+	/* The boot keys' mappings are gone before the identity and a guard. */
+	err = image_boot_keys_close();
+	if (err) {
+		pr_err("init: closing the boot key image failed: %s",
+		       strerror(-err));
+		return err;
+	}
 	err = identity_build(&id);
 	if (err)
 		return err;
@@ -1718,7 +1725,7 @@ static int run_init(void)
 	ret = init_keyring();
 	if (ret)
 		return init_phase_error(ret, "BPF keyring initialization");
-	ret = image_boot_keys_close();
+	ret = image_boot_keys_release();
 	if (ret)
 		return init_phase_error(ret, "closing the boot key image");
 
