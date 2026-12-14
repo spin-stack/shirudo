@@ -1669,12 +1669,12 @@ under the ``nginx`` bit, ``0x4``: a copy of the node's ``openssl`` at
 ``curl``: the default, which offers ML-KEM, ``X25519`` alone, ``P-384``
 and ``X25519``, and TLS 1.2. The test:
 
+#. copies the node's ``libssl.so.3`` to the host and stops if the copy
+   fails or its build ID differs from the one the offsets of
+   ``tls-pqc-kex.bpf.c`` belong to;
 #. checks that the node has no tree state and no pins, and that the
    registry holds neither the tree nor an index, and empties the
    keepalive backend;
-#. checks with ``readelf`` that the node's ``libssl.so.3`` has the build
-   ID the offsets of ``tls-pqc-kex.bpf.c`` belong to, and copies the
-   library to the host;
 #. starts the server and runs the probe: every handshake completes;
 #. builds the package with ``bpm build --uprobe-file``, which reads the
    copy in place of the host's ``libssl.so.3``, and checks that the
