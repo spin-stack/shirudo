@@ -171,6 +171,9 @@ shirudo-handover.service
        initrd's ``init`` completed
    * - ``RequiresMountsFor``
      - ``/var/lib/shirudo``
+   * - ``Wants``
+     - ``shirudo-xdp-reconcile.service``, which skips while the eventlog
+       record this unit adopts is pending and runs after it
    * - ``DefaultDependencies``
      - yes: after ``sysinit.target`` and ``basic.target``, before
        ``shutdown.target``
