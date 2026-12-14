@@ -23,6 +23,9 @@ Description=shirudo: check the initrd's handover and adopt its record
 RequiresMountsFor=/var/lib/shirudo
 ConditionPathIsMountPoint=/run/shirudo/runtime
 ConditionPathExists=/run/shirudo/initrd-complete
+# A reconcile skips while the eventlog record this unit adopts is
+# pending, so this unit starts one once it has adopted it.
+Wants=shirudo-xdp-reconcile.service
 
 [Service]
 Type=oneshot
