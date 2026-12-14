@@ -1038,6 +1038,7 @@ static struct {
 	struct dm_verity candidate;
 	struct dm_verity runtime;
 	int ret;
+	bool handed;
 	bool running;
 } boot_removal;
 
@@ -1078,7 +1079,7 @@ int image_boot_keys_release(void)
 {
 	int ret = 0;
 
-	if (!image.boot_keys_open || boot_removal.running)
+	if (!image.boot_keys_open || boot_removal.handed)
 		return 0;
 	image_config_clear();
 	if (image.candidate_fd >= 0)
@@ -1095,6 +1096,7 @@ int image_boot_keys_release(void)
 	boot_removal.candidate = take_mapping(&image.candidate_device);
 	boot_removal.runtime = take_mapping(&image.boot_runtime);
 	boot_removal.ret = 0;
+	boot_removal.handed = true;
 	if (pthread_create(&boot_removal.thread, NULL, remove_boot_mappings,
 			   NULL))
 		remove_boot_mappings(NULL);
@@ -1114,6 +1116,7 @@ int image_boot_keys_close(void)
 		pthread_join(boot_removal.thread, NULL);
 		boot_removal.running = false;
 	}
+	boot_removal.handed = false;
 	image.boot_keys_open = false;
 	return ret ? ret : boot_removal.ret;
 }

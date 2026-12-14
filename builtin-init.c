@@ -1749,6 +1749,10 @@ static int run_init(void)
 	ret = init_lsm();
 	if (ret)
 		return init_phase_error(ret, "loading enforcement");
+	/* Joined already when init_lsm() attached the guards. */
+	ret = image_boot_keys_close();
+	if (ret)
+		return init_phase_error(ret, "closing the boot key image");
 
 	ret = seal_label_tree(bootstrap);
 	if (ret)
