@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/random.h>
 #include <sys/syscall.h>
@@ -645,11 +646,17 @@ static int loop_check(int loop_fd, int file_fd, __u64 bytes)
 	return 0;
 }
 
+/*
+ * A read this long is one request through dm-verity and the loop device,
+ * so the image is verified in a few round trips instead of one per 64 KiB.
+ */
+#define VERIFY_READ_SIZE (1024 * 1024)
+
 /* Direct reads verify all logical data, including blocks outside live files. */
 int dm_verity_verify(const struct dm_verity *device,
 		     const struct config_image_open *image)
 {
-	_Alignas(4096) __u8 buffer[65536];
+	__u8 *buffer = MAP_FAILED;
 	int data = -1, hashes = -1, fd = -1;
 	struct dm_verity checked;
 	__u64 bytes, size, offset = 0;
@@ -703,8 +710,14 @@ int dm_verity_verify(const struct dm_verity *device,
 		ret = -ESTALE;
 		goto out;
 	}
+	buffer = mmap(NULL, VERIFY_READ_SIZE, PROT_READ | PROT_WRITE,
+		      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (buffer == MAP_FAILED) {
+		ret = -errno;
+		goto out;
+	}
 	while (offset < bytes) {
-		count = sizeof(buffer);
+		count = VERIFY_READ_SIZE;
 		if (count > bytes - offset)
 			count = bytes - offset;
 		n = pread(fd, buffer, count, offset);
@@ -732,6 +745,8 @@ int dm_verity_verify(const struct dm_verity *device,
 				 image->image.hash_blocks *
 					CONFIG_IMAGE_BLOCK_SIZE);
 out:
+	if (buffer != MAP_FAILED)
+		munmap(buffer, VERIFY_READ_SIZE);
 	if (fd >= 0)
 		close(fd);
 	if (hashes >= 0)
