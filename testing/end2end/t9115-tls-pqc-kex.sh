@@ -38,7 +38,7 @@ STATE=/var/lib/shirudo/bpm/upatch-tree
 PINS=/run/shirudo/bpffs/upatches/$UPATCH
 LIBSSL=/usr/lib/x86_64-linux-gnu/libssl.so.3
 # The build of libssl whose offsets tls-pqc-kex.bpf.c holds.
-LIBSSL_BUILD_ID=9512711d8b820c749301e4109ee03871a32a8404
+LIBSSL_BUILD_ID=4c487b8b84eb5ad27969aa0c9a49bf58b9730e84
 # probe.Beefile labels the server under it.
 SERVER_DIR=/tmp/shirudo-tls-pqc-kex
 PORT=4433
