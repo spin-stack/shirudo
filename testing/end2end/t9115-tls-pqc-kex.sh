@@ -100,6 +100,22 @@ unrestricted() {
 	EOT
 }
 
+test_expect_success 'the copied node library has the build ID the upatch offsets require' '
+	on edge "cat $LIBSSL" >"$W/libssl.so.3" &&
+	test "$(sha256sum <"$W/libssl.so.3")" = \
+		"$(on edge "sha256sum <$LIBSSL")" &&
+	readelf -n "$W/libssl.so.3" >"$W/notes" &&
+	{
+		grep -q "Build ID: $LIBSSL_BUILD_ID\$" "$W/notes" || {
+			grep "Build ID:" "$W/notes" >&2
+			echo "expected libssl build ID $LIBSSL_BUILD_ID" >&2
+			echo "read the offsets in tls-pqc-kex.bpf.c from the node library" >&2
+			false
+		}
+	}
+'
+[ "$TAP_FAILED" -eq 0 ] || test_done
+
 test_expect_success 'the node has followed no tree, and the registry holds no tree and no package' '
 	on edge "[ ! -e $STATE/state.json ] && [ ! -e $STATE/outcomes ]" &&
 	on edge "[ ! -e $PINS ]" &&
@@ -120,21 +136,6 @@ test_expect_success 'the backend starts empty' '
 
 test_expect_success 'the node trusts the CA and reaches the registry' '
 	node_reach edge
-'
-
-test_expect_success 'the node runs the build of libssl the upatch is written for' '
-	on edge "readelf -n $LIBSSL" >"$W/notes" &&
-	grep -q "Build ID: $LIBSSL_BUILD_ID\$" "$W/notes" || {
-		cat "$W/notes" >&2
-		echo "the node runs another build of libssl: read the constants of tls-pqc-kex.bpf.c again" >&2
-		false
-	}
-'
-
-test_expect_success 'the operator copies the node library' '
-	on edge "cat $LIBSSL" >"$W/libssl.so.3" &&
-	test "$(sha256sum <"$W/libssl.so.3")" = \
-		"$(on edge "sha256sum <$LIBSSL")"
 '
 
 test_expect_success 'the node has the server, which completes every handshake before the load' '
