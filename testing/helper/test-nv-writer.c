@@ -13,7 +13,7 @@
 #include "hex.h"
 #include "paths.h"
 
-/* The writer modulus as the identity map holds it, from a trusted reader. */
+/* The writer point as the identity map holds it, from a trusted reader. */
 static int public_matches_init(const char *hex)
 {
 	__u8 expected[TPM_NV_WRITER_BYTES];
@@ -21,13 +21,13 @@ static int public_matches_init(const char *hex)
 
 	if (strlen(hex) != 2 * sizeof(expected) ||
 	    hex_decode(hex, expected, sizeof(expected))) {
-		fprintf(stderr, "writer modulus must be %zu hex digits\n",
+		fprintf(stderr, "writer point must be %zu hex digits\n",
 			2 * sizeof(expected));
 		return 1;
 	}
 	if (eventlog_boot_init(&rec) ||
 	    memcmp(expected, rec.writer_public, sizeof(expected))) {
-		fprintf(stderr, "writer modulus differs between identity and init record\n");
+		fprintf(stderr, "writer point differs between identity and init record\n");
 		return 1;
 	}
 	return 0;

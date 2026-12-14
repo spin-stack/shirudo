@@ -37,9 +37,9 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_EK_NAME_LEN		(2 + TPM_SHA384_LEN)
 #define TPM_ALG_ECC		0x0023u
 #define TPM_ALG_ECDSA		0x0018u
-#define TPM_ALG_RSASSA		0x0014u
 #define TPM_ALG_NULL		0x0010u
 #define TPM_ALG_CFB		0x0043u
+#define TPM_ECC_NIST_P256	0x0003u
 #define TPM_ECC_NIST_P384	0x0004u
 #define TPM_P384_BYTES		48
 #define TPM_ST_ATTEST_NV	0x8014u
@@ -49,7 +49,14 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_PCR_COUNT		(8 * TPM_PCR_SELECT_LEN)
 #define TPM_PCR_SELECTION_LEN	(7 + TPM_PCR_SELECT_LEN)
 #define TPM_NV_POLICY_REF		"shirudo-nv-writer-v1"
-#define TPM_WRITER_ATTRS		0x00040072u
+
+/*
+ * fixedTPM, fixedParent, sensitiveDataOrigin, userWithAuth, noDA and
+ * sign. Any process may use the writer, whose authorization is empty, so
+ * the TPM's dictionary-attack lockout guards nothing in it and would
+ * only refuse the register's extensions.
+ */
+#define TPM_WRITER_ATTRS		0x00040472u
 
 /*
  * Records name the TPM they were written on by its endorsement key's
@@ -74,8 +81,10 @@ static inline bool tpm_ek_names_differ(const __u8 a[TPM_NAME_LEN],
 	       memcmp(a, b, TPM_NAME_LEN);
 }
 
-void tpm_writer_public(const __u8 modulus[TPM_NV_WRITER_BYTES],
+void tpm_writer_public(const __u8 point[TPM_NV_WRITER_BYTES],
 		       __u8 out[TPM_NV_WRITER_PUBLIC_AREA_LEN]);
+/* No point of the curve is all zero bytes, so those stand for no writer. */
+bool tpm_writer_public_set(const __u8 point[TPM_NV_WRITER_BYTES]);
 int tpm_nv_extend_cphash(const __u8 name[TPM_NAME_LEN],
 			 const __u8 event[32], __u8 out[32]) __must_check;
 int tpm_writer_auth_hash(const __u8 *nonce, size_t nonce_len,
