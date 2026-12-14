@@ -18,15 +18,15 @@
 char _license[] SEC("license") = "Dual BSD/GPL";
 
 /*
- * The x86-64 libssl.so.3 of Ubuntu's libssl3t64 3.5.5-1ubuntu3.7, build ID
- * 9512711d8b820c749301e4109ee03871a32a8404: the file offsets of
+ * The x86-64 libssl.so.3 of Ubuntu's libssl3t64 3.5.5-1ubuntu3.8, build ID
+ * 4c487b8b84eb5ad27969aa0c9a49bf58b9730e84, gives the file offsets of
  * ssl_security_default_callback() and ossl_statem_fatal(), the distance
  * from the callback's entry to its ret, and
  * offsetof(struct ssl_connection_st, server).
  */
 #define LIBSSL				"/usr/lib/x86_64-linux-gnu/libssl.so.3"
 #define SECURITY_CALLBACK		"0x35920"
-#define STATEM_FATAL			"0xbaa40"
+#define STATEM_FATAL			"0xbabc0"
 #define CALLBACK_RET			0x8b
 #define SSL_CONNECTION_SERVER		0x78
 

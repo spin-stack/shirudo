@@ -26,7 +26,7 @@ finite-field groups among them, and TLS 1.2 and older, which has none
 of the groups above.
 
 The package is written for one build of OpenSSL, the `libssl.so.3` of
-Ubuntu 26.04 on x86-64 (`libssl3t64` 3.5.5-1ubuntu3.7), and was tried
+Ubuntu 26.04 on x86-64 (`libssl3t64` 3.5.5-1ubuntu3.8), and was tried
 there with nginx 1.28.3 and Apache httpd 2.4.66. "Build and publish"
 says how to take it to another build.
 
@@ -126,7 +126,7 @@ libssl:
 |---|---|---|
 | `LIBSSL` | `/usr/lib/x86_64-linux-gnu/libssl.so.3` | the path of the library |
 | `SECURITY_CALLBACK` | `0x35920` | the file offset of `ssl_security_default_callback()` |
-| `STATEM_FATAL` | `0xbaa40` | the file offset of `ossl_statem_fatal()` |
+| `STATEM_FATAL` | `0xbabc0` | the file offset of `ossl_statem_fatal()` |
 | `CALLBACK_RET` | `0x8b` | the distance from the entry of the callback to its `ret` |
 | `SSL_CONNECTION_SERVER` | `0x78` | the offset of `server` in `struct ssl_connection_st` |
 
@@ -144,7 +144,7 @@ root. Check the build ID of the copy first:
 
 ```console
 operator$ readelf -n <libssl.so.3> | grep 'Build ID'
-    Build ID: 9512711d8b820c749301e4109ee03871a32a8404
+    Build ID: 4c487b8b84eb5ad27969aa0c9a49bf58b9730e84
 ```
 
 The builder cannot tell that the constants belong to another build.
