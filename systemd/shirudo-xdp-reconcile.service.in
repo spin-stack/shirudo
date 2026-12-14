@@ -3,11 +3,14 @@
 
 [Unit]
 Description=shirudo: attach XDP and tcx upatches to new network devices
-# The handover adopts the initrd's eventlog record, and a reconcile
-# refuses to run while that record is pending.
+# A reconcile refuses while the initrd's eventlog record is pending, so
+# a start before the handover has adopted it is skipped, and the
+# handover starts one once it has. udev's coldplug can start this unit
+# before the handover's job is even queued, where After= orders nothing.
 After=shirudo.service shirudo-handover.service
 ConditionPathIsMountPoint=/run/shirudo/runtime
 ConditionPathExists=/run/shirudo/bpffs/lsm_link
+ConditionPathExists=!/run/shirudo/eventlog.pending
 StartLimitIntervalSec=0
 
 [Service]
