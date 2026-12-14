@@ -1023,7 +1023,7 @@ int image_boot_keys(struct trusted_set *set)
  * removal in image_boot_keys_close() before it builds the identity and
  * attaches a guard, or leaves.
  */
-static struct {
+static struct boot_removal {
 	pthread_t thread;
 	struct dm_verity candidate;
 	struct dm_verity runtime;
@@ -1046,12 +1046,12 @@ static int remove_boot_mapping(struct dm_verity *device)
 
 static void *remove_boot_mappings(void *arg)
 {
+	struct boot_removal *removal = arg;
 	int ret, err;
 
-	(void)arg;
-	ret = remove_boot_mapping(&boot_removal.candidate);
-	err = remove_boot_mapping(&boot_removal.runtime);
-	boot_removal.ret = ret ? ret : err;
+	ret = remove_boot_mapping(&removal->candidate);
+	err = remove_boot_mapping(&removal->runtime);
+	removal->ret = ret ? ret : err;
 	return NULL;
 }
 
@@ -1088,8 +1088,8 @@ int image_boot_keys_release(void)
 	boot_removal.ret = 0;
 	boot_removal.handed = true;
 	if (pthread_create(&boot_removal.thread, NULL, remove_boot_mappings,
-			   NULL))
-		remove_boot_mappings(NULL);
+			   &boot_removal))
+		remove_boot_mappings(&boot_removal);
 	else
 		boot_removal.running = true;
 	return ret;
