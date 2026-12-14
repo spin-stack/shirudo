@@ -522,10 +522,8 @@ signed config image.
    * - ``t4005-tpm-session``
      - Salted HMAC and policy sessions, P-384 and RSA credential
        activation, an open that joins the held connection without a TPM
-       command and one refused for another frozen key name, a first
-       extension that creates no key but its session's salt key after
-       the writer was created, rejected key pins, forged and replayed
-       extension
+       command and one refused for another frozen key name, rejected
+       key pins, forged and replayed extension
        replies, forged NV, PCR, clock and policy-digest readbacks, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
@@ -539,7 +537,10 @@ signed config image.
        checks of the evidence ``attest`` collects from the simulator.
        ``attest`` answers a challenge for its endorsement key with the
        credential, and refuses the same challenge under another
-       endorsement key's name, whose blob the TPM would take
+       endorsement key's name, whose blob the TPM would take. With the
+       TPM in dictionary-attack lockout, which refuses the attestation
+       key's quote, the NV writer still signs an extension of the
+       register
    * - ``t4006-keepalive-quotes``
      - The quotes of :src:`testing/fixtures/keepalive/quotes.tsv`: each
        row's ``body_sha256`` is SHA-256 of its body file, and fails on

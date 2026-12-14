@@ -96,18 +96,17 @@ on one index in one session.
 NV writer
 ~~~~~~~~~
 
-The writer is an RSA-3072 RSASSA SHA-256 primary key in the owner
-hierarchy with object attributes ``0x00040072``: ``fixedTPM``,
-``fixedParent``, ``sensitiveDataOrigin``, ``userWithAuth`` and ``sign``.
-``init`` creates it from 32 random bytes in the ``unique`` field, and
-freezes those bytes and the resulting 384-byte modulus in the identity
-map. Each later command recreates the primary from the frozen input,
+The writer is an ECDSA SHA-256 primary key on NIST P-256 in the owner
+hierarchy with object attributes ``0x00040472``: ``fixedTPM``,
+``fixedParent``, ``sensitiveDataOrigin``, ``userWithAuth``, ``noDA``
+and ``sign``.
+``init`` creates it from 32 random bytes in the ``x`` coordinate of the
+``unique`` field, and freezes those bytes and the resulting public
+point, 64 bytes of ``x`` then ``y``, in the identity map. Each later
+command recreates the primary from the frozen input,
 compares the public key with the frozen one, has the TPM sign the
-authorization and flushes the key. ``init`` itself keeps the context the
-TPM saves of the key it created, in its own memory, and loads it for the
-register's first extension rather than creating the key again. The
-private key never leaves the TPM, and nothing is kept in a persistent
-handle or a file.
+authorization and flushes the key. The private key never leaves the TPM,
+and nothing is kept in a persistent handle or a file.
 
 The input is not secret. Any process can recreate the same key and have
 the TPM sign. What protects the register is ``lsm/tpm_command``: the
@@ -116,6 +115,17 @@ that hook, and it refuses ``TPM2_NV_Extend`` of the frozen index to tasks
 without runtime authority, including through descriptors opened before
 ``init`` or inherited from another process. The hook needs the carried
 kernel patch described in :doc:`kernel-patches`.
+
+For the same reason the writer carries ``noDA``. Its authorization
+value is empty and open to every process, so the TPM's dictionary-attack
+protection guards nothing in it, and a lockout would refuse the writer's
+signature and with it every extension, ``init``'s binding included. A
+TPM counts a failure at startup when its previous boot authorized a key
+without ``noDA`` and ended without ``TPM2_Shutdown``, as a virtual
+machine does when its host stops it, and any process with the TPM device
+can fail authorizations of keys of its own. With swtpm's defaults, three
+failures make the TPM refuse such keys for 1000 seconds with
+``TPM_RC_LOCKOUT``, ``rc=0x00000921`` in shirudo's messages.
 
 A new host boot chooses new input and so a new key. A TPM reset within
 the same host boot keeps the input, and so the key. A TPM clear changes
@@ -223,7 +233,7 @@ The binding takes these steps:
    longer holds ``phase_before`` either.
 #. Write the ``init`` record: both PCR values, whether the initrd was
    running (``bound_in``), the written name, the anchor and its digest,
-   the register value, the reset count and the writer's public modulus.
+   the register value, the reset count and the writer's public point.
 
 Consequences follow. An index undefined and recreated under the same
 policy cannot be written, because PCRs 9 and 11 have moved. One recreated
@@ -710,7 +720,7 @@ PCR 11 needs a measured boot.
     only the anchor in PCR 9 to tell an initrd binding from a later one.
 
 The evidence is classical.
-    TPMs sign with ECDSA P-384 and the writer is RSA-3072, while the
+    TPMs sign with ECDSA P-384 and the writer with ECDSA P-256, while the
     artifacts the evidence describes are signed with ML-DSA-87.
 
 Related
