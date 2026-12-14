@@ -3,7 +3,9 @@
 
 [Unit]
 Description=shirudo: attach XDP and tcx upatches to new network devices
-After=shirudo.service
+# The handover adopts the initrd's eventlog record, and a reconcile
+# refuses to run while that record is pending.
+After=shirudo.service shirudo-handover.service
 ConditionPathIsMountPoint=/run/shirudo/runtime
 ConditionPathExists=/run/shirudo/bpffs/lsm_link
 StartLimitIntervalSec=0
