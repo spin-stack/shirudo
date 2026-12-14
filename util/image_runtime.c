@@ -491,8 +491,19 @@ int image_runtime_mount(void)
 	return mount_runtime(false);
 }
 
+/*
+ * Setting the label it already carries still dirties the inode, and the
+ * fsync after it then waits for a journal commit.
+ */
 static int seal_fd(void *ctx, int fd)
 {
+	char label[sizeof(SEAL_LABEL)];
+	ssize_t len;
+
+	len = fgetxattr(fd, XATTR_SEAL, label, sizeof(label));
+	if (len == (ssize_t)strlen(SEAL_LABEL) &&
+	    !memcmp(label, SEAL_LABEL, (size_t)len))
+		return 0;
 	return fsetxattr(fd, XATTR_SEAL, SEAL_LABEL,
 			 strlen(SEAL_LABEL), 0) ?
 		       -errno :
