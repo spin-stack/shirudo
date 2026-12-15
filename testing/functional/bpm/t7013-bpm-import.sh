@@ -7,12 +7,15 @@
 # and carry B's signature, cert.der and build-environment.json name B,
 # and the report lists each upatch with its members, attach points,
 # serializers, test-run program and the helpers and kfuncs its programs
-# call. An index signed by another key, a manifest other than the pinned
-# one, a cert.der other than --signer-cert, one upatch signed by another
-# key, a header name other than the signed one, a upatch without a signed
-# name, two upatches of one signed name, a upatch that calls a helper
-# bpf.h does not name and one that calls a kfunc its loader looks up by
-# no name are refused, and nothing is written for them; so is a --report
+# call. A refusal exits 1, and a failure to run, a registry out of reach
+# or a namespace without an index, exits 3. An index signed by another
+# key, a version the index does not list, a manifest other than the
+# pinned one, a cert.der other than --signer-cert, one upatch signed by
+# another key, a header name other than the signed one, a upatch
+# without a signed name, two upatches of one signed name, a upatch that
+# calls a helper bpf.h does not name and one that calls a kfunc its
+# loader looks up by no name are refused, and nothing is written for
+# them; so is a --report
 # that is the file -o names. bpm index list prints the entries of A's
 # index once it verifies against A's certificate, and nothing for another
 # certificate or an index without a signature. Where systemd runs, an
@@ -209,6 +212,8 @@ while [ ! -e "$WORK/ready" ]; do
 	sleep .05
 done
 REGISTRY="127.0.0.1:$PORT"
+# A port nothing listens on once the probe that took it is gone.
+UNREACHABLE=127.0.0.1:$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 
 # $1 the package, $2 the namespace, $3 the keys of its index. Prints the
 # manifest digest.
@@ -293,10 +298,12 @@ PY
 	test_skip_all "cannot strip the signature of the index"
 
 # $1 the namespace, $2 the digest, $3 the output stem; the rest goes on.
+# A case sets VERSION or REGISTRY to import from elsewhere.
+VERSION=1.0.0
 import() {
 	ns=$1 digest=$2 out=$3
 	shift 3
-	"$S" bpm import "oci://$REGISTRY/$ns/t7013:1.0.0" \
+	"$S" bpm import "oci://$REGISTRY/$ns/t7013:$VERSION" \
 		--package-digest "$digest" \
 		--index-cert "$WORK/publisher/cert.der" \
 		--signer-cert "$WORK/publisher/cert.der" \
@@ -339,13 +346,22 @@ cms_verify() {
 		-purpose any -out /dev/null 2>/dev/null
 }
 
-# A refused import writes neither the package nor the report.
-refused() {
-	! import "$@" >/dev/null 2>"$WORK/$3.err" &&
-	cat "$WORK/$3.err" >&2 &&
+# $1 the exit status; the rest goes to import. An import that fails
+# writes neither the package nor the report.
+import_fails() {
+	want=$1
+	shift
+	import "$@" >/dev/null 2>"$WORK/$3.err"
+	status=$?
+	cat "$WORK/$3.err" >&2
+	[ "$status" -eq "$want" ] &&
 	grep -q "nothing was imported" "$WORK/$3.err" &&
 	test ! -e "$WORK/$3.bee" && test ! -e "$WORK/$3.json" &&
 	! ls "$WORK/$3".bee.* "$WORK/$3".json.* 2>/dev/null
+}
+
+refused() {
+	import_fails 1 "$@"
 }
 
 test_expect_success 'bpm import signs the package of another publisher again' '
@@ -477,6 +493,13 @@ test_expect_success 'bpm import refuses an index another key signed' '
 	grep -q "index is not signed by" "$WORK/other-index.err"
 '
 
+test_expect_success 'bpm import refuses a version the index does not list' '
+	VERSION=9.9.9 &&
+	refused ns "$DIGEST" unlisted &&
+	grep -q "the repository index lists no ns/t7013 at version 9.9.9" \
+		"$WORK/unlisted.err"
+'
+
 test_expect_success 'bpm import refuses a manifest the index does not pin' '
 	refused ns "sha256:$(printf "%064d" 0)" other-manifest &&
 	grep -q "lists manifest $DIGEST" "$WORK/other-manifest.err"
@@ -536,6 +559,11 @@ test_expect_success 'bpm import refuses a --report that is the file -o names' '
 	test ! -e "$WORK/same.bee" && ! ls "$WORK"/same.bee.* 2>/dev/null
 '
 
+test_expect_success 'bpm import fails with 3 where the registry does not answer' '
+	REGISTRY=$UNREACHABLE &&
+	import_fails 3 ns "$DIGEST" unreachable
+'
+
 test_expect_success 'bpm import signs with the key on a descriptor' '
 	mkdir "$WORK/certonly" &&
 	cp "$WORK/install/cert.der" "$WORK/certonly/cert.der" &&
@@ -558,14 +586,14 @@ index_list() {
 	"$S" bpm index list "oci://$REGISTRY/$ns" --index-cert "$cert" "$@"
 }
 
-# $1 the namespace, $2 the certificate, $3 what the refusal says. A
-# refused listing exits 1 and prints nothing on standard output.
-index_refused() {
-	index_list "$1" "$2" >"$WORK/list.out" 2>"$WORK/list.err"
+# $1 the exit status, $2 the namespace, $3 the certificate, $4 what the
+# message says. A listing that fails prints nothing on standard output.
+index_fails() {
+	index_list "$2" "$3" >"$WORK/list.out" 2>"$WORK/list.err"
 	status=$?
 	cat "$WORK/list.err" >&2
-	[ "$status" -eq 1 ] && test ! -s "$WORK/list.out" &&
-	grep -q "$3" "$WORK/list.err"
+	[ "$status" -eq "$1" ] && test ! -s "$WORK/list.out" &&
+	grep -q "$4" "$WORK/list.err"
 }
 
 test_expect_success 'bpm index list prints the entries of the index the certificate signed' '
@@ -593,17 +621,22 @@ test_expect_success 'bpm index list prints the entries of the index the certific
 '
 
 test_expect_success 'bpm index list refuses an index another certificate is given for' '
-	index_refused ns "$WORK/other/cert.der" "index is not signed by"
+	index_fails 1 ns "$WORK/other/cert.der" "index is not signed by"
 '
 
 test_expect_success 'bpm index list refuses an index without a signature' '
-	index_refused ns-unsigned "$WORK/publisher/cert.der" \
+	index_fails 1 ns-unsigned "$WORK/publisher/cert.der" \
 		"does not hold one index document and one signature"
 '
 
-test_expect_success 'bpm index list refuses a namespace without an index' '
-	index_refused absent "$WORK/publisher/cert.der" \
+test_expect_success 'bpm index list fails with 3 on a namespace without an index' '
+	index_fails 3 absent "$WORK/publisher/cert.der" \
 		"absent/bpm-index:stable does not exist"
+'
+
+test_expect_success 'bpm index list fails with 3 where the registry does not answer' '
+	REGISTRY=$UNREACHABLE &&
+	index_fails 3 ns "$WORK/publisher/cert.der" "bpm index list: "
 '
 
 test_expect_success 'bpm index list takes a namespace and --index-cert' '

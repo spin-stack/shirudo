@@ -229,9 +229,11 @@ int build_fetch_index(struct bpm_oci_client *c, const char *repository,
 		goto out;
 	}
 	ret = bpm_index_parse(payload.data, payload.len, entries, n);
-	if (ret)
+	if (ret) {
 		pr_err("%s: the repository index %s/%s:%s is not one bpm reads",
 		       cmd, c->registry, repository, BPM_INDEX_TAG);
+		ret = -EKEYREJECTED;
+	}
 	if (!ret && document) {
 		*document = payload;
 		payload = (struct bpm_buffer){};
@@ -240,7 +242,7 @@ int build_fetch_index(struct bpm_oci_client *c, const char *repository,
 malformed:
 	pr_err("%s: %s/%s:%s does not hold one index document and one signature",
 	       cmd, c->registry, repository, BPM_INDEX_TAG);
-	ret = -EINVAL;
+	ret = -EKEYREJECTED;
 out:
 	xfree(layers, BPM_MAX_ENTRIES * sizeof(*layers));
 	bpm_buffer_free(&manifest);
