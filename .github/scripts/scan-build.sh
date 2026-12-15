@@ -36,4 +36,4 @@ jobs=$(nproc)
 scan-build-23 --status-bugs --use-cc=clang-23 --exclude vendor \
 	-o build/scan-build \
 	sh -c "make -j$jobs ANALYZE=1 && make ANALYZE=1 shirudo-build &&
-		make ANALYZE=1 quote-check"
+		make ANALYZE=1 quote-check && make ANALYZE=1 usr-init"

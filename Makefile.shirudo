@@ -377,6 +377,15 @@ QUOTE_CHECK_SRCS := \
     tools/quote-check/quote-check.c \
     tools/quote-check/row.c
 
+# shirudo-usr-init is the /init of a split initrd
+# (tools/gen-initrd/shirudo-gen-initrd --usr-image), which runs before
+# the initrd has any library: a static PIE whatever the profile.
+USR_INIT_SRCS := \
+    tools/gen-initrd/usr-init.c \
+    util/hex.c \
+    util/malloc.c \
+    util/string.c
+
 # ----- derived names ----------------------------------------------
 
 UTIL_OBJS    := $(foreach s,$(UTIL_SRCS),$(call obj,$(s:.c=.o)))
@@ -384,6 +393,7 @@ BUILTIN_OBJS := $(foreach s,$(BUILTIN_SRCS),$(call obj,$(s:.c=.o)))
 BPF_OBJS     := $(BPF_SRCS:.c=.bpf.o)
 BUILD_OBJS   := $(foreach s,$(BUILD_SRCS),$(call obj,$(s:.c=.o)))
 QUOTE_CHECK_OBJS := $(foreach s,$(QUOTE_CHECK_SRCS),$(call obj,$(s:.c=.o)))
+USR_INIT_OBJS := $(foreach s,$(USR_INIT_SRCS),$(call obj,$(s:.c=.o)))
 
 MAIN_OBJ     := $(call obj,shirudo.o)
 VERSION_OBJ  := $(call obj,util/version_id.o)
@@ -394,13 +404,13 @@ SIGN_OBJ     := $(call obj,util/sign.o)
 # whose size grew in a header but whose .c was not re-touched, producing
 # an ABI mismatch and memory corruption at runtime.
 DEP_OBJS := $(MAIN_OBJ) $(BUILTIN_OBJS) $(UTIL_OBJS) $(VERSION_OBJ) \
-            $(BUILD_OBJS) $(SIGN_OBJ) $(QUOTE_CHECK_OBJS)
+            $(BUILD_OBJS) $(SIGN_OBJ) $(QUOTE_CHECK_OBJS) $(USR_INIT_OBJS)
 DEPS     := $(DEP_OBJS:.o=.d)
 
 # ----- top-level goals --------------------------------------------
 
 .PHONY: all install install-common install-target install-operator clean distclean \
-		test-helpers verity-test-helpers unit-tests quote-check \
+		test-helpers verity-test-helpers unit-tests quote-check usr-init \
         bpf libbpf
 
 all: shirudo
@@ -410,6 +420,8 @@ all: shirudo
 shirudo-build: tools/shirudo-build/shirudo-build
 
 quote-check: tools/quote-check/shirudo-quote-check
+
+usr-init: tools/gen-initrd/shirudo-usr-init
 
 # ----- phase 1: vendored libbpf and the vmlinux.h generator -------
 
@@ -642,6 +654,21 @@ tools/quote-check/shirudo-quote-check: $(QUOTE_CHECK_LINK_OBJS)
 	$(Q)$(LD) $(CFLAGS) $(QUOTE_CHECK_LDFLAGS) $(LDFLAGS) -o $@ $^ \
 	    $(QUOTE_CHECK_LIBS)
 
+# The sanitizer runtimes do not link statically, so a sanitized build
+# links the init as it links shirudo; no initrd is built from one.
+ifeq ($(SANITIZE),)
+tools/gen-initrd/shirudo-usr-init: $(USR_INIT_OBJS) .github/scripts/check-static-target.sh
+	@printf '  LD      $@ (static PIE)\n'
+	$(Q)$(LD) $(CFLAGS) $(HARDEN_STATIC_PIE_LDFLAGS) $(LDFLAGS) \
+	    -static-pie -static-libgcc -o $@ $(USR_INIT_OBJS)
+	$(Q)sh .github/scripts/check-static-target.sh $@ || \
+	    { rm -f $@; exit 1; }
+else
+tools/gen-initrd/shirudo-usr-init: $(USR_INIT_OBJS)
+	@printf '  LD      $@\n'
+	$(Q)$(LD) $(CFLAGS) $(HARDEN_LDFLAGS) $(LDFLAGS) -o $@ $(USR_INIT_OBJS)
+endif
+
 # ----- install ----------------------------------------------------
 
 # The reboot-persistence units, with @bindir@ resolved to the install path.
@@ -703,7 +730,8 @@ install-common:
 # Target machines additionally get the reboot-persistence, periodic map
 # export, and status keepalive units. They are deliberately NOT in
 # install-operator.
-install-target: shirudo-target shirudo-runtime install-common systemd/shirudo.service \
+install-target: shirudo-target shirudo-runtime tools/gen-initrd/shirudo-usr-init \
+		install-common systemd/shirudo.service \
 		systemd/shirudo-initrd.service \
 		systemd/shirudo-handover.service \
 		systemd/shirudo-map-export.service \
@@ -730,6 +758,8 @@ install-target: shirudo-target shirudo-runtime install-common systemd/shirudo.se
 	$(Q)install -d $(DESTDIR)$(dracutmodulesdir)/90shirudo
 	$(Q)install -m 0755 tools/gen-initrd/module-setup.sh \
 	    $(DESTDIR)$(dracutmodulesdir)/90shirudo/module-setup.sh
+	$(Q)install -m 0755 tools/gen-initrd/shirudo-usr-init \
+	    $(DESTDIR)$(dracutmodulesdir)/90shirudo/shirudo-usr-init
 	@printf '  INSTALL $(DESTDIR)$(systemdunitdir)/shirudo*.service,timer\n'
 	$(Q)install -d $(DESTDIR)$(systemdunitdir)
 	$(Q)install -m 0644 systemd/shirudo.service \
@@ -1236,7 +1266,7 @@ unit-tests: $(UNIT_TESTS)
 # glibc's <math.h> tests, so -Wundef is the compiler's to check.
 SPARSE_TYPES_H ?= /usr/include/linux/types.h
 SPARSE_SRCS    := shirudo.c $(BUILTIN_SRCS) $(UTIL_SRCS) $(BUILD_SRCS) \
-                  $(QUOTE_CHECK_SRCS)
+                  $(QUOTE_CHECK_SRCS) tools/gen-initrd/usr-init.c
 
 .PHONY: sparse
 sparse:
@@ -1505,9 +1535,10 @@ fuzz-targets: $(FUZZ_TARGETS)
 
 clean:
 	$(Q)rm -f shirudo shirudo-target shirudo-runtime tools/shirudo-build/shirudo-build $(TEST_HELPERS)
-	$(Q)rm -f tools/quote-check/shirudo-quote-check
+	$(Q)rm -f tools/quote-check/shirudo-quote-check tools/gen-initrd/shirudo-usr-init
 	$(Q)rm -f $(MAIN_OBJ) $(BUILTIN_OBJS) $(UTIL_OBJS) \
-	          $(BUILD_OBJS) $(SIGN_OBJ) $(QUOTE_CHECK_OBJS) $(VERSION_OBJ) \
+	          $(BUILD_OBJS) $(SIGN_OBJ) $(QUOTE_CHECK_OBJS) $(USR_INIT_OBJS) \
+	          $(VERSION_OBJ) \
 	          util/version_id.c
 	$(Q)rm -rf build/target build/unit build/quote-check build/fuzz-afl \
 	    build/fuzz-afl-cmplog

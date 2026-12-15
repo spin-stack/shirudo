@@ -19,6 +19,7 @@
 /*.spdx.json
 /tools/shirudo-build/shirudo-build
 /tools/quote-check/shirudo-quote-check
+/tools/gen-initrd/shirudo-usr-init
 *.o
 *.d
 *.a

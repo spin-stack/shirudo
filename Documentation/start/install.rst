@@ -60,7 +60,8 @@ Packages
      - Target
      - - ``/usr/bin/shirudo``, a static PIE
        - ``/usr/bin/shirudo-gen-initrd``
-       - the dracut module ``/usr/lib/dracut/modules.d/90shirudo``
+       - the dracut module ``/usr/lib/dracut/modules.d/90shirudo``,
+         with ``shirudo-usr-init``
        - the units ``shirudo.service`` and ``shirudo-initrd.service``
        - the services ``shirudo-map-export``, ``shirudo-keepalive``,
          ``shirudo-xdp-reconcile``, ``shirudo-bpm-repo-update`` and

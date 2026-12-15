@@ -61,9 +61,9 @@ git diff --name-only --diff-filter=d $range -- '*.sh' |
 scan-build-23 --status-bugs --exclude vendor make ANALYZE=1  # from a clean tree
 make -C Documentation check         # DOCS_CONTAINER=0 without podman or docker
 make -B && make -B shirudo-build && make -B quote-check &&
-	make -B -f Makefile.shirudo test-helpers
+	make -B usr-init && make -B -f Makefile.shirudo test-helpers
 make -B CC=clang && make -B CC=clang shirudo-build &&
-	make -B CC=clang quote-check &&
+	make -B CC=clang quote-check && make -B CC=clang usr-init &&
 	make -B -f Makefile.shirudo CC=clang test-helpers
 make tests VM=0 BACKEND=0 SANITIZE=address,undefined # CC=gcc and CC=clang,
                                                      # one worktree each

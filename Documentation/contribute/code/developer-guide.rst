@@ -320,7 +320,8 @@ Other make targets
        ``prefix``, ``/usr/local`` by default.
    * - ``make install-target``
      - Installs the static target binary as ``shirudo``, the units and
-       timers, the dracut module and ``shirudo-gen-initrd``.
+       timers, the dracut module with ``shirudo-usr-init`` and
+       ``shirudo-gen-initrd``.
    * - ``make quote-check``
      - Builds ``tools/quote-check/shirudo-quote-check``, the program a
        telemetry backend runs on keepalive quotes, as a static PIE in
@@ -342,6 +343,12 @@ Other make targets
        ``SANITIZE=`` build links the checker against the shared
        libraries, because the sanitizer runtimes do not link
        statically. See :doc:`/reference/cli/quote-check`.
+   * - ``make usr-init``
+     - Builds ``tools/gen-initrd/shirudo-usr-init``, the ``/init`` of an
+       initrd whose ``/usr`` is a dm-verity EROFS image, as a static PIE
+       in either profile. It links only the C library. A ``SANITIZE=``
+       build links it dynamically. See
+       :doc:`/concepts/background/initrd-dracut`.
    * - ``make install-operator``
      - Installs the operator binary, the helper under
        ``$(libexecdir)/shirudo``, ``shirudo-quote-check``, the image
@@ -414,7 +421,8 @@ Project layout
        ``shirudo-gen-verity``, which make the runtime and config images,
        their shared ``common.sh`` and the runtime unit templates.
    * - :src:`tools/gen-initrd/`
-     - The dracut module, the initrd generator and the installer.
+     - The dracut module, the initrd generator, ``shirudo-usr-init``
+       and the installer.
    * - :src:`tools/gen-vmlinux-h/`
      - The ``vmlinux.h`` generator.
    * - :src:`tools/bpf-deps/`
@@ -500,10 +508,11 @@ the commit at ``HEAD`` alone without them.
        compiler reports an unused ``static`` function, never an extern
        one. A call from a test counts. Takes no range.
    * - ``scan-build.sh <vmlinux-btf>``
-     - The binary, the shirudo-build helper and the quote checker built
-       under clang's static analyzer with its default checkers, failing
-       on any finding: a NULL or uninitialized value used, memory leaked
-       or used after its free, a store never read and more. It installs
+     - The binary, the shirudo-build helper, the quote checker and
+       ``shirudo-usr-init`` built under clang's static analyzer with its
+       default checkers, failing on any finding: a NULL or uninitialized
+       value used, memory leaked or used after its free, a store never
+       read and more. It installs
        Debian testing's packages and clang 23's tools, so it runs in a
        throwaway container; on a host that has them,
        ``scan-build-23 --status-bugs --exclude vendor make ANALYZE=1``
@@ -526,8 +535,8 @@ the commit at ``HEAD`` alone without them.
        `Coccinelle rules`_.
    * - ``build-commits.sh <range>``
      - Builds every commit on its own: ``make``, ``make
-       shirudo-build``, ``make quote-check`` and ``make -C testing
-       test-helpers``. It
+       shirudo-build``, ``make quote-check``, ``make usr-init`` and
+       ``make -C testing test-helpers``. It
        refuses to start with uncommitted changes and checks out each
        commit in the working tree.
    * - ``install-clang.sh [<package>...]``
@@ -796,7 +805,8 @@ can rewrite what it finds does so with ``-D patch``:
        outside :src:`testing/`.
    * - ``no_exec``
      - A function that runs a program, outside the operator helper, the
-       command that hands work to it and the tests.
+       command that hands work to it, the tests and ``shirudo-usr-init``,
+       which executes the initrd's systemd.
    * - ``anssi_misc``
      - A bitwise operator on a ``bool``, a comma that sequences
        statements, a backward ``goto``, a floating-point loop counter

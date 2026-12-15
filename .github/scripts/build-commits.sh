@@ -5,8 +5,8 @@
 # .github/scripts/build-commits.sh -- build every commit in a range on its
 # own, oldest first, so that the history bisects as
 # Documentation/contribute/code/contributing.rst asks: the binary, the
-# shirudo-build helper, the quote checker and the test helpers. The first
-# commit that does
+# shirudo-build helper, the quote checker, shirudo-usr-init and the test
+# helpers. The first commit that does
 # not build is named and the ones after it are not tried.
 #
 #   .github/scripts/build-commits.sh [<rev-list arguments>]
@@ -57,9 +57,11 @@ for c in $commits; do
 		printf '==== [%d/%d] %s\n' "$i" "$n" "$(describe "$c")"
 	fi
 	git checkout -q "$c"
-	# A commit from before the quote checker has no target for it.
+	# A commit from before the quote checker or shirudo-usr-init has no
+	# target for it.
 	if ! { make -j"$(nproc)" && make shirudo-build &&
 	       { ! grep -q '^quote-check:' Makefile || make quote-check; } &&
+	       { ! grep -q '^usr-init:' Makefile || make usr-init; } &&
 	       make -C testing test-helpers; }; then
 		if [ -n "${GITHUB_ACTIONS:-}" ]; then
 			printf '::endgroup::\n'
