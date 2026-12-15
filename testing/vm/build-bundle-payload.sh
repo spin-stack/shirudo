@@ -1064,6 +1064,7 @@ queue_fixture build_fixture basic.bpf.c shirudo-test-tree-match "$FIXTURE_WORK/t
 queue_fixture build_fixture basic.bpf.c shirudo-test-tree-skip "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture marker.bpf.c shirudo-test-marker "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture map-export.bpf.c shirudo-test-map-export "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture map-by-id.bpf.c shirudo-test-map-by-id "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture otel-backend.bpf.c shirudo-test-otel-backend "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture serialized-metric.bpf.c shirudo-test-serialized-metric "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture arena-tree-serializer.bpf.c shirudo-test-arena-tree "$FIXTURE_WORK/trusted"
@@ -1119,6 +1120,9 @@ marker_payload="$($REPO_ROOT/shirudo upatch info \
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 map_export_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-map-export.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
+map_by_id_payload="$($REPO_ROOT/shirudo upatch info \
+	"$TMP_DIR/fixtures/shirudo-test-map-by-id.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 lifecycle_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-lifecycle.upatch" --json |
@@ -1232,6 +1236,7 @@ shirudo-test-lifecycle $lifecycle_payload shirudo-test-lifecycle.unload.upatch
 shirudo-test-tree-match $tree_match_payload shirudo-test-tree-match.unload.upatch
 shirudo-test-tree-skip $tree_skip_payload shirudo-test-tree-skip.unload.upatch
 shirudo-test-map-export $map_export_payload shirudo-test-map-export.unload.upatch
+shirudo-test-map-by-id $map_by_id_payload shirudo-test-map-by-id.unload.upatch
 shirudo-test-otel-backend $otel_backend_payload shirudo-test-otel-backend.unload.upatch
 shirudo-test-serialized-metric $serialized_metric_payload shirudo-test-serialized-metric.unload.upatch
 shirudo-test-arena-tree $arena_tree_payload shirudo-test-arena-tree.unload.upatch

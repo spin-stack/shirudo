@@ -524,9 +524,9 @@ ADV-F, holder of a compromised or revoked signing key
    loads any loader it signed, until a config that revokes the key is
    activated there (R13). It unloads any upatch whose payload digest it
    knows (R1). Its loaders run ``bpf()`` calls from kernel context,
-   which both gates admit, so it can open shirudo's maps and attach
-   programs that write them: the maps are frozen against ``bpf()``
-   writes, not against programs. A upatch does what its author wrote,
+   which both gates admit but for opening a map by id (T13), so it can
+   attach programs that write shirudo's maps: the maps are frozen
+   against ``bpf()`` writes, not against programs. A upatch does what its author wrote,
    disabling enforcement included. Keys it vouched for stay admitted
    where a config lists them (U13). Tree publications require a
    non-revoked member of the active config's BPF signer set.
@@ -583,7 +583,8 @@ loader needs its metadata map, and ``BPF_MAP_CREATE`` needs runtime
 authority (``MapCreate``), as do filling and freezing the map
 (``MapWrite``) and the routes to an existing one (T13).
 The programs a verified loader loads run in kernel context, and both
-hooks admit calls whose ``kernel`` argument is set.
+hooks admit calls whose ``kernel`` argument is set, but for
+``BPF_MAP_GET_FD_BY_ID`` (T13).
 
 A modified loader, one signed by a foreign key, or one whose certificate
 the keyring does not hold fails in the kernel's signature check, before
@@ -1667,6 +1668,13 @@ descriptor. A process whose executable is not on the runtime image
 therefore neither reads nor drains the maps, and reads the identity
 only through a runtime command such as ``shirudo status``.
 
+A signed loader, or the test-run program of a load, runs its ``bpf()``
+calls in kernel context, in the shirudo task that ``lsm/bpf_map``
+admits. Of the routes to a descriptor, ``bpf_sys_bpf()`` offers it only
+``BPF_MAP_GET_FD_BY_ID``, and ``lsm/bpf`` refuses that command from
+kernel context (``ObjGet``). A upatch, an imported one included, opens
+no map by id, shirudo's policy maps among them.
+
 The boundary is the command interface: root can run the runtime binary,
 and ``shirudo upatch map`` drains a serializer unless ``--peek`` is
 given (R2).
@@ -1677,7 +1685,7 @@ given (R2).
 :Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open``
 :Refusal: ``EACCES`` from ``bpf()`` and from opening a pin
 :Counters: ``ObjGet``, ``MapFdWrite``, ``MapWrite``, ``ProgRun``
-:Tests: ``t6107``, ``t6108``, ``t6109``, ``t6110``
+:Tests: ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
 :Residual: R2
 
 T14 Substituting the TPM
@@ -2050,7 +2058,8 @@ R17 Telemetry has no proof of origin
 
 R18 BPF outside the gates
    ``lsm/bpf`` and ``lsm/bpf_prog_load`` admit every call whose
-   ``kernel`` argument is set. That includes in-kernel light skeletons
+   ``kernel`` argument is set, but for ``BPF_MAP_GET_FD_BY_ID``
+   (T13). That includes in-kernel light skeletons
    loaded through ``kern_sys_bpf()``, such as the ``bpf_preload`` module,
    which a signed module can bring in (A4). Classic BPF, for seccomp
    filters and ``SO_ATTACH_FILTER``, does not use ``bpf()``. Program
