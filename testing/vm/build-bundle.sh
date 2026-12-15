@@ -19,8 +19,13 @@ RUNTIME_CACHE_DIR="${TEST_VM_RUNTIME_CACHE_DIR:-${WORK_DIR}/cache/runtime}"
 LIBGUESTFS_KERNEL_CACHE="${WORK_DIR}/cache/libguestfs/ubuntu"
 UBUNTU_CODENAME="${TEST_VM_UBUNTU_CODENAME:-resolute}"
 PACKAGE_FILE="$REPO_ROOT/testing/vm/runtime-packages"
-DEFAULT_ROOTFS_URL="https://cloud-images.ubuntu.com/releases/server/26.04/release/ubuntu-26.04-server-cloudimg-${TEST_VM_ARCH_DEB}.img"
-ROOTFS_SUMS_URL="https://cloud-images.ubuntu.com/releases/server/26.04/release/SHA256SUMS"
+# A dated release of the Ubuntu 26.04 cloud image. vm/arch.sh holds the
+# SHA-256 of each architecture's image in it. The release/ directory
+# moves to every new build, and the libssl that t9115 holds the build ID
+# of moves with it: take a new release here and in vm/arch.sh when t9115
+# takes its libssl.
+ROOTFS_RELEASE=release-20261212
+DEFAULT_ROOTFS_URL="https://cloud-images.ubuntu.com/releases/server/26.04/${ROOTFS_RELEASE}/ubuntu-26.04-server-cloudimg-${TEST_VM_ARCH_DEB}.img"
 ROOTFS_URL="${TEST_VM_ROOTFS_URL:-$DEFAULT_ROOTFS_URL}"
 ROOTFS_SHA256="${TEST_VM_ROOTFS_SHA256:-}"
 ROOTFS_NAME="ubuntu-26.04-server-cloudimg-${TEST_VM_ARCH_DEB}.img"
@@ -298,26 +303,14 @@ check_libguestfs_host
 
 resolve_rootfs()
 {
-	local sums expected actual tmp
+	local expected actual tmp
 	mkdir -p "$(dirname "$ROOTFS_CACHE")"
 	if [[ -n "$ROOTFS_SHA256" ]]; then
 		expected="${ROOTFS_SHA256,,}"
 	elif [[ "$ROOTFS_URL" != "$DEFAULT_ROOTFS_URL" ]]; then
 		die "a custom TEST_VM_ROOTFS_URL requires TEST_VM_ROOTFS_SHA256"
 	else
-		sums="${ROOTFS_CACHE}.SHA256SUMS"
-		if curl -fsSL --connect-timeout 30 --retry 3 --output "$sums" \
-			"$ROOTFS_SUMS_URL"; then
-			expected="$(awk -v name="*$ROOTFS_NAME" '$2 == name {print $1; exit}' "$sums")"
-		elif [[ -s "$ROOTFS_CACHE" && -s "${ROOTFS_CACHE}.sha256" ]]; then
-			# The cache holds only an image that a SHA256SUMS of the
-			# release vouched for, and the digest it vouched with.
-			expected="$(cat "${ROOTFS_CACHE}.sha256")"
-			log "could not fetch $ROOTFS_SUMS_URL; using the cached rootfs it last vouched for"
-		else
-			die "could not fetch $ROOTFS_SUMS_URL"
-		fi
-		rm -f -- "$sums"
+		expected="$TEST_VM_ARCH_ROOTFS_SHA256"
 	fi
 	[[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] ||
 		die "could not determine a valid SHA-256 for $ROOTFS_NAME"
@@ -335,14 +328,6 @@ resolve_rootfs()
 			die "downloaded rootfs SHA-256 mismatch"
 		}
 		mv -- "$tmp" "$ROOTFS_CACHE"
-	fi
-	# A custom image shares the cache path but is no fallback for the
-	# release's.
-	if [[ "$ROOTFS_URL" == "$DEFAULT_ROOTFS_URL" ]]; then
-		printf '%s\n' "$expected" >"${ROOTFS_CACHE}.sha256.tmp"
-		mv -- "${ROOTFS_CACHE}.sha256.tmp" "${ROOTFS_CACHE}.sha256"
-	else
-		rm -f -- "${ROOTFS_CACHE}.sha256"
 	fi
 	ROOTFS_DIGEST="$expected"
 }
