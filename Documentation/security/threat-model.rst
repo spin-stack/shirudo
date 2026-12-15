@@ -204,7 +204,10 @@ without the protection.
      - The target boots with Secure Boot from a signed, measured UKI
        whose initrd carries shirudo, its bootstrap settings and the
        runtime root hash, and systemd measures the ``enter-initrd`` and
-       ``leave-initrd`` phases into PCR 11.
+       ``leave-initrd`` phases into PCR 11. An initrd that
+       ``shirudo-gen-initrd --usr-image`` split carries shirudo in the
+       dm-verity image of its ``/usr``, and the image's root hash in
+       its archive.
      - ``init`` takes the runtime root hash from the initrd's
        ``/etc/shirudo/shirudo.conf``. The binding of the register to
        the initrd rests on the PCR 11 phase values.

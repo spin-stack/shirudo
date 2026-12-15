@@ -67,7 +67,8 @@ setup() {
 
 	# spatch opens libpython3.X.so by that name for the Python of its
 	# rules, and only the -dev package installs it.
-	set -- rpm coccinelle libpython3-dev
+	# t1014 splits an initrd with mkfs.erofs and cpio.
+	set -- rpm coccinelle libpython3-dev erofs-utils cpio
 	if [ "${COVERAGE:-0}" = 1 ]; then
 		set -- "$@" lcov
 	fi

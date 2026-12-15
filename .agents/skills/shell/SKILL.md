@@ -210,9 +210,11 @@ its traps, messages and exit status: start a script from it.
   sets up a throwaway machine is checked by the workflow that runs it.
   The `functional-tests` skill says how to write a test.
 - `t1007-test-vm-cli.sh` greps lines of `testing/vm/guest.sh` and
-  `testing/vm/run.sh` as they are written, and `t1006-gen-initrd-cli.sh`
-  checks the options of the initrd generator and installer: a change to
-  `testing/vm/` or `tools/gen-initrd/` runs both.
+  `testing/vm/run.sh` as they are written, `t1006-gen-initrd-cli.sh`
+  checks the options of the initrd generator and installer, and
+  `t1014-gen-initrd-usr-image.sh` the initrd it splits with
+  `--usr-image`: a change to `testing/vm/` or `tools/gen-initrd/` runs
+  all three.
 - For a script a page or a skill names, `git grep -n '<script>'
   Documentation .agents/skills` and follow the `docs` skill.
 

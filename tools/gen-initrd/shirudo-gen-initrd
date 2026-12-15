@@ -6,7 +6,8 @@
 # file system (Documentation/internals/boot-flow.rst): drive dracut with
 # the shirudo module, then check that the result holds what
 # shirudo-initrd.service needs and say what the kernel command line must
-# carry.
+# carry. With --usr-image the initrd's /usr goes to a dm-verity EROFS
+# image of its own, which shirudo-usr-init mounts at boot.
 
 set -euo pipefail
 
@@ -20,6 +21,9 @@ Regenerate the initrd of a kernel with shirudo inside, through dracut.
   --kver <release>       kernel release (default: the running kernel)
   --output <file>        initrd to write (default: dracut's for the release)
   --check [<file>]       only check an initrd, do not build one
+  --usr-image <file>     write the initrd's /usr to a dm-verity EROFS image
+                         at <file>, which the module's shirudo-usr-init
+                         mounts at boot; with --check, the image to check
   --print-cmdline        print the kernel parameters the initrd needs
   --cert <file>          primary certificate to embed (default: the installed one)
   --trusted-dir <dir>    further trusted certificates (default: trusted/ beside it)
@@ -51,11 +55,24 @@ say()
 CMDLINE_PARAM="bpf.keyring_unsealed=1 dm_verity.keyring_unsealed=1"
 MODULE_DIR_INSTALLED=/usr/lib/dracut/modules.d/90shirudo
 UNIT_INSTALLED=/usr/lib/systemd/system/shirudo-initrd.service
+# What shirudo-usr-init expects of the image: dm-verity format 1 over
+# blocks of 4096 bytes, sha256, no salt and no superblock, the hash tree
+# right after the EROFS image. The image has a fixed UUID, every file
+# owned by root and dated 0, and no extended attributes, which the
+# archive does not carry either, so that one tree gives one image.
+VERITY_BLOCK=4096
+VERITY_ARGS=(--no-superblock --format=1 --hash=sha256 --salt=-
+	     "--data-block-size=$VERITY_BLOCK"
+	     "--hash-block-size=$VERITY_BLOCK")
+EROFS_ARGS=(--quiet -b "$VERITY_BLOCK" -x -1 --all-root -T0
+	    -U00000000-0000-0000-0000-000000000000)
 
 kver=$(uname -r)
 output=
 check_only=0
 check_file=
+usr_image=
+usr_init=
 print_cmdline=0
 cert=
 trusted_dir=
@@ -78,6 +95,7 @@ while [ $# -gt 0 ]; do
 			check_file=$2; shift
 		fi
 		shift ;;
+	--usr-image) usr_image=${2:?}; shift 2 ;;
 	--print-cmdline) print_cmdline=1; shift ;;
 	--cert) cert=${2:?}; shift 2 ;;
 	--trusted-dir) trusted_dir=${2:?}; shift 2 ;;
@@ -111,16 +129,19 @@ default_output()
 	fi
 }
 
+need()
+{
+	command -v "$1" >/dev/null 2>&1 || die "$1 not found; install $2"
+}
+
 # The initrd holds the binary at the root's path, the certificate, the
 # unit and its enablement, and the libraries systemd-pcrextend loads to
-# measure the boot phases; lsinitrd lists the archive's members.
-check_initrd()
+# measure the boot phases. The listing names the members of the initrd
+# at img, one a line.
+check_members()
 {
-	local img=$1 listing missing=0 want
+	local img=$1 listing=$2 missing=0 want
 
-	command -v lsinitrd >/dev/null 2>&1 || die "lsinitrd not found; install dracut"
-	[ -s "$img" ] || die "no initrd at $img"
-	listing=$(lsinitrd "$img" 2>/dev/null) || die "lsinitrd cannot read $img"
 	for want in "etc/shirudo/keys/cert.der" \
 		    "etc/shirudo/shirudo.conf" \
 		    "usr/lib/systemd/system/shirudo-initrd.service" \
@@ -147,16 +168,128 @@ check_initrd()
 	if ! grep -q -i -E -- 'tpm' <<<"$listing"; then
 		say "note: $img names nothing TPM-related; the kernel must have the TPM driver built in"
 	fi
-	[ "$missing" = 0 ] || die "$img is not a shirudo initrd; regenerate it"
+	[ "$missing" = 0 ]
+}
+
+# lsinitrd lists the archive's members.
+check_initrd()
+{
+	local img=$1 listing
+
+	need lsinitrd dracut
+	[ -s "$img" ] || die "no initrd at $img"
+	listing=$(lsinitrd "$img" 2>/dev/null) || die "lsinitrd cannot read $img"
+	if ! check_members "$img" "$listing"; then
+		if grep -q -E -- '(^| )usr\.verity$' <<<"$listing"; then
+			say "$img keeps its /usr in an image; name it with --usr-image"
+		fi
+		die "$img is not a shirudo initrd; regenerate it"
+	fi
 	say "$img holds shirudo, the certificate and shirudo-initrd.service"
 }
 
+# usr.verity holds what shirudo-usr-init maps the image with, a line each
+# in this order.
+USR_VERITY_RE=$'^data_blocks=([1-9][0-9]*)\nroot_hash=([0-9a-f]{64})$'
+
+unpack()
+{
+	(cd "$2" && cpio -idm --quiet) <"$1"
+}
+
+# A split initrd: an uncompressed archive whose /usr is an empty mount
+# point and whose /init is shirudo-usr-init, and the image of /usr, which
+# must match the root hash of the archive's usr.verity. The members
+# check_members looks for come from both.
+check_split_initrd()
+{
+	local img=$1 image=$2 root=$tmp/check params blocks hash listing
+
+	need cpio cpio
+	need veritysetup cryptsetup
+	need fsck.erofs erofs-utils
+	[ -s "$img" ] || die "no initrd at $img"
+	[ -s "$image" ] || die "no /usr image at $image"
+	mkdir "$root"
+	unpack "$img" "$root" ||
+		die "cpio cannot read $img; a split initrd is an uncompressed archive"
+	[ -f "$root/usr.verity" ] || die "$img has no usr.verity; it keeps its /usr"
+	params=$(cat "$root/usr.verity")
+	[[ $params =~ $USR_VERITY_RE ]] ||
+		die "$img: usr.verity is not data_blocks=<blocks> and root_hash=<64 hex digits>"
+	blocks=${BASH_REMATCH[1]}
+	hash=${BASH_REMATCH[2]}
+	[ -d "$root/usr" ] && [ -z "$(ls -A "$root/usr")" ] ||
+		die "$img: /usr is not an empty mount point"
+	[ -f "$root/init" ] && [ ! -L "$root/init" ] && [ -x "$root/init" ] ||
+		die "$img: /init is not shirudo-usr-init"
+	veritysetup verify "${VERITY_ARGS[@]}" --data-blocks="$blocks" \
+		--hash-offset=$((blocks * VERITY_BLOCK)) "$image" "$image" "$hash" ||
+		die "$image does not match root hash $hash of $img"
+	fsck.erofs --extract="$root/usr" "$image" >/dev/null ||
+		die "fsck.erofs cannot read $image"
+	listing=$(cd "$root" && find . -mindepth 1 -printf '%P\n')
+	check_members "$img with $image" "$listing" ||
+		die "$img with $image is not a shirudo initrd; regenerate it"
+	grep -q -x -- usr/lib/systemd/systemd <<<"$listing" ||
+		die "missing from $image: lib/systemd/systemd, which shirudo-usr-init executes"
+	say "$img holds shirudo, the certificate and shirudo-initrd.service, and $image its /usr, root hash $hash"
+}
+
+# The archive dracut wrote uncompressed at raw becomes the root at
+# --output, and its /usr the image at --usr-image. Like the image, the
+# archive is the same for the same tree: its members are sorted, owned by
+# root and dated 0.
+split_initrd()
+{
+	local raw=$1 root=$tmp/root image=$tmp/usr.img size blocks hash
+
+	mkdir "$root"
+	unpack "$raw" "$root" || die "cpio cannot unpack the archive dracut wrote"
+	[ "$(readlink "$root/init")" = usr/lib/systemd/systemd ] ||
+		die "the initrd's /init is not usr/lib/systemd/systemd, which shirudo-usr-init executes"
+	mkfs.erofs "${EROFS_ARGS[@]}" "$image" "$root/usr" ||
+		die "mkfs.erofs cannot build the image of /usr"
+	size=$(stat -c %s "$image")
+	[ $((size % VERITY_BLOCK)) = 0 ] ||
+		die "mkfs.erofs wrote $size bytes, not whole blocks of $VERITY_BLOCK"
+	blocks=$((size / VERITY_BLOCK))
+	hash=$(veritysetup format "${VERITY_ARGS[@]}" --data-blocks="$blocks" \
+		--hash-offset="$size" "$image" "$image" |
+		sed -n 's/^Root hash:[[:space:]]*//p') ||
+		die "veritysetup cannot build the hash tree of $image"
+	[[ $hash =~ ^[0-9a-f]{64}$ ]] || die "veritysetup printed no root hash"
+	rm -rf "${root:?}/usr" "$root/init"
+	mkdir -m 0755 "$root/usr"
+	install -m 0755 "$usr_init" "$root/init"
+	printf 'data_blocks=%s\nroot_hash=%s\n' "$blocks" "$hash" >"$root/usr.verity"
+	chmod 0644 "$root/usr.verity"
+	find "$root" -exec touch -h -d @0 {} +
+	(cd "$root" && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort |
+		cpio -o -H newc -R 0:0 --reproducible --quiet) >"$tmp/root.cpio" ||
+		die "cpio cannot pack the root"
+	mv -f "$image" "$usr_image"
+	mv -f "$tmp/root.cpio" "$output"
+}
+
+tmp=
+trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+tmp=$(mktemp -d)
+
 if [ "$check_only" = 1 ]; then
-	check_initrd "${check_file:-${output:-$(default_output)}}"
+	check_file=${check_file:-${output:-$(default_output)}}
+	if [ -n "$usr_image" ]; then
+		check_split_initrd "$check_file" "$usr_image"
+	else
+		check_initrd "$check_file"
+	fi
 	exit 0
 fi
 
 # Without --output the initrd replaces the one this host boots.
+[ -n "$output" ] || [ -z "$usr_image" ] ||
+	die "--usr-image needs --output; the host's own initrd keeps its /usr"
 [ -n "$output" ] || [ "$(id -u)" = 0 ] || die "run as root, or name an --output"
 command -v dracut >/dev/null 2>&1 ||
 	die "dracut not found; the production configuration needs a systemd initrd built by dracut"
@@ -173,6 +306,16 @@ else
 	[ -f "$MODULE_DIR_INSTALLED/module-setup.sh" ] ||
 		die "no dracut module at $MODULE_DIR_INSTALLED; install the shirudo-target package"
 	module_dir=
+fi
+
+# The init of a split initrd comes with the dracut module.
+if [ -n "$usr_image" ]; then
+	need mkfs.erofs erofs-utils
+	need fsck.erofs erofs-utils
+	need veritysetup cryptsetup
+	need cpio cpio
+	usr_init=${module_dir:-$MODULE_DIR_INSTALLED}/shirudo-usr-init
+	[ -x "$usr_init" ] || die "no $usr_init; make usr-init builds it"
 fi
 
 if [ -z "$unit" ] && [ ! -f "$UNIT_INSTALLED" ]; then
@@ -194,9 +337,6 @@ fi
 if [ -n "$binary" ] && [ -z "$binary_path" ]; then
 	die "--binary needs --binary-path, the path of that binary on the root file system"
 fi
-
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 
 # dracut takes modules only from the modules.d of its base directory. A
 # module from elsewhere goes into a private base that links the host's,
@@ -241,11 +381,20 @@ fi
 [ "$no_kernel" = 0 ] || args+=(--no-kernel)
 args+=("${conf_args[@]}" "${dracut_args[@]}")
 out=${output:-$(default_output)}
-[ -z "$output" ] || args+=("$output")
+if [ -n "$usr_image" ]; then
+	args+=(--no-compress --no-early-microcode "$tmp/initrd.cpio")
+elif [ -n "$output" ]; then
+	args+=("$output")
+fi
 
 say "running dracut for $kver"
 dracutbasedir=$dracut_base dracut "${args[@]}"
-check_initrd "$out"
+if [ -n "$usr_image" ]; then
+	split_initrd "$tmp/initrd.cpio"
+	check_split_initrd "$output" "$usr_image"
+else
+	check_initrd "$out"
+fi
 
 for parameter in $CMDLINE_PARAM; do
 	if ! grep -q -w -- "$parameter" /proc/cmdline 2>/dev/null; then

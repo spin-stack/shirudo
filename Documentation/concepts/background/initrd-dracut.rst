@@ -160,6 +160,37 @@ which systemd carries across the switch. On the root file system,
 ``shirudo.service`` runs ``init`` again from the verified runtime image
 and adopts what the initrd run recorded. See :doc:`/internals/boot-flow`.
 
+/usr in an image of its own
+---------------------------
+
+The kernel copies every file of the archive into memory before ``/init``
+runs, and most of a systemd initrd lies under ``/usr``.
+``shirudo-gen-initrd --usr-image`` moves that ``/usr`` to an EROFS image,
+followed by its dm-verity hash tree, which the machine attaches as a
+read-only virtio disk of serial ``usr``. The archive keeps the rest,
+uncompressed, and the file ``/usr.verity`` with the image's block count
+and the root hash of its tree. Its ``/init`` is ``shirudo-usr-init``, a
+static program from :src:`tools/gen-initrd/usr-init.c`, which:
+
+#. reads ``/usr.verity``;
+#. mounts ``/sys`` and devtmpfs on ``/dev``;
+#. waits about five seconds at most for the virtio disk of serial
+   ``usr``;
+#. maps it through dm-verity, as ``initrd-usr``, with raw
+   device-mapper ioctls;
+#. mounts the mapping on ``/usr``, read-only, as EROFS;
+#. executes ``/usr/lib/systemd/systemd`` with its own arguments and
+   environment.
+
+The kernel reads a block of the image only when a program reads it, and
+dm-verity checks it against the tree first: a block that does not match
+the root hash fails the read with ``EIO``. The root hash lives in the
+archive, so whatever authenticates the archive, the UKI's signature and
+its measurement, covers the image as well. When a step fails,
+``shirudo-usr-init`` prints one line to the console and exits, and the
+kernel panics. The kernel needs EROFS, dm-verity and virtio-blk built in,
+since nothing can load a module before ``/usr`` is mounted.
+
 Limits
 ------
 

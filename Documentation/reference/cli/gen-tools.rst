@@ -224,12 +224,14 @@ shirudo-gen-initrd
 .. code-block:: none
 
    shirudo-gen-initrd [--kver <release>] [--output <file>]
+                      [--usr-image <file>]
                       [--cert <certificate>] [--trusted-dir <dir>]
                       [--binary <file> --binary-path <path>]
                       [--unit <file>] [--bootstrap-conf <file>]
                       [--kmoddir <dir>] [--no-kernel] [--module-dir <dir>]
                       [-- <dracut-arguments>]
-   shirudo-gen-initrd --check [<file>] [--kver <release>] [--output <file>]
+   shirudo-gen-initrd --check [<file>] [--usr-image <file>]
+                      [--kver <release>] [--output <file>]
    shirudo-gen-initrd --print-cmdline
 
 Runs ``dracut --force --add shirudo`` for a kernel release, then checks
@@ -260,6 +262,35 @@ them the phase unit measures nothing and still succeeds. After a
 build, the script warns when the running kernel's command line lacks
 ``bpf.keyring_unsealed=1`` or ``dm_verity.keyring_unsealed=1``.
 
+``--usr-image``, which needs ``--output``, splits the initrd. dracut
+writes its archive uncompressed and without early microcode, and the
+script moves the archive's ``/usr`` to an EROFS image at the
+``--usr-image`` path, followed by its dm-verity hash tree: format 1,
+sha256, blocks of 4096 bytes, no salt and no superblock, the tree's first
+block right after the image's last. ``--output`` gets the rest of the
+archive, uncompressed, with an empty ``/usr``, ``shirudo-usr-init`` from
+the module's directory as ``/init`` and ``/usr.verity``, which holds the
+image's block count and the root hash of its tree:
+
+.. code-block:: none
+
+   data_blocks=<blocks of 4096 bytes in the EROFS image>
+   root_hash=<64 lowercase hexadecimal digits>
+
+The image has a fixed UUID, no extended attributes and every file owned
+by root and dated 0, and so do the archive's members, which are sorted:
+the same tree gives the same two files. The split needs ``mkfs.erofs``
+and ``fsck.erofs`` from erofs-utils, ``veritysetup`` and ``cpio``.
+:doc:`/concepts/background/initrd-dracut` says how such an initrd boots.
+
+``--check`` with ``--usr-image`` checks a split initrd. It unpacks the
+archive with ``cpio`` and fails unless ``/usr`` is empty, ``/init`` is a
+program and not a link, ``usr.verity`` has the form above,
+``veritysetup verify`` passes the image with that root hash,
+``fsck.erofs`` unpacks it, and the archive and the image together hold
+the members listed above. A check of a split archive without
+``--usr-image`` fails and names the option.
+
 .. list-table::
    :header-rows: 1
    :widths: 22 33 45
@@ -278,6 +309,10 @@ build, the script warns when the running kernel's command line lacks
    * - ``--check``
      - the ``--output`` path
      - Only check an initrd.
+   * - ``--usr-image``
+     - off
+     - Move the initrd's ``/usr`` to this dm-verity EROFS image. Needs
+       ``--output``. With ``--check``, the image of the initrd to check.
    * - ``--print-cmdline``
      - off
      - Print the kernel parameters the initrd needs and exit.

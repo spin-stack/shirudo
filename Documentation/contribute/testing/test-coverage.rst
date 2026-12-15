@@ -184,6 +184,13 @@ signed config image.
      - ``make target-deps`` refuses a tarball that does not match the
        recorded SHA-256, an unpinned tpm2-tss key, or a signature that
        does not verify
+   * - ``t1014-gen-initrd-usr-image``
+     - ``shirudo-gen-initrd --usr-image``: an archive without ``/usr``
+       content and with ``shirudo-usr-init`` as ``/init``, an image of
+       ``/usr`` that ``veritysetup verify`` passes with the root hash
+       and block count of ``usr.verity``, its hash tree right after the
+       EROFS image, the same two files from the same tree, and the check
+       of both, which refuses an image with one byte changed
 
 ``signing`` (2)
 ~~~~~~~~~~~~~~~
@@ -1432,7 +1439,7 @@ Coverage by area
      - ``t4002``, ``t4007``, ``t4102``, ``t5007``, ``t6114``, ``t6128``.
        Fuzz: ``eventlog``. Unit: ``eventlog``, ``io``
    * - Boot and initrd
-     - ``t1006``, ``t4002``, ``t4101``, ``t5006``, ``t5010``,
+     - ``t1006``, ``t1014``, ``t4002``, ``t4101``, ``t5006``, ``t5010``,
        ``t6115``, ``t6126``, ``t6157``. Unit: ``kernel_prereq``
    * - Config images
      - ``t4004``, ``t5001`` to ``t5008``, ``t5101`` to ``t5105``,
