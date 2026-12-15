@@ -282,7 +282,7 @@ shirudo-xdp-reconcile.service
    * - ``ExecStart``
      - ``@bindir@/shirudo upatch reconcile``
    * - ``After``
-     - ``shirudo.service`` and ``shirudo-handover.service``, whose
+     - ``shirudo.service`` and the initrd handover's unit, whose
        adoption of the initrd's eventlog record a reconcile waits for
    * - ``ConditionPathExists``
      - ``/run/shirudo/bpffs/lsm_link``, and not
