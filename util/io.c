@@ -124,6 +124,70 @@ int append_line(int fd, const char *path, const char *line, size_t len)
 	return ret;
 }
 
+bool is_child_name(const char *name)
+{
+	return name && *name && !strchr(name, '/') && strcmp(name, ".") &&
+	       strcmp(name, "..");
+}
+
+static int mount_id(int fd, __u64 *id)
+{
+	struct statx stx;
+
+	if (statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &stx))
+		return -errno;
+	if (!(stx.stx_mask & STATX_MNT_ID))
+		return -ENOSYS;
+	*id = stx.stx_mnt_id;
+	return 0;
+}
+
+/*
+ * A mount ID goes to another mount once its own is gone, but an open
+ * descriptor keeps its mount, so the IDs of two open descriptors tell
+ * their mounts apart. st_dev does not: a bind mount shares its source's.
+ */
+static int same_mount(int a, int b)
+{
+	__u64 id_a, id_b;
+	int ret;
+
+	ret = mount_id(a, &id_a);
+	if (!ret)
+		ret = mount_id(b, &id_b);
+	if (ret)
+		return ret;
+	return id_a == id_b ? 0 : -EXDEV;
+}
+
+/*
+ * A seccomp filter cannot read the mode in struct open_how, so one that
+ * guards modes, as systemd's RestrictSUIDSGID= does, answers openat2()
+ * with ENOSYS. A child name resolves through nothing but itself: with
+ * O_NOFOLLOW no link is followed, magic or not, and no ".." leads out
+ * of dirfd. What RESOLVE_NO_XDEV still refuses is a mount on the name,
+ * which the mount of the file opened shows.
+ */
+static int open_child_without_openat2(int dirfd, const char *name, int flags,
+				      mode_t mode, __u64 resolve)
+{
+	int fd, ret;
+
+	if (!is_child_name(name))
+		return -ENOSYS;
+	fd = openat(dirfd, name, flags | O_NOFOLLOW | O_CLOEXEC, mode);
+	if (fd < 0)
+		return -errno;
+	if (!(resolve & RESOLVE_NO_XDEV))
+		return fd;
+	ret = same_mount(dirfd, fd);
+	if (ret) {
+		close(fd);
+		return ret;
+	}
+	return fd;
+}
+
 /*
  * A path under a verified root resolves from its descriptor alone: no
  * symbolic link, no magic link and no step out of it, so nothing root
@@ -144,6 +208,9 @@ static int open_resolved(int dirfd, const char *rel, int flags, mode_t mode,
 	if (dirfd < 0 || !rel || !*rel || *rel == '/')
 		return -EINVAL;
 	fd = syscall(SYS_openat2, dirfd, rel, &how, sizeof(how));
+	if (fd < 0 && errno == ENOSYS)
+		return open_child_without_openat2(dirfd, rel, flags, mode,
+						  resolve);
 	return fd < 0 ? -errno : (int)fd;
 }
 
