@@ -268,7 +268,7 @@ shirudo-xdp-reconcile.service
    * - ``ExecStart``
      - ``/run/shirudo/runtime/usr/bin/shirudo upatch reconcile``
    * - ``After``
-     - ``shirudo.service`` and ``shirudo-handover.service``, whose
+     - ``shirudo.service`` and the initrd handover's unit, whose
        adoption of the initrd's eventlog record a reconcile waits for.
    * - ``ConditionPathIsMountPoint``
      - ``/run/shirudo/runtime``
