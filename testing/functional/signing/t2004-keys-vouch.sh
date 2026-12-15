@@ -112,6 +112,20 @@ test_expect_success 'a member other than the primary can vouch' '
 	$S keys --keys-dir "$W/keys" 2>/dev/null | grep -q "vouched by $fp_b"
 '
 
+test_expect_success 'keys shows what each member other than the primary may sign' '
+	$S keys --keys-dir "$W/keys" 2>/dev/null | grep -A3 "^  $fp_c" |
+		grep -qx "    scope none (any upatch, vouch, tree)" &&
+	$S keys --keys-dir "$W/keys" --json 2>/dev/null |
+		grep -q "\"fingerprint\":\"$fp_a\",[^}]*\"scope\":null}" &&
+	printf "upatch tls-*\nupatch !tls-debug\nupatch web\ntree\n" \
+		>"$W/keys/trusted/$fp_c.scope" &&
+	$S keys --keys-dir "$W/keys" 2>/dev/null | grep -A3 "^  $fp_c" |
+		grep -qx "    scope upatch tls-\* web; not tls-debug; vouch no; tree yes" &&
+	$S keys --keys-dir "$W/keys" --json 2>/dev/null | grep -qF \
+		"\"scope\":{\"upatch\":[\"tls-*\",\"web\"],\"upatch_denied\":[\"tls-debug\"],\"vouch\":false,\"tree\":true}" &&
+	rm "$W/keys/trusted/$fp_c.scope"
+'
+
 test_expect_success 'a certificate dropped in without a vouch is not a member' '
 	cp "$W/d/cert.der" "$W/keys/trusted/$fp_d.der" &&
 	./$H load "$W/keys" | grep -qx "n=3 revoked=0 unvouched=1" &&

@@ -2,8 +2,9 @@
 /*
  * Copyright (c) 2026 Authors of shirudo
  *
- * `shirudo-build keys vouch`: sign a vouch for another certificate, and
- * `keys check`: whether certificates hold the key a vouch takes.
+ * `shirudo-build keys vouch`: sign a vouch for another certificate,
+ * `keys check`: whether certificates hold the key a vouch takes, and
+ * `keys cert`: the certificate for a key the signing command holds.
  */
 
 #include <errno.h>
@@ -14,10 +15,14 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+
 #include <shirudo/misc.h>
 #include <shirudo/string.h>
 
 #include "bpm.h"
+#include "util/certgen.h"
 #include "util/crypto.h"
 #include "util/hex.h"
 #include "util/io.h"
@@ -35,6 +40,7 @@ enum vouch_opt {
 	VOUCH_OUTPUT,
 	VOUCH_KEYS_DIR,
 	VOUCH_KEY,
+	VOUCH_KEY_FD,
 	VOUCH_CERT,
 };
 
@@ -45,6 +51,8 @@ static const struct opt_spec vouch_opts[] = {
 		"read signing_key.pem and cert.der from <dir>" },
 	[VOUCH_KEY] = { "--key", 0, 0, "<signing_key.pem>",
 		"the signing key (overrides --keys-dir)" },
+	[VOUCH_KEY_FD] = { "--key-fd", 0, 0, "<n>",
+		"the signing key in PEM on inherited descriptor <n> (overrides --keys-dir)" },
 	[VOUCH_CERT] = { "--cert", 0, 0, "<cert.der>",
 		"the signing certificate (overrides --keys-dir)" },
 };
@@ -56,7 +64,7 @@ static const struct help_section vouch_sections[] = {
 static const struct help vouch_help = {
 	.usage	    = "shirudo keys vouch <cert.der> [-o <file>] "
 		      "[--keys-dir <dir>]\n"
-		      "                          [--key <signing_key.pem>] "
+		      "                          [--key <signing_key.pem> | --key-fd <n>] "
 		      "[--cert <cert.der>]",
 	.summary    = "Sign a vouch for another operator's certificate with "
 		      "this operator's key,\nfor `shirudo keys add --vouch` on "
@@ -85,6 +93,7 @@ int build_keys_vouch(int argc, const char **argv)
 {
 	const char *pkey = SIGNING_KEY_PATH, *cert = CERT_PATH;
 	const char *keys_dir_arg = NULL, *input = NULL, *output = NULL;
+	const char *key_fd = NULL;
 	__u8 *der = NULL, *own = NULL, *payload = NULL;
 	size_t der_sz = 0, own_sz = 0, payload_sz = 0;
 	struct sign_io io = {};
@@ -111,6 +120,10 @@ int build_keys_vouch(int argc, const char **argv)
 			pkey = p.value;
 			pkey_explicit = 1;
 			break;
+		case VOUCH_KEY_FD:
+			key_fd = p.value;
+			pkey_explicit = 1;
+			break;
 		case VOUCH_CERT:
 			cert = p.value;
 			cert_explicit = 1;
@@ -132,6 +145,11 @@ int build_keys_vouch(int argc, const char **argv)
 	if (!input) {
 		opt_usage(&p, "takes <cert.der>");
 		return EXIT_USAGE;
+	}
+	if (key_fd) {
+		ret = build_key_fd(&p, VOUCH_KEY, key_fd, &pkey);
+		if (ret)
+			return ret;
 	}
 	keys_dir = keys_dir_resolve(keys_dir_arg);
 	if (keys_dir) {
@@ -265,4 +283,170 @@ int build_keys_check(int argc, const char **argv)
 		return EXIT_USAGE;
 	}
 	return refused ? 1 : 0;
+}
+
+enum cert_opt {
+	CERT_OUTPUT,
+};
+
+static const struct opt_spec cert_opts[] = {
+	[CERT_OUTPUT] = { "--output", 'o', 0, "<cert.der>",
+		"where to write the certificate" },
+};
+
+static const struct help_section cert_sections[] = {
+	HELP_OPTIONS("options:", cert_opts),
+};
+
+static const struct help cert_help = {
+	.usage	    = "shirudo keys cert <public-key.der> -o <cert.der>",
+	.summary    = "Write the self-signed certificate genkey writes, for an "
+		      "ML-DSA-87 public key\n(SubjectPublicKeyInfo, DER) whose "
+		      "private key only " SIGN_COMMAND_ENV "\nsigns with. "
+		      "Prints the certificate's fingerprint.",
+	.sections   = cert_sections,
+	.n_sections = ARRAY_SIZE(cert_sections),
+};
+
+static EVP_PKEY *read_public_key(const char *path)
+{
+	EVP_PKEY *pub = NULL;
+	const __u8 *p;
+	size_t der_sz;
+	__u8 *der;
+	int ret;
+
+	ret = keys_read_der(path, &der, &der_sz);
+	if (ret) {
+		pr_err("keys cert: read %s: %s", path, strerror(-ret));
+		return NULL;
+	}
+	p = der;
+	if (der_sz <= LONG_MAX)
+		pub = d2i_PUBKEY(NULL, &p, (long)der_sz);
+	if (pub && p != der + der_sz) {
+		EVP_PKEY_free(pub);
+		pub = NULL;
+	}
+	if (!pub) {
+		pr_err("keys cert: %s is not a DER SubjectPublicKeyInfo", path);
+	} else if (!EVP_PKEY_is_a(pub, "ML-DSA-87")) {
+		pr_err("keys cert: %s is %s; shirudo accepts only ML-DSA-87",
+		       path, EVP_PKEY_get0_type_name(pub) ?: "unknown");
+		EVP_PKEY_free(pub);
+		pub = NULL;
+	}
+	xfree(der, der_sz);
+	return pub;
+}
+
+/*
+ * OpenSSL sets a certificate's algorithm identifiers and the encoding of
+ * its signature only when it signs, with a private key it holds. A
+ * throwaway ML-DSA-87 key gives c those fields as genkey's certificate
+ * has them; the signature the command makes over the same tbsCertificate
+ * then takes the place of the throwaway one, which has its length.
+ */
+static int sign_cert(X509 *c)
+{
+	EVP_PKEY *throwaway = EVP_PKEY_Q_keygen(NULL, NULL, "ML-DSA-87");
+	const ASN1_BIT_STRING *signature;
+	__u8 sig[MLDSA87_SIG_LEN];
+	__u8 *tbs = NULL;
+	int tbs_len, ret;
+
+	if (!throwaway)
+		return -ENOMEM;
+	ret = X509_sign(c, throwaway, NULL) ? 0 : -EIO;
+	EVP_PKEY_free(throwaway);
+	if (ret)
+		return ret;
+	tbs_len = i2d_re_X509_tbs(c, &tbs);
+	if (tbs_len <= 0)
+		return -EIO;
+	ret = sign_command_run(tbs, (size_t)tbs_len, sig);
+	OPENSSL_free(tbs);
+	if (ret)
+		return ret;
+	X509_get0_signature(&signature, NULL, c);
+	if (!ASN1_STRING_set((ASN1_STRING *)signature, sig, sizeof(sig)))
+		return -ENOMEM;
+	if (X509_verify(c, X509_get0_pubkey(c)) != 1) {
+		pr_err("keys cert: the signature %s wrote does not verify "
+		       "under the public key", SIGN_COMMAND_ENV);
+		return -EKEYREJECTED;
+	}
+	return 0;
+}
+
+int build_keys_cert(int argc, const char **argv)
+{
+	const char *input = NULL, *output = NULL;
+	__u8 sha[32], fp[32];
+	EVP_PKEY *pub = NULL;
+	struct opt_parser p;
+	__u8 *der = NULL;
+	X509 *c = NULL;
+	int der_len = 0;
+	char fp_hex[65];
+	int ret = 1, opt;
+
+	OPT_INIT(&p, "keys cert", cert_opts, &cert_help, argc, argv, 1);
+	for (opt = opt_next(&p); opt != OPT_END; opt = opt_next(&p)) {
+		switch (opt) {
+		case CERT_OUTPUT:
+			output = p.value;
+			break;
+		case OPT_ARG:
+			if (input) {
+				opt_usage(&p, "unexpected argument '%s'",
+					  p.value);
+				return EXIT_USAGE;
+			}
+			input = p.value;
+			break;
+		case OPT_DONE:
+			return 0;
+		default:
+			return EXIT_USAGE;
+		}
+	}
+	if (!input || !output) {
+		opt_usage(&p, "takes <public-key.der> and -o <cert.der>");
+		return EXIT_USAGE;
+	}
+	if (!sign_command()) {
+		pr_err("keys cert: set %s to the command that signs with the "
+		       "private key", SIGN_COMMAND_ENV);
+		return 1;
+	}
+	pub = read_public_key(input);
+	if (!pub)
+		return 1;
+	c = X509_new();
+	if (!c || certgen_fields(c, pub))
+		goto out;
+	ret = sign_cert(c);
+	if (ret) {
+		pr_err("keys cert: sign: %s", strerror(-ret));
+		goto out;
+	}
+	ret = -EIO;
+	der_len = i2d_X509(c, &der);
+	if (der_len <= 0 ||
+	    keys_digest_der(der, (size_t)der_len, sha, fp))
+		goto out;
+	ret = write_file(output, der, (size_t)der_len);
+	if (ret) {
+		pr_err("keys cert: write %s: %s", output, strerror(-ret));
+		goto out;
+	}
+	hex_encode(fp, 32, fp_hex);
+	pr_info("keys cert: wrote %s for %s", output, fp_hex);
+	printf("%s\n", fp_hex);
+out:
+	OPENSSL_free(der);
+	X509_free(c);
+	EVP_PKEY_free(pub);
+	return ret ? 1 : 0;
 }
