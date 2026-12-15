@@ -1014,7 +1014,8 @@ signed config image.
        and the report lists each upatch with its load and unload
        members, its attach points, the function of an ``fentry`` among
        them, the map of its serializer, whether
-       it runs a test-run program, and the helpers and kfuncs its
+       it runs a test-run program, whether its policy labels bind
+       shirudo's policy maps, and the helpers and kfuncs its
        programs call, each once and sorted, a kfunc whose BTF id the
        loader copies to a second call included. An index
        another key signed, a version it does not list, a manifest the

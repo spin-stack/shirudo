@@ -1065,15 +1065,17 @@ static void report_attach(struct json_emit *e, const struct prog_spec *spec)
 /*
  * Every program the signed attach metadata of the load at path names, by
  * role: the attach points, the maps the serializers read, and whether the
- * load runs a test-run program.
+ * load runs a test-run program. Then whether the load signs policy
+ * labels, which bind shirudo's pinned policy maps into it.
  */
 static int report_programs(struct json_emit *e, const char *path)
 {
+	__u32 metadata_len, labels_len, n;
 	struct prog_spec *specs = NULL;
-	__u32 metadata_len, n;
 	bool test_run = false;
 	struct upatch u = {};
 	const void *metadata;
+	bool policy_maps;
 	int ret;
 
 	ret = upatch_open(path, &u);
@@ -1101,6 +1103,8 @@ static int report_programs(struct json_emit *e, const char *path)
 	for (__u32 i = 0; i < n; i++)
 		test_run |= specs[i].role == UPATCH_PROG_ROLE_TEST_RUN;
 	json_kv_bool(e, "test_run", test_run);
+	policy_maps = upatch_signed_policy_labels(&u, &labels_len);
+	json_kv_bool(e, "policy_maps", policy_maps);
 	prog_specs_free(specs, u.hdr.nr_progs);
 	upatch_close(&u);
 	return ret;
