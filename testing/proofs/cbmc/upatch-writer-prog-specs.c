@@ -36,6 +36,18 @@ static void *metadata_realloc(void *ptr, size_t old_nmemb, size_t new_nmemb,
 #undef xstrndup
 #define xreallocarray metadata_realloc
 #endif
+/*
+ * struct uprobe_read holds two PATH_MAX buffers, which uprobe_source_open()
+ * below fills with "/" and "". At their real size the formula of every
+ * harness that includes this file outgrows 6 GB; the rest of package.c
+ * keeps the real PATH_MAX.
+ */
+#include <limits.h>
+#pragma push_macro("PATH_MAX")
+#undef PATH_MAX
+#define PATH_MAX 8
+#include "../../../tools/shirudo-build/uprobe-source.h"
+#pragma pop_macro("PATH_MAX")
 #include "../../../tools/shirudo-build/package.c"
 #if defined(KPROBE_OBJECTS) && LEN == 14
 #undef xreallocarray
