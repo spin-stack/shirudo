@@ -86,6 +86,9 @@ struct shape {
 #define XDP(digit, verdict) \
 	{ "xdp/" digit, "p", TAIL_SEC, verdict, UPATCH_PROG_ROLE_ATTACH, \
 	  UPATCH_ATTACH_XDP }
+#define TCX(dir, kind, digit, verdict) \
+	{ "tcx/" dir "/" digit, "p", TAIL_SEC, verdict, \
+	  UPATCH_PROG_ROLE_ATTACH, UPATCH_ATTACH_##kind }
 #define SERIALIZER(map, tail, verdict) \
 	{ "syscall", SERIALIZER_PREFIX map, tail, verdict, \
 	  UPATCH_PROG_ROLE_SERIALIZER }
@@ -147,6 +150,18 @@ static const struct {
 	{ 1, { XDP("9", EITHER) } },
 	{ 2, { XDP("1", EITHER), XDP("2", EITHER) } },
 	{ 2, { XDP("1", EITHER), XDP("1", EITHER) } },
+#elif defined(TCX_OBJECTS)
+	{ 1, { TCX("egress", TCX_EGRESS, "0", EITHER) } },
+	{ 1, { TCX("egress", TCX_EGRESS, "2", EITHER) } },
+	{ 1, { TCX("egress", TCX_EGRESS, "4", REFUSED) } },
+	{ 1, { TCX("ingress", TCX_INGRESS, "8", EITHER) } },
+	{ 1, { TCX("ingress", TCX_INGRESS, "9", EITHER) } },
+	{ 2, { TCX("egress", TCX_EGRESS, "1", EITHER),
+	       TCX("ingress", TCX_INGRESS, "1", EITHER) } },
+	{ 2, { XDP("2", EITHER), TCX("egress", TCX_EGRESS, "2", EITHER) } },
+	{ 1, { REFUSE("tcx/egress") } },
+	{ 1, { REFUSE("tcx/egress/") } },
+	{ 1, { REFUSE("tc") } },
 #elif defined(UPROBE_OBJECTS)
 	{ 1, { UPROBE(AT("uprobe", "f"), UPROBE, "f", 0, 20) } },
 	{ 1, { UPROBE(AT("uprobe.s", "fn+0x1f"), UPROBE, "fn", 31, 1) } },
@@ -478,7 +493,8 @@ static void *metadata_realloc(void *ptr, size_t old_nmemb, size_t new_nmemb,
 }
 #endif
 
-#if (defined(KPROBE_OBJECTS) && LEN == 14) || defined(XDP_OBJECTS)
+#if (defined(KPROBE_OBJECTS) && LEN == 14) || defined(XDP_OBJECTS) || \
+	defined(TCX_OBJECTS)
 /*
  * Re-store only a value proved equal, so the reader's attach branches and
  * allocation sizes depend on constants rather than reads of heap bytes.
@@ -627,6 +643,15 @@ static __u32 decimal(const char *digits)
 	return value;
 }
 
+static const char *device_prefix(__u32 kind)
+{
+	if (kind == UPATCH_ATTACH_TCX_INGRESS)
+		return "tcx/ingress/";
+	if (kind == UPATCH_ATTACH_TCX_EGRESS)
+		return "tcx/egress/";
+	return "xdp/";
+}
+
 static void read_back(const struct prog_spec *s, const char *sec,
 		      const char *name, const struct shape *shape,
 		      __u32 nth_uprobe)
@@ -637,9 +662,9 @@ static void read_back(const struct prog_spec *s, const char *sec,
 		__CPROVER_assert(!strcmp(s->map, name +
 					 strlen(SERIALIZER_PREFIX)),
 				 "the map the serializer names");
-	else if (s->kind == UPATCH_ATTACH_XDP)
+	else if (kind_on_device(s->kind))
 		__CPROVER_assert(s->device_classes ==
-				 decimal(sec + strlen("xdp/")),
+				 decimal(sec + strlen(device_prefix(s->kind))),
 				 "the device classes the section names");
 	else
 		__CPROVER_assert(!strcmp(s->target, shape->target) &&
@@ -689,7 +714,8 @@ void harness(void)
 			 "a table of the length the format gives");
 	/* As just shown, so that CBMC takes both for the constants they are. */
 	__CPROVER_assume(md && len == table_len());
-#if (defined(KPROBE_OBJECTS) && LEN == 14) || defined(XDP_OBJECTS)
+#if (defined(KPROBE_OBJECTS) && LEN == 14) || defined(XDP_OBJECTS) || \
+	defined(TCX_OBJECTS)
 	constant_metadata(md, nr_maps, len);
 #endif
 	ret = prog_specs_parse(md, len, nr_maps, NR_PROGS, &specs);
@@ -700,8 +726,10 @@ void harness(void)
 		read_back(&specs[i], obj.progs[i].sec, obj.progs[i].name,
 			  &shape[i], nr_uprobes);
 		nr_uprobes += kind_has_uprobe_target(shape[i].kind);
+		if (specs[i].kind != UPATCH_ATTACH_XDP)
+			continue;
 		__CPROVER_assert(!(classes & specs[i].device_classes),
-				 "no device class for two programs");
+				 "no device class for two XDP programs");
 		classes |= specs[i].device_classes;
 	}
 	prog_specs_free(specs, NR_PROGS);
