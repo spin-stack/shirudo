@@ -304,11 +304,6 @@ int seal_open_state_root(void)
 	return ret;
 }
 
-static bool is_child_name(const char *name)
-{
-	return name && *name && !strchr(name, '/') && strcmp(name, ".") && strcmp(name, "..");
-}
-
 int seal_open_child(int parent, const char *name, int flags)
 {
 	int fd, ret;
