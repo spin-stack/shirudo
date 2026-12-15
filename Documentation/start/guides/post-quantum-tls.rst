@@ -78,7 +78,7 @@ Install the web server
       target# apt-get update
       target# apt-get install -y --no-upgrade nginx ssl-cert
       target# dpkg-query -W libssl3t64 nginx
-      libssl3t64:amd64	3.5.5-1ubuntu3.7
+      libssl3t64:amd64	3.5.5-1ubuntu3.8
       nginx	1.28.3-2ubuntu1.14
 
    ``--no-upgrade`` keeps ``libssl3t64`` at the version the VM image
@@ -126,12 +126,12 @@ Build the package for the target's libssl
    .. code-block:: console
 
       target# readelf -n /usr/lib/x86_64-linux-gnu/libssl.so.3 | grep 'Build ID'
-          Build ID: 9512711d8b820c749301e4109ee03871a32a8404
+          Build ID: 4c487b8b84eb5ad27969aa0c9a49bf58b9730e84
       target# cp /usr/lib/x86_64-linux-gnu/libssl.so.3 /mnt/shirudo-out/
 
    The offsets defined at the beginning of
    :src:`upatches/tls-pqc-kex/tls-pqc-kex.bpf.c` match the
-   ``libssl3t64`` 3.5.5-1ubuntu3.7 build. A target running a different
+   ``libssl3t64`` 3.5.5-1ubuntu3.8 build. A target running a different
    build needs those offsets re-read from its binary before we sign
    anything, as :src:`upatches/tls-pqc-kex/README.md` describes. The
    builder signs the build ID into the package, but cannot verify the
