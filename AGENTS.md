@@ -217,8 +217,8 @@ one usually still compiles and passes tests.
   config upatch's map, or on its unload a frozen empty map, into a slot
   of its base's outer map; detach, other updates and corruption of BPF
   objects from userspace are denied by the LSM. In the `lsm/bpf` hook the `bool kernel` argument is the
-  discriminator: calls from inside a signed loader are allowed,
-  userspace calls are filtered.
+  discriminator: calls from inside a signed loader are allowed but
+  for `BPF_MAP_GET_FD_BY_ID`, userspace calls are filtered.
 - **The operator never touches the kernel keyring or the TPM; the
   target never touches the private key.**
 - **The bpf keyring is the trust anchor.** Every target requires the kernel

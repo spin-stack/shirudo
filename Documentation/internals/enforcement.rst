@@ -124,8 +124,8 @@ gets, keeps and loses the mark.
 
 The ``bpf()`` hooks have a second discriminator. ``lsm/bpf`` and
 ``lsm/bpf_prog_load`` receive ``bool kernel``, which is true for calls a
-signed loader makes from inside the kernel. Those calls are allowed;
-userspace calls are filtered.
+signed loader makes from inside the kernel. Those calls are allowed
+but for ``BPF_MAP_GET_FD_BY_ID``; userspace calls are filtered.
 
 No guard looks at the user ID, a capability or the path of the
 executable. Root has all of those, and a path can be replaced.
@@ -397,7 +397,8 @@ Hooks in bpf2
        another attach type than ``BPF_CGROUP_DEVICE``, to every caller. Map create, update and freeze, test run, link create, raw
        tracepoint open, object pin, object get, map and link fd by id,
        to a task without authority. Every unclassified command to every
-       caller. Allows every call with ``kernel`` true and the read-only
+       caller. With ``kernel`` true: map fd by id, to every caller.
+       Allows every other call with ``kernel`` true and the read-only
        commands: map lookups, ``GET_NEXT_ID``, ``PROG_GET_FD_BY_ID``,
        ``BTF_GET_FD_BY_ID``, ``OBJ_GET_INFO_BY_FD``, ``PROG_QUERY``,
        ``TASK_FD_QUERY``.
