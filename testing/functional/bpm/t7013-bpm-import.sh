@@ -6,9 +6,10 @@
 # A signed is imported with key B. The upatches keep A's payload sha256
 # and carry B's signature, cert.der and build-environment.json name B,
 # and the report lists each upatch with its members, attach points,
-# serializers, test-run program and the helpers and kfuncs its programs
-# call. A refusal exits 1, and a failure to run, a registry out of reach
-# or a namespace without an index, exits 3. An index signed by another
+# serializers, test-run program, whether it binds shirudo's policy maps
+# and the helpers and kfuncs its programs call. A refusal exits 1, and a
+# failure to run, a registry out of reach or a namespace without an
+# index, exits 3. An index signed by another
 # key, a version the index does not list, a manifest other than the
 # pinned one, a cert.der other than --signer-cert, one upatch signed by
 # another key, a header name other than the signed one, a upatch
@@ -67,11 +68,13 @@ done
 mkdir -p "$WORK/pkg"
 ln -s "$REPO/vendor" "$WORK/pkg/vendor"
 ln -s "$REPO/bpf" "$WORK/pkg/bpf"
+# t7013-a signs a policy label, so its load binds shirudo's policy maps.
 cat >"$WORK/pkg/t7013-a.bpf.c" <<'BPF'
 // SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
+#include "policy.h"
 
 char _license[] SEC("license") = "Dual BSD/GPL";
 
@@ -147,6 +150,11 @@ name = "t7013"
 
 [[upatches]]
 source = "t7013-a.bpf.c"
+
+[[upatches.policy]]
+id = "t7013"
+bit = 0x1
+paths = ["/nonexistent/t7013"]
 
 [[upatches]]
 source = "t7013-b.bpf.c"
@@ -531,6 +539,16 @@ test_expect_success 'the report names the members, serializers and test run of e
 	            check=True, capture_output=True).stdout)
 	        assert (info["type"], info["signed_name"]) == (kind, u["name"]), \
 	            (u, info)
+	PY
+'
+
+test_expect_success 'the report says which upatch binds the policy maps' '
+	python3 - "$WORK/imported.json" <<-\PY
+	import json, sys
+	r = json.load(open(sys.argv[1]))
+	want = {"t7013-a": True, "t7013-b": False}
+	for u in r["upatches"]:
+	    assert u["policy_maps"] is want[u["name"]], u
 	PY
 '
 
