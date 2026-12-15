@@ -428,9 +428,12 @@ every verdict, ``tampered`` included. Parse ``.status`` of
        ``bpm tree show``
      - 0; 1 on failure and for a usage error; 127 when the helper is
        missing.
-   * - ``bpm push``, ``bpm import``, ``bpm index list``
+   * - ``bpm push``
      - 0; 1 on failure; 2 for a usage error; 127 when the helper is
        missing.
+   * - ``bpm import``, ``bpm index list``
+     - 0; 1 when they refuse what the registry serves; 2 for a usage
+       error; 3 on any other failure; 127 when the helper is missing.
    * - ``image`` without a subcommand
      - 2.
    * - ``image update``, ``image stage``

@@ -7,13 +7,20 @@
 # and carry B's signature, cert.der and build-environment.json name B,
 # and the report lists each upatch with its members, attach points,
 # serializers, test-run program and the helpers and kfuncs its programs
-# call. An index signed by another key, a manifest other than the pinned
-# one, a cert.der other than --signer-cert, one upatch signed by another
-# key, a header name other than the signed one, a upatch without a signed
-# name, two upatches of one signed name, a upatch that calls a helper
-# bpf.h does not name and one that calls a kfunc its loader looks up by
-# no name are refused, and nothing is written for them; so is a --report
-# that is the file -o names. bpm index list prints the entries of A's
+# call. A refusal exits 1, and a failure to run, a registry out of reach
+# or a namespace without an index, exits 3. An index signed by another
+# key, a version the index does not list, a manifest other than the
+# pinned one, a cert.der other than --signer-cert, one upatch signed by
+# another key, a header name other than the signed one, a upatch
+# without a signed name, two upatches of one signed name, a upatch that
+# calls a helper bpf.h does not name and one that calls a kfunc its
+# loader looks up by no name are refused, and nothing is written for
+# them; so is a --report
+# that is the file -o names, and so is a package the index pins whose
+# archive holds two members on one path, a symbolic link, a member out
+# of its directory, its directory named without its '/' or more members
+# than a package holds. An --index-cert that cannot be read exits 3.
+# bpm index list prints the entries of A's
 # index once it verifies against A's certificate, and nothing for another
 # certificate or an index without a signature. Where systemd runs, an
 # import as a service with RestrictSUIDSGID=yes, whose seccomp filter
@@ -209,6 +216,8 @@ while [ ! -e "$WORK/ready" ]; do
 	sleep .05
 done
 REGISTRY="127.0.0.1:$PORT"
+# A port nothing listens on once the probe that took it is gone.
+UNREACHABLE=127.0.0.1:$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 
 # $1 the package, $2 the namespace, $3 the keys of its index. Prints the
 # manifest digest.
@@ -267,6 +276,55 @@ for mode in foreign header-name split twin; do
 		test_skip_all "cannot repack the package ($mode)"
 done
 
+# $1 publisher A's package, $2 the package to write, $3 what its archive
+# holds that A's does not. bpm push reads only build-environment.json and
+# cert.der, so it publishes each.
+malform() {
+	python3 - "$@" <<'PY'
+import gzip, io, sys, tarfile
+src_path, out_path, mode = sys.argv[1:4]
+src = tarfile.open(src_path)
+root = "t7013-1.0.0"
+members = [m for m in src.getmembers() if m.name.rstrip("/") != root]
+buf = io.BytesIO()
+
+def add(out, name, body=b"", kind=tarfile.REGTYPE, link=""):
+    t = tarfile.TarInfo(name)
+    t.type, t.linkname, t.size = kind, link, len(body)
+    out.addfile(t, io.BytesIO(body) if kind == tarfile.REGTYPE else None)
+
+with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as out:
+    add(out, root, kind=tarfile.DIRTYPE)
+    for m in members:
+        data = src.extractfile(m).read() if m.isfile() else None
+        out.addfile(m, io.BytesIO(data) if data is not None else None)
+        if mode == "twice" and m.name == root + "/Beefile":
+            out.addfile(m, io.BytesIO(data))
+    if mode == "below":
+        add(out, root + "/Beefile/x", b"x")
+    if mode == "symlink":
+        add(out, root + "/link", kind=tarfile.SYMTYPE, link="/etc/passwd")
+    if mode == "dotdot":
+        add(out, root + "/upatches/../../escape", b"x")
+    if mode == "many":
+        for i in range(4096 - len(members)):
+            add(out, "%s/f%04d" % (root, i))
+raw = bytearray(buf.getvalue())
+if mode == "bare-root":
+    # tarfile ends a directory's name with "/"; the header is set back.
+    raw[:100] = root.encode().ljust(100, b"\0")
+    raw[148:156] = b" " * 8
+    raw[148:156] = b"%06o\0 " % sum(raw[:512])
+with gzip.open(out_path, "wb") as f:
+    f.write(raw)
+PY
+}
+
+for mode in twice below symlink dotdot bare-root many; do
+	malform "$WORK/a/$PKG.bee" "$WORK/$mode.bee" "$mode" ||
+		test_skip_all "cannot write the package ($mode)"
+done
+
 DIGEST=$(push "$WORK/a/$PKG.bee" ns publisher)
 DIGEST_OTHER_INDEX=$(push "$WORK/a/$PKG.bee" ns-other-index other)
 DIGEST_OTHER_CERT=$(push "$WORK/c/$PKG.bee" ns-other-cert publisher)
@@ -281,6 +339,11 @@ DIGEST_KFUNC=$(push "$WORK/kfunc/$PKG.bee" ns-kfunc publisher)
 	[ -n "$DIGEST_HEADER_NAME" ] && [ -n "$DIGEST_SPLIT" ] &&
 	[ -n "$DIGEST_TWIN" ] && [ -n "$DIGEST_HELPER" ] &&
 	[ -n "$DIGEST_KFUNC" ] || test_skip_all "bpm push failed"
+for mode in twice below symlink dotdot bare-root many; do
+	d=$(push "$WORK/$mode.bee" "ns-$mode" publisher)
+	[ -n "$d" ] || test_skip_all "bpm push failed ($mode)"
+	echo "$d" >"$WORK/$mode.digest"
+done
 
 # ns-unsigned holds the index of ns without its signature layer.
 cp -R "$REG/ns" "$REG/ns-unsigned" &&
@@ -293,12 +356,15 @@ PY
 	test_skip_all "cannot strip the signature of the index"
 
 # $1 the namespace, $2 the digest, $3 the output stem; the rest goes on.
+# A case sets VERSION, INDEX_CERT or REGISTRY to import from elsewhere.
+VERSION=1.0.0
+INDEX_CERT="$WORK/publisher/cert.der"
 import() {
 	ns=$1 digest=$2 out=$3
 	shift 3
-	"$S" bpm import "oci://$REGISTRY/$ns/t7013:1.0.0" \
+	"$S" bpm import "oci://$REGISTRY/$ns/t7013:$VERSION" \
 		--package-digest "$digest" \
-		--index-cert "$WORK/publisher/cert.der" \
+		--index-cert "$INDEX_CERT" \
 		--signer-cert "$WORK/publisher/cert.der" \
 		--keys-dir "$WORK/install" -o "$WORK/$out.bee" \
 		--report "$WORK/$out.json" "$@"
@@ -339,13 +405,22 @@ cms_verify() {
 		-purpose any -out /dev/null 2>/dev/null
 }
 
-# A refused import writes neither the package nor the report.
-refused() {
-	! import "$@" >/dev/null 2>"$WORK/$3.err" &&
-	cat "$WORK/$3.err" >&2 &&
+# $1 the exit status; the rest goes to import. An import that fails
+# writes neither the package nor the report.
+import_fails() {
+	want=$1
+	shift
+	import "$@" >/dev/null 2>"$WORK/$3.err"
+	status=$?
+	cat "$WORK/$3.err" >&2
+	[ "$status" -eq "$want" ] &&
 	grep -q "nothing was imported" "$WORK/$3.err" &&
 	test ! -e "$WORK/$3.bee" && test ! -e "$WORK/$3.json" &&
 	! ls "$WORK/$3".bee.* "$WORK/$3".json.* 2>/dev/null
+}
+
+refused() {
+	import_fails 1 "$@"
 }
 
 test_expect_success 'bpm import signs the package of another publisher again' '
@@ -477,6 +552,13 @@ test_expect_success 'bpm import refuses an index another key signed' '
 	grep -q "index is not signed by" "$WORK/other-index.err"
 '
 
+test_expect_success 'bpm import refuses a version the index does not list' '
+	VERSION=9.9.9 &&
+	refused ns "$DIGEST" unlisted &&
+	grep -q "the repository index lists no ns/t7013 at version 9.9.9" \
+		"$WORK/unlisted.err"
+'
+
 test_expect_success 'bpm import refuses a manifest the index does not pin' '
 	refused ns "sha256:$(printf "%064d" 0)" other-manifest &&
 	grep -q "lists manifest $DIGEST" "$WORK/other-manifest.err"
@@ -536,6 +618,54 @@ test_expect_success 'bpm import refuses a --report that is the file -o names' '
 	test ! -e "$WORK/same.bee" && ! ls "$WORK"/same.bee.* 2>/dev/null
 '
 
+# $1 what the archive holds; the rest are what bpm says of it.
+archive_refused() {
+	mode=$1
+	shift
+	refused "ns-$mode" "$(cat "$WORK/$mode.digest")" "$mode-import" &&
+	for said in "$@"; do
+		grep -qF "$said" "$WORK/$mode-import.err" || return 1
+	done
+}
+
+test_expect_success 'bpm import refuses a package with two members on one path' '
+	archive_refused twice \
+		"the package members Beefile and Beefile extract to one path" &&
+	archive_refused below \
+		"the package members Beefile and Beefile/x extract to one path"
+'
+
+test_expect_success 'bpm import refuses a package with a symbolic link' '
+	archive_refused symlink \
+		"holds a member bpm does not extract: Operation not permitted"
+'
+
+test_expect_success 'bpm import refuses a package with a member out of its directory' '
+	archive_refused dotdot \
+		"holds a member bpm does not extract: Invalid argument"
+'
+
+test_expect_success 'bpm import refuses a package whose directory is named without its /' '
+	archive_refused bare-root \
+		"the package is not one bpm extracts: Invalid argument"
+'
+
+test_expect_success 'bpm import refuses a package of more members than a package holds' '
+	archive_refused many "the package is not one bpm extracts: File too large"
+'
+
+test_expect_success 'bpm import fails with 3 where the registry does not answer' '
+	REGISTRY=$UNREACHABLE &&
+	import_fails 3 ns "$DIGEST" unreachable
+'
+
+test_expect_success 'bpm import fails with 3 for an --index-cert it cannot read' '
+	INDEX_CERT="$WORK/absent.der" &&
+	import_fails 3 ns "$DIGEST" absent-index-cert &&
+	grep -q "cannot read the certificate $WORK/absent.der" \
+		"$WORK/absent-index-cert.err"
+'
+
 test_expect_success 'bpm import signs with the key on a descriptor' '
 	mkdir "$WORK/certonly" &&
 	cp "$WORK/install/cert.der" "$WORK/certonly/cert.der" &&
@@ -558,14 +688,14 @@ index_list() {
 	"$S" bpm index list "oci://$REGISTRY/$ns" --index-cert "$cert" "$@"
 }
 
-# $1 the namespace, $2 the certificate, $3 what the refusal says. A
-# refused listing exits 1 and prints nothing on standard output.
-index_refused() {
-	index_list "$1" "$2" >"$WORK/list.out" 2>"$WORK/list.err"
+# $1 the exit status, $2 the namespace, $3 the certificate, $4 what the
+# message says. A listing that fails prints nothing on standard output.
+index_fails() {
+	index_list "$2" "$3" >"$WORK/list.out" 2>"$WORK/list.err"
 	status=$?
 	cat "$WORK/list.err" >&2
-	[ "$status" -eq 1 ] && test ! -s "$WORK/list.out" &&
-	grep -q "$3" "$WORK/list.err"
+	[ "$status" -eq "$1" ] && test ! -s "$WORK/list.out" &&
+	grep -q "$4" "$WORK/list.err"
 }
 
 test_expect_success 'bpm index list prints the entries of the index the certificate signed' '
@@ -593,17 +723,22 @@ test_expect_success 'bpm index list prints the entries of the index the certific
 '
 
 test_expect_success 'bpm index list refuses an index another certificate is given for' '
-	index_refused ns "$WORK/other/cert.der" "index is not signed by"
+	index_fails 1 ns "$WORK/other/cert.der" "index is not signed by"
 '
 
 test_expect_success 'bpm index list refuses an index without a signature' '
-	index_refused ns-unsigned "$WORK/publisher/cert.der" \
+	index_fails 1 ns-unsigned "$WORK/publisher/cert.der" \
 		"does not hold one index document and one signature"
 '
 
-test_expect_success 'bpm index list refuses a namespace without an index' '
-	index_refused absent "$WORK/publisher/cert.der" \
+test_expect_success 'bpm index list fails with 3 on a namespace without an index' '
+	index_fails 3 absent "$WORK/publisher/cert.der" \
 		"absent/bpm-index:stable does not exist"
+'
+
+test_expect_success 'bpm index list fails with 3 where the registry does not answer' '
+	REGISTRY=$UNREACHABLE &&
+	index_fails 3 ns "$WORK/publisher/cert.der" "bpm index list: "
 '
 
 test_expect_success 'bpm index list takes a namespace and --index-cert' '
