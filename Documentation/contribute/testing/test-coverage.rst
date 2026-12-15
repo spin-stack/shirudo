@@ -1015,22 +1015,20 @@ signed config image.
        ``cert.der`` other than ``--signer-cert``, one upatch another key
        signed, a header name other than the signed one, a upatch without
        a signed name, two upatches of one signed name, a upatch that
-       calls helper 9999 and one whose kfunc call has no relocation are
-       refused,
+       calls helper 9999, one whose kfunc call has no relocation, and a
+       package whose archive holds ``Beefile`` twice, a member below
+       ``Beefile``, a symbolic link, a member out of its directory, its
+       directory named without its ``/``, or 4096 members and an entry
+       for its directory are refused with exit status 1,
        with neither package nor report written, and so is a ``--report``
-       that is the file ``-o`` names. So, with exit status 1, is a
-       pinned package whose archive holds ``Beefile`` twice, a member
-       below ``Beefile``, a symbolic link, a member out of its
-       directory, its directory named without its ``/``, or 4096
-       members and an entry for its directory; an ``--index-cert`` that
-       cannot be read exits 3. With
-       ``--key-fd`` and a keys
+       that is the file ``-o`` names. With ``--key-fd`` and a keys
        directory that holds only ``cert.der`` it signs as well. ``bpm
        index list`` prints the entries and ``generated_at`` of the index
        ``--index-cert`` signed. With nothing on standard output, it exits
        1 for another certificate and an index without its signature, and
        3 for a namespace without an index and, as ``bpm import`` does, for
-       a registry that does not answer
+       a registry that does not answer. ``bpm import`` exits 3 as well for
+       an ``--index-cert`` it cannot read
    * - ``t7100-bpm-tree-unpublished``
      - A tree with nothing at the tag syncs with nothing to apply and
        records no state
