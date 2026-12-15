@@ -44,6 +44,14 @@
 #define IMPORT_REPORT_MAX	(8u * 1024u * 1024u)
 #define IMPORT_FINGERPRINT_LEN	(CRYPTO_SHA256_LEN * 2 + 1)
 
+/*
+ * bpm import and bpm index list exit 1 when they refuse what the registry
+ * serves and 3 when they fail otherwise, so that a caller tells material
+ * that does not verify from a run that did not complete.
+ */
+#define EXIT_REFUSED		1
+#define EXIT_FAILED		3
+
 enum import_opt {
 	IMPORT_PACKAGE_DIGEST,
 	IMPORT_INDEX_CERT,
@@ -71,8 +79,19 @@ static const struct opt_spec import_opts[] = {
 		"where to write the JSON report, - for standard output" },
 };
 
+static const struct help_item exit_statuses[] = {
+	{ "0", "success" },
+	{ "1", "a refusal of what the registry serves: an index, manifest, "
+	       "package or upatch that does not verify or does not match "
+	       "what the index pins" },
+	{ "2", "a usage error" },
+	{ "3", "any other failure: the registry out of reach or without the "
+	       "index, a file, the key or a system call" },
+};
+
 static const struct help_section import_sections[] = {
 	HELP_OPTIONS("options:", import_opts),
+	HELP_ITEMS("exit status:", exit_statuses),
 };
 
 static const struct help import_help = {
@@ -201,7 +220,7 @@ static int import_parse(struct bpm_import *im, int argc, const char **argv)
 			break;
 		case IMPORT_KEY_FD:
 			if (sign_key_read_fd(build_cmd, p.value))
-				return 1;
+				return EXIT_FAILED;
 			im->pkey = sign_key_fd;
 			break;
 		case IMPORT_OUTPUT:
@@ -300,7 +319,7 @@ static int import_take_entry(struct bpm_import *im,
 	if (!e) {
 		pr_err("bpm import: the repository index lists no %s at version %s",
 		       im->repository, im->version);
-		return -ENOENT;
+		return -EKEYREJECTED;
 	}
 	if (strcmp(e->manifest_digest, im->package_digest)) {
 		pr_err("bpm import: the repository index lists manifest %s for %s %s, not %s",
@@ -751,7 +770,8 @@ static int import_verify_upatches(struct bpm_import *im)
 
 		if (m->source != IMPORT_LOAD)
 			continue;
-		ret = import_pair(im, m) ? import_verify_load(im, m) : -EINVAL;
+		ret = import_pair(im, m) ? import_verify_load(im, m) :
+					   -EKEYREJECTED;
 	}
 	for (size_t i = 0; i < im->n_members && !ret; i++) {
 		struct import_member *m = &im->members[i];
@@ -759,7 +779,7 @@ static int import_verify_upatches(struct bpm_import *im)
 		if (m->source != IMPORT_UNLOAD)
 			continue;
 		load = import_pair(im, m);
-		ret = load ? import_verify_unload(im, m) : -EINVAL;
+		ret = load ? import_verify_unload(im, m) : -EKEYREJECTED;
 		if (!ret) {
 			m->upatch = load->upatch;
 			memcpy(im->upatches[m->upatch].unload, m->rel,
@@ -1247,6 +1267,13 @@ static int import_run(struct bpm_import *im)
 	return ret;
 }
 
+static int exit_status(int ret)
+{
+	if (!ret)
+		return 0;
+	return ret == -EKEYREJECTED ? EXIT_REFUSED : EXIT_FAILED;
+}
+
 int build_bpm_import(int argc, const char **argv)
 {
 	struct bpm_import *im;
@@ -1255,7 +1282,7 @@ int build_bpm_import(int argc, const char **argv)
 	im = xcalloc(1, sizeof(*im));
 	if (!im) {
 		pr_err("bpm import: %s", strerror(ENOMEM));
-		return 1;
+		return EXIT_FAILED;
 	}
 	ret = import_parse(im, argc, argv);
 	if (ret == OPT_DONE) {
@@ -1281,7 +1308,7 @@ int build_bpm_import(int argc, const char **argv)
 		       im->stage, strerror(-stage_ret));
 	xfree(im->members, BPM_MAX_PACKAGE_ENTRIES * sizeof(*im->members));
 	xfree(im->upatches, im->n_members * sizeof(*im->upatches));
-	ret = ret ? 1 : 0;
+	ret = exit_status(ret);
 out:
 	xfree(im, sizeof(*im));
 	return ret;
@@ -1305,6 +1332,7 @@ static const struct opt_spec index_list_opts[] = {
 
 static const struct help_section index_list_sections[] = {
 	HELP_OPTIONS("options:", index_list_opts),
+	HELP_ITEMS("exit status:", exit_statuses),
 };
 
 static const struct help index_list_help = {
@@ -1387,7 +1415,7 @@ static int index_listing(struct json_emit *e, const char *fingerprint,
 		       ARRAY_SIZE(root))) {
 		pr_err("bpm index list: the generated_at of the repository index is not a string of fewer than %d bytes",
 		       INDEX_TIME_MAX);
-		return -EINVAL;
+		return -EKEYREJECTED;
 	}
 	json_obj_open(e);
 	json_kv_int(e, "schema", 1);
@@ -1497,5 +1525,5 @@ int build_bpm_index(int argc, const char **argv)
 		return EXIT_USAGE;
 	if (ret < 0)
 		pr_err("bpm index list: %s", strerror(-ret));
-	return ret ? 1 : 0;
+	return exit_status(ret);
 }

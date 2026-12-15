@@ -137,7 +137,9 @@ struct trusted_set;
  * namespace's bpm-index, into out, and the entries of the one published
  * there, checked against cert, into entries. document, when not NULL,
  * keeps the checked document bytes for bpm_buffer_free(). Messages start
- * with cmd. -ENOENT when the registry has no index there.
+ * with cmd. -ENOENT when the registry has no index there, -EKEYREJECTED
+ * when the one it has is not a document and a signature cert verifies,
+ * or one bpm reads.
  */
 int build_index_repository(const char *repository, char *out, size_t out_sz);
 int build_fetch_index(struct bpm_oci_client *c, const char *repository,
