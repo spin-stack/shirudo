@@ -19,7 +19,10 @@
 # that is the file -o names. bpm index list prints the entries of A's
 # index once it verifies against A's certificate, and nothing for another
 # certificate or an index without a signature. t7117 loads the import on
-# a target.
+# a target. Neither are packages the index pins whose archive holds two
+# members on one path, a symbolic link, a member out of its directory,
+# a directory named without its '/' or more members than a package
+# holds. An --index-cert that cannot be read exits 3.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -270,6 +273,55 @@ for mode in foreign header-name split twin; do
 		test_skip_all "cannot repack the package ($mode)"
 done
 
+# $1 publisher A's package, $2 the package to write, $3 what its archive
+# holds that A's does not. bpm push reads only build-environment.json and
+# cert.der, so it publishes each.
+malform() {
+	python3 - "$@" <<'PY'
+import gzip, io, sys, tarfile
+src_path, out_path, mode = sys.argv[1:4]
+src = tarfile.open(src_path)
+root = "t7013-1.0.0"
+members = [m for m in src.getmembers() if m.name.rstrip("/") != root]
+buf = io.BytesIO()
+
+def add(out, name, body=b"", kind=tarfile.REGTYPE, link=""):
+    t = tarfile.TarInfo(name)
+    t.type, t.linkname, t.size = kind, link, len(body)
+    out.addfile(t, io.BytesIO(body) if kind == tarfile.REGTYPE else None)
+
+with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as out:
+    add(out, root, kind=tarfile.DIRTYPE)
+    for m in members:
+        data = src.extractfile(m).read() if m.isfile() else None
+        out.addfile(m, io.BytesIO(data) if data is not None else None)
+        if mode == "twice" and m.name == root + "/Beefile":
+            out.addfile(m, io.BytesIO(data))
+    if mode == "below":
+        add(out, root + "/Beefile/x", b"x")
+    if mode == "symlink":
+        add(out, root + "/link", kind=tarfile.SYMTYPE, link="/etc/passwd")
+    if mode == "dotdot":
+        add(out, root + "/upatches/../../escape", b"x")
+    if mode == "many":
+        for i in range(4096 - len(members)):
+            add(out, "%s/f%04d" % (root, i))
+raw = bytearray(buf.getvalue())
+if mode == "bare-root":
+    # tarfile ends a directory's name with "/"; the header is set back.
+    raw[:100] = root.encode().ljust(100, b"\0")
+    raw[148:156] = b" " * 8
+    raw[148:156] = b"%06o\0 " % sum(raw[:512])
+with gzip.open(out_path, "wb") as f:
+    f.write(raw)
+PY
+}
+
+for mode in twice below symlink dotdot bare-root many; do
+	malform "$WORK/a/$PKG.bee" "$WORK/$mode.bee" "$mode" ||
+		test_skip_all "cannot write the package ($mode)"
+done
+
 DIGEST=$(push "$WORK/a/$PKG.bee" ns publisher)
 DIGEST_OTHER_INDEX=$(push "$WORK/a/$PKG.bee" ns-other-index other)
 DIGEST_OTHER_CERT=$(push "$WORK/c/$PKG.bee" ns-other-cert publisher)
@@ -284,6 +336,11 @@ DIGEST_KFUNC=$(push "$WORK/kfunc/$PKG.bee" ns-kfunc publisher)
 	[ -n "$DIGEST_HEADER_NAME" ] && [ -n "$DIGEST_SPLIT" ] &&
 	[ -n "$DIGEST_TWIN" ] && [ -n "$DIGEST_HELPER" ] &&
 	[ -n "$DIGEST_KFUNC" ] || test_skip_all "bpm push failed"
+for mode in twice below symlink dotdot bare-root many; do
+	d=$(push "$WORK/$mode.bee" "ns-$mode" publisher)
+	[ -n "$d" ] || test_skip_all "bpm push failed ($mode)"
+	echo "$d" >"$WORK/$mode.digest"
+done
 
 # ns-unsigned holds the index of ns without its signature layer.
 cp -R "$REG/ns" "$REG/ns-unsigned" &&
@@ -296,14 +353,15 @@ PY
 	test_skip_all "cannot strip the signature of the index"
 
 # $1 the namespace, $2 the digest, $3 the output stem; the rest goes on.
-# A case sets VERSION or REGISTRY to import from elsewhere.
+# A case sets VERSION, INDEX_CERT or REGISTRY to import from elsewhere.
 VERSION=1.0.0
+INDEX_CERT="$WORK/publisher/cert.der"
 import() {
 	ns=$1 digest=$2 out=$3
 	shift 3
 	"$S" bpm import "oci://$REGISTRY/$ns/t7013:$VERSION" \
 		--package-digest "$digest" \
-		--index-cert "$WORK/publisher/cert.der" \
+		--index-cert "$INDEX_CERT" \
 		--signer-cert "$WORK/publisher/cert.der" \
 		--keys-dir "$WORK/install" -o "$WORK/$out.bee" \
 		--report "$WORK/$out.json" "$@"
@@ -525,9 +583,52 @@ test_expect_success 'bpm import refuses a --report that is the file -o names' '
 	test ! -e "$WORK/same.bee" && ! ls "$WORK"/same.bee.* 2>/dev/null
 '
 
+# $1 what the archive holds; the rest are what bpm says of it.
+archive_refused() {
+	mode=$1
+	shift
+	refused "ns-$mode" "$(cat "$WORK/$mode.digest")" "$mode-import" &&
+	for said in "$@"; do
+		grep -qF "$said" "$WORK/$mode-import.err" || return 1
+	done
+}
+
+test_expect_success 'bpm import refuses a package with two members on one path' '
+	archive_refused twice \
+		"the package members Beefile and Beefile extract to one path" &&
+	archive_refused below \
+		"the package members Beefile and Beefile/x extract to one path"
+'
+
+test_expect_success 'bpm import refuses a package with a symbolic link' '
+	archive_refused symlink \
+		"holds a member bpm does not extract: Operation not permitted"
+'
+
+test_expect_success 'bpm import refuses a package with a member out of its directory' '
+	archive_refused dotdot \
+		"holds a member bpm does not extract: Invalid argument"
+'
+
+test_expect_success 'bpm import refuses a package whose directory is named without its /' '
+	archive_refused bare-root \
+		"the package is not one bpm extracts: Invalid argument"
+'
+
+test_expect_success 'bpm import refuses a package of more members than a package holds' '
+	archive_refused many "the package is not one bpm extracts: File too large"
+'
+
 test_expect_success 'bpm import fails with 3 where the registry does not answer' '
 	REGISTRY=$UNREACHABLE &&
 	import_fails 3 ns "$DIGEST" unreachable
+'
+
+test_expect_success 'bpm import fails with 3 for an --index-cert it cannot read' '
+	INDEX_CERT="$WORK/absent.der" &&
+	import_fails 3 ns "$DIGEST" absent-index-cert &&
+	grep -q "cannot read the certificate $WORK/absent.der" \
+		"$WORK/absent-index-cert.err"
 '
 
 test_expect_success 'bpm import signs with the key on a descriptor' '
