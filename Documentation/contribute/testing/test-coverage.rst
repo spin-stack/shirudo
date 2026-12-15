@@ -856,6 +856,10 @@ signed config image.
        with a call, a map load, a stack read, the context pointer in
        its verdict, a jump back or CO-RE records is refused and counted
        as ``LoadNotLoader``; a device program attaches as no other type
+   * - ``t6161-loader-map-by-id``
+     - A signed program's ``bpf()`` calls from kernel context open no
+       map by id: each ``BPF_MAP_GET_FD_BY_ID`` is refused and counted
+       as ``ObjGet``
 
 ``bpm`` (7)
 ~~~~~~~~~~~
