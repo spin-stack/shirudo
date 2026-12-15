@@ -709,9 +709,12 @@ the registry. In order, it:
 Nothing is signed until every check has passed, and a refused import
 writes neither the package nor the report. A refusal exits with 1: an
 index the certificate did not sign or without its signature, an index
-that does not list the reference or pins another manifest, and a
-manifest, package or upatch that does not match the index or the
-certificates. Any other failure exits with 3: a registry out of reach,
+that does not list the reference or pins another manifest, a manifest,
+package or upatch that does not match the index or the certificates,
+and a package whose archive holds a member other than a file or a
+directory, a path out of the package, two members on one path or more
+than a package holds. Every member is read before the package is
+extracted. Any other failure exits with 3: a registry out of reach,
 one that answers with an error or has no index at the namespace, a file
 or key that cannot be read, and a system call that fails. The keys you
 import with are yours to choose: a key of their own keeps imported
