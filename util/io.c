@@ -135,7 +135,7 @@ static int mount_id(int fd, __u64 *id)
 	struct statx stx;
 
 	if (statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &stx))
-		return -errno;
+		return errno ? -errno : -EIO;
 	if (!(stx.stx_mask & STATX_MNT_ID))
 		return -ENOSYS;
 	*id = stx.stx_mnt_id;
