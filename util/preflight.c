@@ -88,20 +88,33 @@ static void check_root(struct preflight_result *r)
 		     (__u32)geteuid());
 }
 
+/* The text of a securityfs file as a string in buf, or a negative errno. */
+static ssize_t read_securityfs(const char *path, char *buf, size_t size)
+{
+	ssize_t n;
+	int fd;
+
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -errno;
+	n = read(fd, buf, size - 1);
+	if (n < 0)
+		n = -errno;
+	close(fd);
+	if (n >= 0 && span_to_str(buf, size, buf, (size_t)n))
+		return -EINVAL;
+	return n;
+}
+
 static bool lsm_lists_bpf(void)
 {
 	char buf[1024 + 1];
 	const char *name;
 	size_t len;
 	ssize_t n;
-	int fd;
 
-	fd = open("/sys/kernel/security/lsm", O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0 || span_to_str(buf, sizeof(buf), buf, (size_t)n))
+	n = read_securityfs("/sys/kernel/security/lsm", buf, sizeof(buf));
+	if (n <= 0)
 		return false;
 	for_each_token(name, len, buf, (size_t)n, ",\n") {
 		if (span_equals(name, len, "bpf"))
@@ -173,13 +186,14 @@ static void check_bpffs(struct preflight_result *r)
 		     "(needs CONFIG_BPF_FS=y)");
 }
 
-static void check_signed_loader_abi(struct preflight_result *r)
+static void check_signed_loader_abi(struct preflight_result *r,
+				    const struct btf *btf)
 {
 	struct preflight_check *c =
 		next_slot(r, PRE_SIGNED_LOADER_ABI,
 			  "signed_loader_kernel_abi");
 
-	if (kernel_abi_check(c->detail, sizeof(c->detail)) == 0) {
+	if (kernel_abi_validate_btf(btf, c->detail, sizeof(c->detail)) == 0) {
 		pass(c);
 	} else {
 		c->ok = false;
@@ -192,7 +206,7 @@ static void check_signed_loader_abi(struct preflight_result *r)
  * added on a hook only a carried kernel patch provides is checked
  * without a list here to keep in step.
  */
-static void check_lsm_hooks(struct preflight_result *r)
+static void check_lsm_hooks(struct preflight_result *r, const struct btf *btf)
 {
 	const struct embedded_bpf *objs[] = { bpf2_blob(), seal_blob() };
 	struct preflight_check *c =
@@ -215,8 +229,8 @@ static void check_lsm_hooks(struct preflight_result *r)
 			return;
 		}
 	}
-	if (kernel_abi_check_lsm_hooks(&hooks, c->detail,
-				       sizeof(c->detail)) == 0) {
+	if (kernel_abi_validate_lsm_hooks(btf, &hooks, c->detail,
+					  sizeof(c->detail)) == 0) {
 		pass(c);
 	} else {
 		c->ok = false;
@@ -239,20 +253,50 @@ static void check_module_signatures(struct preflight_result *r,
 		     "signatures (needs CONFIG_MODULE_SIG=y, or CONFIG_MODULES=n)");
 }
 
-/* A BTF that cannot be read fails the check that needs it. */
-static void check_kernel_options(struct preflight_result *r)
-{
-	const struct kernel_options *have = NULL;
-	struct kernel_options opts = {};
-	struct btf *btf;
+#define LOCKDOWN_PATH	"/sys/kernel/security/lockdown"
 
-	btf = btf__load_vmlinux_btf();
-	if (!libbpf_get_error(btf)) {
-		kernel_prereq_options(btf, &opts);
-		have = &opts;
-		btf__free(btf);
+/*
+ * Lockdown at confidentiality withholds bpf_probe_read_kernel(), which
+ * every BPF_CORE_READ() of the embedded programs compiles to, so init
+ * would stop at the first program it loads. A kernel without the
+ * lockdown LSM has no file to read and locks nothing down.
+ */
+static void check_lockdown(struct preflight_result *r)
+{
+	struct preflight_check *c =
+		next_slot(r, PRE_LOCKDOWN, "kernel_lockdown");
+	char buf[128 + 1];
+	ssize_t n;
+	int level;
+
+	n = read_securityfs(LOCKDOWN_PATH, buf, sizeof(buf));
+	if (n == -ENOENT) {
+		pass(c);
+		return;
 	}
-	check_module_signatures(r, have);
+	if (n < 0) {
+		fail(r, c, LOCKDOWN_PATH ": %s", strerror((int)-n));
+		return;
+	}
+	level = kernel_prereq_lockdown(buf, (size_t)n);
+	if (level == LOCKDOWN_LEVEL_CONFIDENTIALITY)
+		fail(r, c, "lockdown is at confidentiality, which withholds "
+		     "bpf_probe_read_kernel() from shirudo's programs "
+		     "(needs lockdown at integrity or none)");
+	else if (level < 0)
+		fail(r, c, LOCKDOWN_PATH " marks no lockdown level shirudo knows");
+	else
+		pass(c);
+}
+
+static void check_kernel_options(struct preflight_result *r,
+				 const struct btf *btf)
+{
+	struct kernel_options opts = {};
+
+	if (btf)
+		kernel_prereq_options(btf, &opts);
+	check_module_signatures(r, btf ? &opts : NULL);
 }
 
 static void check_cert(struct preflight_result *r)
@@ -435,15 +479,26 @@ static void check_tpm(struct preflight_result *r)
 		     strerror(errno));
 }
 
+/*
+ * The kernel's BTF is ~5 MB to read and parse, so its three checks share
+ * one copy; one that cannot be read fails each of them.
+ */
 void preflight_run(struct preflight_result *out)
 {
+	struct btf *btf;
+
 	memset(out, 0, sizeof(*out));
+	btf = btf__load_vmlinux_btf();
+	if (libbpf_get_error(btf))
+		btf = NULL;
 	check_root(out);
 	check_bpf_lsm(out);
 	check_bpffs(out);
-	check_signed_loader_abi(out);
-	check_lsm_hooks(out);
-	check_kernel_options(out);
+	check_signed_loader_abi(out, btf);
+	check_lsm_hooks(out, btf);
+	check_kernel_options(out, btf);
+	btf__free(btf);
+	check_lockdown(out);
 	check_cert(out);
 	check_trusted_set(out);
 	check_keyring(out);
