@@ -394,6 +394,7 @@ signed again, so that a policy can refuse a upatch without parsing it:
           "offset": 0, "symbols": [], "device_classes": 0}],
        "serializers": [{"map": "<map>"}],
        "test_run": true,
+       "policy_maps": false,
        "helpers": ["bpf_map_lookup_elem"],
        "kfuncs": ["bpf_rcu_read_lock"]}]}
 
@@ -459,6 +460,12 @@ whose type or meaning changes, takes a new schema number.
        the load runs once with ``BPF_PROG_TEST_RUN`` after all
        attachments; ``false`` otherwise. :doc:`/upatches/write/attach-kinds`
        describes both roles.
+   * - ``upatches[].policy_maps``
+     - ``true`` when the upatch signs policy labels, its Beefile's
+       ``[[upatches.policy]]`` tables: its load then reuses shirudo's
+       pinned ``shirudo_task_policy`` and ``shirudo_sock_policy`` maps,
+       which every other upatch with policy labels shares and can
+       write (:doc:`beefile`). ``false`` otherwise.
    * - ``upatches[].helpers``
      - The BPF helpers the programs of the load call, each once, in byte
        order: ``bpf_`` and the name the uapi ``bpf.h`` of
