@@ -87,7 +87,7 @@ static int append_init(const __u8 event[32],
 		       const struct chain_init_info *info)
 {
 	char buf[4096], ts[32], boot_id[64], nv_index[16];
-	char hex[2 * TPM_NV_RSA_BYTES + 1];
+	char hex[2 * TPM_NV_WRITER_BYTES + 1];
 	struct json_emit e = { .buf = buf, .cap = sizeof(buf) };
 
 	eventlog_timestamp(ts, sizeof(ts));
@@ -203,7 +203,7 @@ int main(int argc, char **argv)
 	if (!strcmp(argv[1], "writer-remove") && argc == 2)
 		return writer_remove();
 	if (!strcmp(argv[1], "writer-public") && argc == 2) {
-		__u8 public[TPM_NV_RSA_BYTES];
+		__u8 public[TPM_NV_WRITER_BYTES];
 		__u8 seed[32];
 
 		if (nv_writer_read(seed, public))
@@ -386,7 +386,7 @@ int main(int argc, char **argv)
 		__u8 branch_written[32], branch_init[32], policy[32];
 		struct eventlog_init rec;
 		struct tpm *tpm = NULL;
-		__u8 writer_public[TPM_NV_RSA_BYTES];
+		__u8 writer_public[TPM_NV_WRITER_BYTES];
 		__u8 writer_seed[32], values[64];
 
 		if (hex_decode(argv[2], event, 32) ||
@@ -431,7 +431,7 @@ int main(int argc, char **argv)
 		__u8 branch_written[32], branch_init[32], policy[32];
 		__u32 index, pcr, phase, mask, quoted, reset = 0, i;
 		struct tpm_key ak_copy = {}, ek_copy = {};
-		__u8 writer_public[TPM_NV_RSA_BYTES];
+		__u8 writer_public[TPM_NV_WRITER_BYTES];
 		char ts[32], boot_id[64], nv_index[16];
 		__u8 writer_seed[TPM_DIGEST_LEN];
 		size_t nonce_len = strlen(argv[6]) / 2;
