@@ -83,7 +83,8 @@ static const struct help_item exit_statuses[] = {
 	{ "0", "success" },
 	{ "1", "a refusal of what the registry serves: an index, manifest, "
 	       "package or upatch that does not verify or does not match "
-	       "what the index pins" },
+	       "what the index pins, or a package archive bpm does not "
+	       "extract" },
 	{ "2", "a usage error" },
 	{ "3", "any other failure: the registry out of reach or without the "
 	       "index, a file, the key or a system call" },
@@ -285,6 +286,7 @@ static int cert_fingerprint(const char *cmd, const char *path,
 static int import_keys(struct bpm_import *im)
 {
 	char keys_dir[PATH_MAX], keys_abs[PATH_MAX];
+	char index_fingerprint[IMPORT_FINGERPRINT_LEN];
 	int ret;
 
 	if (!build_resolve_keys_dir(im->keys_arg, keys_dir, sizeof(keys_dir)) ||
@@ -304,6 +306,10 @@ static int import_keys(struct bpm_import *im)
 	if (!ret)
 		ret = cert_fingerprint("bpm import", im->signer_cert,
 				       im->publisher_fingerprint);
+	/* Read as index list reads it, so that its failure is no refusal. */
+	if (!ret)
+		ret = cert_fingerprint("bpm import", im->index_cert,
+				       index_fingerprint);
 	return ret;
 }
 
@@ -504,6 +510,29 @@ static enum import_source member_source(const char *rel, char type)
 	}
 }
 
+/* Whether path names an entry below the directory dir. */
+static bool path_below(const char *path, const char *dir)
+{
+	const char *rest = str_after_prefix(path, dir);
+
+	return rest && *rest == '/';
+}
+
+/*
+ * Whether two members extract to one path: the same name, unless both
+ * are directories, or a name below a member that is no directory.
+ */
+static bool members_collide(const struct import_member *m, const char *rel,
+			    bool dir)
+{
+	bool m_dir = m->source == IMPORT_DIRECTORY;
+
+	if (!strcmp(m->rel, rel))
+		return !(m_dir && dir);
+	return (!m_dir && path_below(rel, m->rel)) ||
+	       (!dir && path_below(m->rel, rel));
+}
+
 static int import_take_member(void *ctx, const char *member, char type)
 {
 	struct bpm_import *im = ctx;
@@ -511,6 +540,13 @@ static int import_take_member(void *ctx, const char *member, char type)
 
 	if (im->n_members >= BPM_MAX_PACKAGE_ENTRIES)
 		return -EFBIG;
+	for (__u32 i = 0; i < im->n_members; i++) {
+		if (members_collide(&im->members[i], member, type == '5')) {
+			pr_err("bpm import: the package members %s and %s extract to one path",
+			       im->members[i].rel, member);
+			return -EKEYREJECTED;
+		}
+	}
 	m = &im->members[im->n_members++];
 	if (strscpy(m->rel, member, sizeof(m->rel)) < 0)
 		return -ENAMETOOLONG;
@@ -545,12 +581,31 @@ static int import_extract(struct bpm_import *im)
 		close(dest);
 		return ret;
 	}
-	ret = bpm_pkg_extract(archive, dest);
-	if (!ret && lseek(archive, 0, SEEK_SET))
+	/*
+	 * Every member is read before one is written, so that a member the
+	 * publisher's package cannot hold is refused: a type other than a
+	 * file or directory, a path out of the package, two members on one
+	 * path. The extraction then fails on the archive only for its own
+	 * checks, a package directory named without its '/' (EINVAL) and
+	 * more members or bytes than a package holds (EFBIG). Any other
+	 * failure is a system call's.
+	 */
+	ret = bpm_pkg_visit_members_fd(archive, im->top, import_take_member,
+				       im);
+	if (ret && ret != -EKEYREJECTED)
+		pr_err("bpm import: the package holds a member bpm does not extract: %s",
+		       strerror(-ret));
+	if (ret)
+		ret = -EKEYREJECTED;
+	else if (lseek(archive, 0, SEEK_SET))
 		ret = -errno;
-	if (!ret)
-		ret = bpm_pkg_visit_members_fd(archive, im->top,
-					       import_take_member, im);
+	else
+		ret = bpm_pkg_extract(archive, dest);
+	if (ret == -EINVAL || ret == -EFBIG) {
+		pr_err("bpm import: the package is not one bpm extracts: %s",
+		       strerror(-ret));
+		ret = -EKEYREJECTED;
+	}
 	close(archive);
 	close(dest);
 	return ret;
