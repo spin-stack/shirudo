@@ -72,10 +72,16 @@ the registry. In order, it:
    its directory, is a usage error.
 
 Nothing is signed until every check has passed, and a refused import
-writes neither the package nor the report. The keys you import with
-are yours to choose: a key of their own keeps imported upatches apart
-from the ones you build. Options take the value as the next argument or
-after ``=``.
+writes neither the package nor the report. A refusal exits with 1: an
+index the certificate did not sign or without its signature, an index
+that does not list the reference or pins another manifest, and a
+manifest, package or upatch that does not match the index or the
+certificates. Any other failure exits with 3: a registry out of reach,
+one that answers with an error or has no index at the namespace, a file
+or key that cannot be read, and a system call that fails. The keys you
+import with are yours to choose: a key of their own keeps imported
+upatches apart from the ones you build. Options take the value as the
+next argument or after ``=``.
 
 index list
 ~~~~~~~~~~
@@ -89,13 +95,14 @@ as a normal user and writes nothing, to the registry or to a file. It
 reads the registry variables that ``import`` reads.
 
 It prints one JSON object and a newline, the listing of
-:ref:`bpm-index-listing`. A refusal prints nothing on standard output
+:ref:`bpm-index-listing`. A failure prints nothing on standard output
 and ``bpm index list: <error>`` on standard error, after a message that
-names what does not match: ``the published repository index is not
-signed by <certificate>`` for an index another key signed,
+names it. A refusal exits with 1: ``the published repository index is
+not signed by <certificate>`` for an index another key signed, and
 ``<registry>/<namespace>/bpm-index:stable does not hold one index
-document and one signature`` for a manifest without the signature
-layer, and ``does not exist`` for a namespace without an index.
+document and one signature`` for a manifest without the signature layer.
+Any other failure exits with 3, among them ``does not exist`` for a
+namespace without an index.
 
 Exit status
 -----------
@@ -109,11 +116,17 @@ Exit status
    * - 0
      - Success.
    * - 1
-     - Failure, printed as ``bpm <action>: <error>``.
+     - A refusal of what the registry serves, printed as
+       ``bpm <action>: <error>``.
    * - 2
      - A usage error, printed as ``bpm <subcommand>: <what is wrong>``:
        an unknown option, an option given twice, a value missing or
        empty, or an argument missing or one too many.
+   * - 3
+     - ``import`` or ``index list`` failed for another reason than a
+       refusal: the registry is out of reach, answers with an error or
+       has no index at the namespace, or a file, the key or a system
+       call fails.
    * - 127
      - ``shirudo`` cannot execute ``shirudo-build``.
 
