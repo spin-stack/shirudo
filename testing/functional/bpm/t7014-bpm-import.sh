@@ -16,15 +16,16 @@
 # calls a helper bpf.h does not name and one that calls a kfunc its
 # loader looks up by no name are refused, and nothing is written for
 # them; so is a --report
-# that is the file -o names. bpm index list prints the entries of A's
+# that is the file -o names, and so is a package the index pins whose
+# archive holds two members on one path, a symbolic link, a member out
+# of its directory, its directory named without its '/' or more members
+# than a package holds. An --index-cert that cannot be read exits 3.
+# bpm index list prints the entries of A's
 # index once it verifies against A's certificate, and nothing for another
 # certificate or an index without a signature. Where systemd runs, an
 # import as a service with RestrictSUIDSGID=yes, whose seccomp filter
 # answers openat2() with ENOSYS, writes the same members. t7127 loads the
-# import on a target. Neither are packages the index pins whose archive
-# holds two members on one path, a symbolic link, a member out of its
-# directory, a directory named without its '/' or more members than a
-# package holds. An --index-cert that cannot be read exits 3.
+# import on a target.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
