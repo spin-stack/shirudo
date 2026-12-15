@@ -15,8 +15,10 @@
 # no name are refused, and nothing is written for them; so is a --report
 # that is the file -o names. bpm index list prints the entries of A's
 # index once it verifies against A's certificate, and nothing for another
-# certificate or an index without a signature. t7127 loads the import on
-# a target.
+# certificate or an index without a signature. Where systemd runs, an
+# import as a service with RestrictSUIDSGID=yes, whose seccomp filter
+# answers openat2() with ENOSYS, writes the same members. t7127 loads the
+# import on a target.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -303,6 +305,20 @@ import() {
 		--report "$WORK/$out.json" "$@"
 }
 
+# Runs "$@" as a systemd service with RestrictSUIDSGID=yes, a service of
+# the system manager for root and of the user's own manager for anyone else.
+restricted() {
+	manager=
+	[ "$(id -u)" -eq 0 ] || manager=--user
+	systemd-run ${manager:+"$manager"} --quiet --wait --pipe --collect \
+		-p RestrictSUIDSGID=yes -p LimitMEMLOCK=infinity \
+		--setenv=PATH="$PATH" --setenv=LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
+		--setenv=TMPDIR="${TMPDIR:-/tmp}" --setenv=SHIRUDO_BUILD="$SHIRUDO_BUILD" \
+		--setenv=BPM_OCI_SCHEME="$BPM_OCI_SCHEME" \
+		--setenv=REGISTRY_AUTH_FILE="$REGISTRY_AUTH_FILE" \
+		--setenv=NO_PROXY="$NO_PROXY" --setenv=no_proxy="$no_proxy" -- "$@"
+}
+
 # The payload and the signature of a upatch, where its header puts them:
 # the offsets start at byte 304, past the magic, version, flags, name and
 # payload sha256.
@@ -345,6 +361,24 @@ test_expect_success 'bpm import signs the package of another publisher again' '
 	grep -q "\"spki_sha256_fingerprint\":\"$(cat "$WORK/install.fp")\"" \
 		"$WORK/out/$PKG/build-environment.json"
 '
+
+# Without systemd, or where its manager cannot run shirudo, the case does
+# not run.
+if command -v systemd-run >/dev/null 2>&1 &&
+	restricted "$S" version >/dev/null 2>&1; then
+	test_expect_success 'bpm import signs the package under RestrictSUIDSGID=yes' '
+		restricted "$S" bpm import "oci://$REGISTRY/ns/t7014:1.0.0" \
+			--package-digest "$DIGEST" \
+			--index-cert "$WORK/publisher/cert.der" \
+			--signer-cert "$WORK/publisher/cert.der" \
+			--keys-dir "$WORK/install" -o "$WORK/restricted.bee" \
+			--report "$WORK/restricted.json" >&2 &&
+		test -s "$WORK/restricted.json" &&
+		tar -tzf "$WORK/imported.bee" | sort >"$WORK/imported.list" &&
+		tar -tzf "$WORK/restricted.bee" | sort >"$WORK/restricted.list" &&
+		cmp "$WORK/imported.list" "$WORK/restricted.list"
+	'
+fi
 
 test_expect_success 'each upatch keeps its payload and carries the import signature' '
 	for f in t7014-a.upatch t7014-b.upatch t7014-a.unload.upatch \
