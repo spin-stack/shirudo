@@ -34,8 +34,15 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 
 	if (ret)
 		return ret;
+	/*
+	 * A signed program's own calls. Of the routes to a descriptor,
+	 * bpf_sys_bpf() offers only a map by id, and lsm/bpf_map admits
+	 * the shirudo task that runs the program: refused, a loader
+	 * reaches only the maps it makes and those it is handed.
+	 */
 	if (kernel)
-		return 0;
+		return cmd == BPF_MAP_GET_FD_BY_ID ?
+			shirudo_tamper_deny(TAMPER_OBJ_GET, -EACCES) : 0;
 
 	switch (cmd) {
 	case BPF_PROG_LOAD:
