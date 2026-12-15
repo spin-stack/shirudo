@@ -624,6 +624,12 @@ The test VM plays a production target. It boots a test kernel, an
 Ubuntu cloud image and a software TPM, and runs ``init`` from a dracut
 initrd with the dm-verity runtime image and a signed config image. The
 family runs, the end-to-end run and the interactive VM all boot it.
+The cloud image is a dated release, ``ROOTFS_RELEASE`` in
+:src:`testing/vm/build-bundle.sh`, checked against the SHA-256 of each
+architecture's image in :src:`testing/vm/arch.sh`. t9115 holds the
+build ID of that image's ``libssl.so.3``, so a new release goes with
+the constants of :src:`upatches/tls-pqc-kex/tls-pqc-kex.bpf.c` read
+again, as :src:`upatches/tls-pqc-kex/README.md` says.
 The prepared Ubuntu image masks ``multipathd.service`` and
 ``multipathd.socket``. The VMs use virtio disks, and the test kernel
 has no device-mapper multipath support.
