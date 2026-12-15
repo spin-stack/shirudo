@@ -1055,7 +1055,8 @@ signed config image.
        it runs a test-run program, and the helpers and kfuncs its
        programs call, each once and sorted, a kfunc whose BTF id the
        loader copies to a second call included. An index
-       another key signed, a manifest the index does not pin, a
+       another key signed, a version it does not list, a manifest the
+       index does not pin, a
        ``cert.der`` other than ``--signer-cert``, one upatch another key
        signed, a header name other than the signed one, a upatch without
        a signed name, two upatches of one signed name, a upatch that
@@ -1067,9 +1068,10 @@ signed config image.
        it does as a systemd service with ``RestrictSUIDSGID=yes``, whose
        seccomp filter answers ``openat2()`` with ``ENOSYS``. ``bpm
        index list`` prints the entries and ``generated_at`` of the index
-       ``--index-cert`` signed, and exits 1 with nothing on standard
-       output for another certificate, an index without its signature
-       and a namespace without an index
+       ``--index-cert`` signed. With nothing on standard output, it exits
+       1 for another certificate and an index without its signature, and
+       3 for a namespace without an index and, as ``bpm import`` does, for
+       a registry that does not answer
    * - ``t7100-bpm-tree-unpublished``
      - A tree with nothing at the tag syncs with nothing to apply and
        records no state

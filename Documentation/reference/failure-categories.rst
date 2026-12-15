@@ -456,10 +456,12 @@ every verdict, ``tampered`` included. Parse ``.status`` of
      - 0, also when no tree is configured; 1 on failure; 2 for a usage
        error or a ``--report`` path that is too long.
    * - ``bpm build``, ``bpm config update``, ``bpm push``,
-       ``bpm import``, ``bpm index list``, ``bpm tree create``,
-       ``bpm tree append``, ``bpm tree show``
+       ``bpm tree create``, ``bpm tree append``, ``bpm tree show``
      - 0; 1 on failure; 2 for a usage error; 127 when the helper is
        missing.
+   * - ``bpm import``, ``bpm index list``
+     - 0; 1 when they refuse what the registry serves; 2 for a usage
+       error; 3 on any other failure; 127 when the helper is missing.
    * - ``image`` without a subcommand
      - 2.
    * - ``image update``, ``image stage``
