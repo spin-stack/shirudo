@@ -1561,7 +1561,8 @@ unit tests offline with the pinned Rust toolchain.
        leaves the node on: a ``tree-leaving.json`` root binds over the
        bpm directory is refused with ``EXDEV`` where a dry run reads it;
        a signed config that names another tree makes the node leave,
-       which unloads the upatch the tree loaded and keeps the archive and
+       which under an empty directory bound over the tree's artifact
+       cache unloads the upatch the tree loaded and keeps the archive and
        the load of one root loaded by hand with the name and payload of
        the tree's earlier add
    * - ``t7130-bpm-tree-recover-bound``

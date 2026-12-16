@@ -269,10 +269,10 @@ snapshot and reads that snapshot, or walks B back to its first segment,
 before anything is written. A recorded leave is finished
 first by every sync, whatever the subscription names by then, so the
 leave is recorded only once the checks that could stop it have passed.
-The scan of what A loaded runs before the record for that reason, and
-repairs a damaged artifact from the registry. A reboot during the leave
-must not bring A back, so each unload removes the upatch's archive, and
-an archive the tree left without a load is removed too.
+The scan of what A loaded, which lists the archives that record A, runs
+before the record for that reason. A reboot during the leave must not
+bring A back, so each unload removes the upatch's archive, and an
+archive the tree left without a load is removed too.
 
 The record holds the start of the join of B that the check read: the
 publication and, for a join through a snapshot, the snapshot with its

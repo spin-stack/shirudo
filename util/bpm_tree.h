@@ -141,8 +141,7 @@ struct tree_state {
 	__s64 segment_base_seq;
 	/*
 	 * The repository and the reference the node last synced the tree
-	 * from, or "" before its first sync: a leave reads the tree there
-	 * again for an artifact its cache no longer holds whole.
+	 * from, or "" before its first sync.
 	 */
 	char endpoint[512];
 	char reference[128];
