@@ -353,7 +353,8 @@ int upatch_purge(const char *name, const struct cert *signer,
  * Whether upatch_purge() could tell who signed the archive of name: 0,
  * UPATCH_PURGE_NO_ARCHIVE without an archive, -errno for one that does
  * not parse, is filed under another name than it signs or has no
- * signer, and when the register lock cannot be taken.
+ * signer, and when the register lock cannot be taken. It first undoes
+ * what a stopped load or unload left, as every upatch command does.
  */
 int upatch_purge_check(const char *name);
 
