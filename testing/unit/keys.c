@@ -301,6 +301,54 @@ static void an_empty_scope_allows_nothing(void)
 	EXPECT_FALSE(keys_may_publish_tree(&c));
 }
 
+static void a_member_without_scope_labels_in_slot_0(void)
+{
+	struct trusted_cert c = {};
+
+	EXPECT_EQ(keys_policy_slot(&c), 0);
+	EXPECT_EQ(keys_policy_slot(NULL), -ENOENT);
+}
+
+static void a_scope_names_the_slot_of_its_policy_state(void)
+{
+	struct trusted_cert c;
+
+	ASSERT_EQ(scoped("upatch *\npolicy 7\n", &c), 0);
+	EXPECT_EQ(keys_policy_slot(&c), 7);
+	EXPECT_TRUE(keys_may_sign_name(&c, "app-sandbox"));
+	ASSERT_EQ(scoped("policy 0\n", &c), 0);
+	EXPECT_EQ(keys_policy_slot(&c), 0);
+	EXPECT_FALSE(keys_may_sign_name(&c, "app-sandbox"));
+	ASSERT_EQ(scoped("policy 31\n", &c), 0);
+	EXPECT_EQ(keys_policy_slot(&c), POLICY_SLOTS - 1);
+}
+
+/* Such a key signs upatches, and none with policy labels. */
+static void a_scope_without_a_policy_line_has_no_slot(void)
+{
+	struct trusted_cert c;
+
+	ASSERT_EQ(scoped("upatch *\nvouch\ntree\n", &c), 0);
+	EXPECT_EQ(keys_policy_slot(&c), -ENOENT);
+	EXPECT_TRUE(keys_may_sign_name(&c, "app-sandbox"));
+}
+
+static void a_policy_line_outside_the_slots_is_refused(void)
+{
+	struct trusted_cert c;
+
+	EXPECT_EQ(scoped("policy 32\n", &c), 1);
+	EXPECT_EQ(scoped("upatch *\npolicy -1\n", &c), 2);
+	EXPECT_EQ(scoped("policy\n", &c), 1);
+	EXPECT_EQ(scoped("policy ", &c), 1);
+	EXPECT_EQ(scoped("policy  1\n", &c), 1);
+	EXPECT_EQ(scoped("policy 0x1\n", &c), 1);
+	EXPECT_EQ(scoped("policy 1 ", &c), 1);
+	EXPECT_EQ(scoped("policy 1\npolicy 1\n", &c), 2);
+	EXPECT_EQ(scoped("policy 1\npolicy 2\n", &c), 2);
+	EXPECT_FALSE(scope.has_policy);
+}
+
 /* The number of the first line that is not a rule. */
 static void malformed_lines_are_refused_by_number(void)
 {
@@ -378,11 +426,17 @@ static void a_scope_shows_its_names_and_grants(void)
 	ASSERT_EQ(scoped("upatch tls-*\nupatch !tls-debug\nupatch web\n"
 			 "tree\nvouch\n", &c), 0);
 	EXPECT_STREQ(scope_shown(c.scope, false),
-		     "upatch tls-* web; not tls-debug; vouch yes; tree yes");
+		     "upatch tls-* web; not tls-debug; vouch yes; tree yes; policy none");
 	EXPECT_STREQ(scope_shown(c.scope, true),
 		     "{\"scope\":{\"upatch\":[\"tls-*\",\"web\"],"
 		     "\"upatch_denied\":[\"tls-debug\"],\"vouch\":true,"
-		     "\"tree\":true}}");
+		     "\"tree\":true,\"policy\":null}}");
+	ASSERT_EQ(scoped("upatch *\npolicy 3\n", &c), 0);
+	EXPECT_STREQ(scope_shown(c.scope, false),
+		     "upatch *; vouch no; tree no; policy 3");
+	EXPECT_STREQ(scope_shown(c.scope, true),
+		     "{\"scope\":{\"upatch\":[\"*\"],\"upatch_denied\":[],"
+		     "\"vouch\":false,\"tree\":false,\"policy\":3}}");
 }
 
 static void a_scope_without_an_allow_rule_shows_no_names(void)
@@ -391,19 +445,20 @@ static void a_scope_without_an_allow_rule_shows_no_names(void)
 
 	ASSERT_EQ(scoped("tree\n", &c), 0);
 	EXPECT_STREQ(scope_shown(c.scope, false),
-		     "upatch none; vouch no; tree yes");
+		     "upatch none; vouch no; tree yes; policy none");
 	EXPECT_STREQ(scope_shown(c.scope, true),
 		     "{\"scope\":{\"upatch\":[],\"upatch_denied\":[],"
-		     "\"vouch\":false,\"tree\":true}}");
+		     "\"vouch\":false,\"tree\":true,\"policy\":null}}");
 	ASSERT_EQ(scoped("upatch !spin-seal\n", &c), 0);
 	EXPECT_STREQ(scope_shown(c.scope, false),
-		     "upatch none; not spin-seal; vouch no; tree no");
+		     "upatch none; not spin-seal; vouch no; tree no; policy none");
 }
 
 /* Every rule at the longest pattern still fits the room the header gives. */
 static void the_longest_scope_fits(void)
 {
-	struct key_scope s = { .n = KEYS_SCOPE_RULES_MAX, .vouch = true };
+	struct key_scope s = { .n = KEYS_SCOPE_RULES_MAX, .vouch = true,
+			       .tree = true };
 	size_t i;
 
 	for (i = 0; i < s.n; i++) {
@@ -432,6 +487,10 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_deny_rule_wins_over_any_allow),
 	UNIT_CASE(vouch_and_tree_are_granted_by_name),
 	UNIT_CASE(an_empty_scope_allows_nothing),
+	UNIT_CASE(a_member_without_scope_labels_in_slot_0),
+	UNIT_CASE(a_scope_names_the_slot_of_its_policy_state),
+	UNIT_CASE(a_scope_without_a_policy_line_has_no_slot),
+	UNIT_CASE(a_policy_line_outside_the_slots_is_refused),
 	UNIT_CASE(malformed_lines_are_refused_by_number),
 	UNIT_CASE(a_nul_in_a_rule_is_refused),
 	UNIT_CASE(rules_past_the_limit_are_refused),

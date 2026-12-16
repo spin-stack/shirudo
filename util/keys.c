@@ -72,6 +72,29 @@ static bool scope_pattern_matches(const char *pattern, const char *name)
 	return !strcmp(pattern, name);
 }
 
+/* "policy <slot>", once in a file. */
+static int scope_policy_line(const char *line, size_t len,
+			     struct key_scope *scope)
+{
+	static const char policy[] = "policy ";
+	__u64 slot;
+
+	if (scope->has_policy ||
+	    parse_u64(line + sizeof(policy) - 1, len - (sizeof(policy) - 1),
+		      POLICY_SLOTS - 1, &slot))
+		return -EINVAL;
+	scope->has_policy = true;
+	scope->policy_slot = (__u8)slot;
+	return 0;
+}
+
+static bool scope_line_is(const char *line, size_t len, const char *keyword)
+{
+	size_t keyword_len = strlen(keyword);
+
+	return len > keyword_len && !memcmp(line, keyword, keyword_len);
+}
+
 static int scope_line(const char *line, size_t len, struct key_scope *scope)
 {
 	static const char upatch[] = "upatch ";
@@ -79,6 +102,8 @@ static int scope_line(const char *line, size_t len, struct key_scope *scope)
 
 	if (!len || line[0] == '#')
 		return 0;
+	if (scope_line_is(line, len, "policy "))
+		return scope_policy_line(line, len, scope);
 	if (span_equals(line, len, "vouch")) {
 		scope->vouch = true;
 		return 0;
@@ -160,6 +185,15 @@ bool keys_may_publish_tree(const struct trusted_cert *c)
 	return c && (!c->scope || c->scope->tree);
 }
 
+int keys_policy_slot(const struct trusted_cert *c)
+{
+	if (!c)
+		return -ENOENT;
+	if (!c->scope)
+		return 0;
+	return c->scope->has_policy ? c->scope->policy_slot : -ENOENT;
+}
+
 bool keys_set_scoped(const struct trusted_set *set)
 {
 	size_t i;
@@ -220,6 +254,14 @@ int keys_scope_text(const struct key_scope *scope, char *buf, size_t size)
 				 scope->tree ? "yes" : "no");
 	if (ret < 0)
 		return ret;
+	len += (size_t)ret;
+	if (scope->has_policy)
+		ret = strsprintf(buf + len, size - len, "; policy %u",
+				 scope->policy_slot);
+	else
+		ret = strsprintf(buf + len, size - len, "; policy none");
+	if (ret < 0)
+		return ret;
 	text_sanitize(buf, strlen(buf), false);
 	return 0;
 }
@@ -257,6 +299,10 @@ void keys_scope_json(struct json_emit *e, const struct key_scope *scope)
 	scope_patterns_json(e, "upatch_denied", scope, true);
 	json_kv_bool(e, "vouch", scope->vouch);
 	json_kv_bool(e, "tree", scope->tree);
+	if (scope->has_policy)
+		json_kv_u64(e, "policy", scope->policy_slot);
+	else
+		json_kv_null(e, "policy");
 	json_obj_close(e);
 }
 

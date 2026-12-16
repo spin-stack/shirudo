@@ -69,6 +69,17 @@ static void check_names(const struct key_scope *s)
 		abort();
 }
 
+/* A slot is one of the slots, and a scope without one gives none. */
+static void check_slot(const struct key_scope *s)
+{
+	struct trusted_cert c = { .scope = s };
+	int slot = keys_policy_slot(&c);
+
+	if (s->has_policy ? slot != s->policy_slot || slot >= POLICY_SLOTS :
+			    slot != -ENOENT)
+		abort();
+}
+
 int LLVMFuzzerTestOneInput(const __u8 *data, size_t size)
 {
 	static const char comment[] = "\n# trailing comment\n";
@@ -80,12 +91,13 @@ int LLVMFuzzerTestOneInput(const __u8 *data, size_t size)
 		return 0;
 	ret = keys_scope_parse((const char *)data, size, &scope, &bad_line);
 	if (ret) {
-		if (ret != -EINVAL || !bad_line || scope.n)
+		if (ret != -EINVAL || !bad_line || scope.n || scope.has_policy)
 			abort();
 		return 0;
 	}
 	check_rules(&scope);
 	check_names(&scope);
+	check_slot(&scope);
 
 	/* A comment after the last line changes nothing. */
 	len = size + sizeof(comment) - 1;

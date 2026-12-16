@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include <shirudo/enforcement.h>
 #include <shirudo/misc.h>
 
 #define KEYS_MAX	16
@@ -35,13 +36,17 @@ struct key_scope_rule {
 /*
  * What a certificate of keys/trusted may sign when a .scope file lies
  * beside it: a upatch whose name a rule allows and no rule denies, and
- * vouches and tree publications only when the file says so.
+ * vouches and tree publications only when the file says so. has_policy
+ * says a "policy" line named policy_slot, the slot of the policy state
+ * the key's upatches label and read.
  */
 struct key_scope {
 	struct key_scope_rule	rules[KEYS_SCOPE_RULES_MAX];
 	size_t			n;
 	bool			vouch;
 	bool			tree;
+	bool			has_policy;
+	__u8			policy_slot;
 };
 
 /*
@@ -79,8 +84,9 @@ struct trusted_set {
 
 /*
  * The lines of a .scope file: "upatch <pattern>", "upatch !<pattern>",
- * "vouch", "tree", a comment starting with '#' or nothing. -EINVAL with
- * the number of the first line that is none of these in *bad_line.
+ * "vouch", "tree", "policy <slot>" once with a slot below POLICY_SLOTS,
+ * a comment starting with '#' or nothing. -EINVAL with the number of
+ * the first line that is none of these in *bad_line.
  */
 int keys_scope_parse(const char *text, size_t len, struct key_scope *scope,
 		     size_t *bad_line);
@@ -92,16 +98,24 @@ bool keys_may_publish_tree(const struct trusted_cert *c);
 /* Whether a member of the set has a scope. */
 bool keys_set_scoped(const struct trusted_set *set);
 
+/*
+ * The policy slot a member's upatches label files and bind policy maps
+ * in: 0 for a member without a scope, the slot its scope names, or
+ * -ENOENT for no member and for a scope that names none, whose key may
+ * sign no upatch with policy labels.
+ */
+int keys_policy_slot(const struct trusted_cert *c);
+
 /* Room for any scope keys_scope_text() writes, its terminator included. */
 #define KEYS_SCOPE_TEXT_MAX	(KEYS_SCOPE_RULES_MAX * (NAME_MAX + 1) + 64)
 
 /*
  * A member's scope on one line, as keys and status show it after
  * "scope ": "none (any upatch, vouch, tree)" for NULL, else the names
- * it allows, those it denies after "not", and whether it may vouch and
- * publish trees, as in "upatch tls-* web; not tls-debug; vouch no;
- * tree yes". -E2BIG when size is short of KEYS_SCOPE_TEXT_MAX and the
- * line does not fit.
+ * it allows, those it denies after "not", whether it may vouch and
+ * publish trees and its policy slot, as in "upatch tls-* web; not
+ * tls-debug; vouch no; tree yes; policy 2". -E2BIG when size is short
+ * of KEYS_SCOPE_TEXT_MAX and the line does not fit.
  */
 int keys_scope_text(const struct key_scope *scope, char *buf, size_t size);
 
@@ -113,7 +127,7 @@ struct json_emit;
 /*
  * The "scope" key of a member's JSON object: null for NULL, else an
  * object of "upatch" and "upatch_denied", the patterns in file order,
- * and the booleans "vouch" and "tree".
+ * the booleans "vouch" and "tree", and "policy", the slot or null.
  */
 void keys_scope_json(struct json_emit *e, const struct key_scope *scope);
 
