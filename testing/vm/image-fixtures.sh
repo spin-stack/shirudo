@@ -147,7 +147,7 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-tree-segments-otel \
 	config-tree-empty config-tree-limit config-tree-bound \
 	config-tree-bound-next \
-	config-tree-scoped config-scope \
+	config-tree-scoped config-scope config-policy-unslotted \
 	config-otel config-jsonl config-jsonl-bad config-interrupted config-end2end \
 	config-edge config-core config-assign \
 	config-enroll-local config-enroll-badtoken \
@@ -332,9 +332,20 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 		-o "$root/keys/trusted/$boot_fp.vouch" --keys-dir "$keys_dir" \
 		>"$output/$name-boot-vouch.log" 2>&1
 	# t2104 and t7128: the boot signer may sign one name and nothing else.
+	# The boot config gives it every grant and policy slot 1, which t3109
+	# loads its policy-label upatch in, and config-policy-unslotted no
+	# slot.
 	case "$name" in
 	config-scope|config-tree-scoped)
 		printf 'upatch shirudo-test-scoped\n' \
+			>"$root/keys/trusted/$boot_fp.scope"
+		;;
+	config-boot-keys)
+		printf 'upatch *\nvouch\ntree\npolicy 1\n' \
+			>"$root/keys/trusted/$boot_fp.scope"
+		;;
+	config-policy-unslotted)
+		printf 'upatch *\nvouch\ntree\n' \
 			>"$root/keys/trusted/$boot_fp.scope"
 		;;
 	esac
@@ -411,6 +422,28 @@ done
 	--extra-cflags "-I$source_dir/vendor/libbpf" \
 	--key "$output/private/boot/signing_key.pem" \
 	--cert "$output/public/boot.der"
+
+# t3109: a policy-label upatch the boot signer signed, which loads in its
+# policy slot.
+unsandbox="$output/source/policy-unsandbox"
+mkdir "$unsandbox"
+cp "$source_dir/testing/fixtures/policy-unsandbox/Beefile" \
+	"$source_dir/testing/fixtures/policy-unsandbox/policy-unsandbox.bpf.c" \
+	"$unsandbox/"
+ln -s "$source_dir/vendor" "$unsandbox/vendor"
+ln -s "$source_dir/bpf" "$unsandbox/bpf"
+(
+	cd "$output/source"
+	SHIRUDO_BUILD="$builder" "$operator" bpm build "$unsandbox" \
+		--version 1.0.0 --keys-dir "$output/private/boot" \
+		--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+		>"$output/policy-unsandbox-build.log" 2>&1
+)
+for suffix in upatch unload.upatch; do
+	tar -xOf "$output/source/policy-unsandbox-1.0.0.bee" \
+		"policy-unsandbox-1.0.0/upatches/policy-unsandbox.$suffix" \
+		>"$output/public/shirudo-test-policy-unsandbox.$suffix"
+done
 
 # t2104 unloads with the boot signer a name inside its scope and one outside.
 for name in shirudo-test-scoped shirudo-test-revoked-key; do

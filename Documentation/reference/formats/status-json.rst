@@ -455,8 +455,9 @@ Each entry of ``certs``:
        (:ref:`signer-scope`). ``null`` for a member without a ``.scope``
        file, which may sign everything the primary may, the primary
        included. Otherwise ``upatch`` and ``upatch_denied``, arrays of the
-       patterns that allow and deny names in the file's order, and the
-       booleans ``vouch`` and ``tree``.
+       patterns that allow and deny names in the file's order, the
+       booleans ``vouch`` and ``tree``, and ``policy``, the policy slot
+       or ``null`` when the file names none.
    * - ``config``
      - boolean
      - In ``dm_verity_keyring`` only: always ``true``.

@@ -233,7 +233,8 @@ Categories
      - ``signer_scope``
      - ``EACCES``. The certificate that signed the upatch or the unload
        directive has a ``.scope`` file in the config image that leaves
-       out the upatch's name.
+       out the upatch's name, or that names no policy slot while the
+       upatch has policy labels.
      - Sign the upatch with a key whose scope names it, or change the
        scope in a new signed config.
    * - ``signature_unsupported``

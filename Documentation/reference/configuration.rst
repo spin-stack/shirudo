@@ -662,6 +662,7 @@ only what the file grants:
    upatch *
    upatch !spin-seal
    upatch !spin-guard*
+   policy 1
 
 .. list-table::
    :header-rows: 1
@@ -680,12 +681,17 @@ only what the file grants:
      - Vouches for further certificates in ``keys/trusted/``.
    * - ``tree``
      - upatch tree publications.
+   * - ``policy <slot>``
+     - upatches with policy labels, which label files and keep their
+       policy state in slot ``<slot>``, a number from 0 to 31. A
+       certificate without a ``.scope`` file has slot 0.
 
 - One rule per line, the keyword and the pattern separated by one
   space, with no other blank. Empty lines and lines starting with ``#``
   are ignored.
-- At most 32 ``upatch`` lines and 4096 bytes. A file without a
-  ``upatch`` line allows no name.
+- At most 32 ``upatch`` lines, one ``policy`` line and 4096 bytes. A
+  file without a ``upatch`` line allows no name, and one without a
+  ``policy`` line no upatch with policy labels.
 - A line that is none of these fails the load of the trust set, and
   with it ``init``, ``image update`` and every command that reads the
   set.
@@ -694,8 +700,10 @@ only what the file grants:
 
 ``upatch load`` and ``upatch unload``, from the command, from ``bpm`` and
 from the boot restore of ``init``, refuse a upatch whose signer's scope
-leaves out its name (``signer_scope`` phase). The trust set leaves out a
-certificate whose vouch a member without ``vouch`` signed. ``bpm tree
+leaves out its name (``signer_scope`` phase), and ``upatch load`` one
+with policy labels whose signer's scope names no policy slot. The trust
+set leaves out a certificate whose vouch a member without ``vouch``
+signed. ``bpm tree
 sync`` refuses a publication whose signer's scope lacks ``tree``. The
 kernel does not know scopes: a root that holds a scoped key's private
 half calls ``BPF_PROG_LOAD`` itself, and the ``.bpf`` keyring admits any
