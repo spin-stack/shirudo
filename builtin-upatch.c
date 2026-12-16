@@ -4694,35 +4694,17 @@ static int cmd_upatch_unload(int argc, const char **argv)
 }
 
 /*
- * 1 when name runs: its pins, or the jar of its Java archive installed as
- * archived. A Java archive whose jar is missing or another is purged as an
- * archive alone, as a BPF one without pins is.
+ * The archive of name in the archive directory dir, open, once it is one
+ * a signer can be read from: it parses and its signed name is the one it
+ * is filed under. UPATCH_PURGE_NO_ARCHIVE when the name has none, -EXDEV
+ * for a mount over it.
  */
-static int purge_is_loaded(const char *name, __u32 type)
-{
-	__u8 payload[UPATCH_PAYLOAD_HASH_LEN];
-	int ret;
-
-	if (type != UPATCH_TYPE_JAVA)
-		return upatch_pinned(name);
-	ret = java_agent_payload(name, payload);
-	if (ret == -ESTALE || ret == -ENOENT)
-		return 0;
-	return ret ? ret : 1;
-}
-
-/*
- * The archive of name, open, once it is one a signer can be read from:
- * it parses and its signed name is the one it is filed under.
- * UPATCH_PURGE_NO_ARCHIVE when the name has none.
- */
-static int purge_archive_open(const char *persisted, const char *name,
-			      struct upatch *u)
+static int purge_archive_open(int dir, const char *name, struct upatch *u)
 {
 	char archive_name[UPATCH_NAME_MAX + 1];
 	int fd, ret;
 
-	fd = seal_open_read(persisted);
+	fd = upatch_archive_open_at(dir, name, false);
 	if (fd == -ENOENT)
 		return UPATCH_PURGE_NO_ARCHIVE;
 	if (fd < 0)
@@ -4741,24 +4723,23 @@ static int purge_archive_open(const char *persisted, const char *name,
 
 int upatch_purge_check(const char *name)
 {
-	char persisted[PATH_MAX];
 	struct upatch u;
-	int lock, ret;
+	int dir, lock, ret;
 
 	if (!upatch_name_valid(name))
 		return -EINVAL;
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		return -ENAMETOOLONG;
 	lock = eventlog_lock();
 	if (lock < 0)
 		return lock;
-	ret = purge_archive_open(persisted, name, &u);
+	dir = upatch_archives_open(false);
+	ret = dir < 0 ? dir : purge_archive_open(dir, name, &u);
 	if (!ret) {
 		ret = cms_check_signers(upatch_signature(&u),
 					u.hdr.signature_len);
 		upatch_close(&u);
 	}
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	return ret;
 }
@@ -4802,48 +4783,55 @@ static int purge_no_signer(const char *name, int err)
 }
 
 /*
- * Take name away under the register lock: detach it when it is loaded,
- * then remove its archive. 1 when it detached something. op names what
- * takes it away in the messages, "purge" or "leave". The archive
- * directory is opened before the detach, so that a mount over it fails
- * the call with nothing detached, and the archive is removed from that
- * directory, not from what a path names by the time of the unlink.
+ * The archive directory, opened by the caller before it read anything
+ * there, so that a mount over the directory fails before anything is
+ * measured or detached.
  */
-static int purge_remove_locked(const char *op, const char *name, __u32 type,
-			       const __u8 *payload, bool loaded,
+static int purge_archives_open(const char *op, const char *name)
+{
+	int dir = upatch_archives_open(false);
+
+	if (dir < 0)
+		pr_err("upatch %s: cannot open the archives of %s: %s", op,
+		       name, strerror(-dir));
+	return dir;
+}
+
+/*
+ * Take name away under the register lock: detach it when it is loaded,
+ * then remove its archive from dir, the archive directory, not from what
+ * a path names by the time of the unlink. 1 when it detached something.
+ * op names what takes it away in the messages, "purge" or "leave".
+ */
+static int purge_remove_locked(int dir, const char *op, const char *name,
+			       __u32 type, const __u8 *payload, bool loaded,
 			       const char *reason)
 {
 	char entry[NAME_MAX + 1];
-	int dir, ret;
+	int ret;
 
 	ret = upatch_archive_entry(entry, sizeof(entry), name, false);
 	if (ret)
 		return ret;
-	dir = upatch_archives_open(false);
-	if (dir < 0) {
-		pr_err("upatch %s: cannot open the archives of %s: %s", op,
-		       name, strerror(-dir));
-		return dir;
-	}
 	/* As for unload: the event first, then the detach it describes. */
 	if (loaded) {
 		ret = upatch_chain_event_locked(type, false, op, name,
 						payload, reason, NULL, NULL);
 		if (ret)
-			goto out;
+			return ret;
 		ret = type == UPATCH_TYPE_JAVA ? java_agent_retire(name) :
 						 remove_pin_dir(name);
 		if (ret) {
 			pr_err("upatch %s: measured, but failed to remove %s: %s",
 			       op, name, strerror(-ret));
-			goto out;
+			return ret;
 		}
 	}
 	ret = unlinkat(dir, entry, 0) && errno != ENOENT ? -errno : 0;
 	if (ret) {
 		pr_err("upatch %s: could not remove the archive of %s: %s", op,
 		       name, strerror(-ret));
-		goto out;
+		return ret;
 	}
 	if (type == UPATCH_TYPE_JAVA)
 		java_options_sync(op);
@@ -4853,30 +4841,49 @@ static int purge_remove_locked(const char *op, const char *name, __u32 type,
 	else
 		pr_audit("upatch %s: %s archive removed (reason: %s)", op, name,
 			 reason);
-	ret = loaded ? 1 : 0;
-out:
-	close(dir);
+	return loaded ? 1 : 0;
+}
+
+/*
+ * 1 when name runs the payload of the archive u, whose signer the purge
+ * checked: its pins record that payload, or its jar is the archive's.
+ * Pins of another payload or of none have no signer the purge knows, so
+ * nothing is detached or removed. A Java jar that is missing or another
+ * runs nothing of the archive's, which then goes alone.
+ */
+static int purge_loaded(const char *name, const struct upatch *u)
+{
+	int ret;
+
+	if (u->hdr.type == UPATCH_TYPE_JAVA)
+		return java_agent_installed(name, u);
+	ret = upatch_loaded_as(name, u->hdr.type, u->hdr.payload_sha256);
+	if (ret)
+		return ret;
+	ret = upatch_pinned(name);
+	if (ret > 0) {
+		pr_err("upatch purge: %s runs another payload than its archive records; nothing detached or removed",
+		       name);
+		return -ESTALE;
+	}
 	return ret;
 }
 
-static int upatch_purge_locked(const char *name, const struct cert *signer,
-			       const char *reason)
+static int upatch_purge_locked(int dir, const char *name,
+			       const struct cert *signer, const char *reason)
 {
 	__u8 payload[UPATCH_PAYLOAD_HASH_LEN] = {};
-	char persisted[PATH_MAX];
 	int loaded, ret;
 	struct upatch u;
 	__u32 type;
 
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		return -ENAMETOOLONG;
-	ret = purge_archive_open(persisted, name, &u);
+	ret = purge_archive_open(dir, name, &u);
 	if (ret < 0)
 		return purge_no_signer(name, ret);
 	if (ret)
 		return ret;
 	ret = cms_signed_by(upatch_signature(&u), u.hdr.signature_len, signer);
+	loaded = ret == 1 ? purge_loaded(name, &u) : 0;
 	memcpy(payload, u.hdr.payload_sha256, sizeof(payload));
 	type = u.hdr.type;
 	upatch_close(&u);
@@ -4884,10 +4891,9 @@ static int upatch_purge_locked(const char *name, const struct cert *signer,
 		return purge_no_signer(name, ret);
 	if (ret != 1)
 		return UPATCH_PURGE_OTHER_SIGNER;
-	loaded = purge_is_loaded(name, type);
 	if (loaded < 0)
 		return loaded;
-	return purge_remove_locked("purge", name, type, payload, loaded,
+	return purge_remove_locked(dir, "purge", name, type, payload, loaded,
 				   reason);
 }
 
@@ -4901,7 +4907,7 @@ static int upatch_purge_locked(const char *name, const struct cert *signer,
 int upatch_purge(const char *name, const struct cert *signer,
 		 const char *reason)
 {
-	int lock, ret;
+	int dir, lock, ret;
 
 	if (!upatch_name_valid(name))
 		return -EINVAL;
@@ -4911,7 +4917,10 @@ int upatch_purge(const char *name, const struct cert *signer,
 		       strerror(-lock));
 		return lock;
 	}
-	ret = upatch_purge_locked(name, signer, reason);
+	dir = purge_archives_open("purge", name);
+	ret = dir < 0 ? dir : upatch_purge_locked(dir, name, signer, reason);
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	return ret;
 }
@@ -4937,8 +4946,8 @@ static int leave_archive_of(const char *name, const char *tree)
 int upatch_leave(const char *tree, const char *name, __u32 type,
 		 const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
 {
+	int lock, ret, dir = -1;
 	bool loaded = false;
-	int lock, ret;
 
 	if (!upatch_name_valid(name))
 		return -EINVAL;
@@ -4961,9 +4970,14 @@ int upatch_leave(const char *tree, const char *name, __u32 type,
 		ret = upatch_archived_as(name, payload);
 	if (ret == 1)
 		ret = leave_archive_of(name, tree);
-	if (ret == 1)
-		ret = purge_remove_locked("leave", name, type, payload, loaded,
-					  "tree_leave");
+	if (ret == 1) {
+		dir = purge_archives_open("leave", name);
+		ret = dir < 0 ? dir :
+		      purge_remove_locked(dir, "leave", name, type, payload,
+					  loaded, "tree_leave");
+	}
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	return ret;
 }
