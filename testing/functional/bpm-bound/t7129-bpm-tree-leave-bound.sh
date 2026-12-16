@@ -6,9 +6,10 @@
 # leave record root binds over the bpm directory is refused where the
 # sync reads it, by a dry run that reads no other state first. A leave
 # under a mount over the upatch archives stops with the tree's upatch
-# still loaded, and without the mount it unloads the upatch the tree
-# loaded but keeps one root loaded by hand with the name and payload of
-# the tree's earlier add. After t7125, on the tree it leaves the node on.
+# still loaded. A leave under a mount over the tree's artifact cache
+# still unloads the upatch the tree loaded, and it keeps one root loaded
+# by hand with the name and payload of the tree's earlier add. After
+# t7125, on the tree it leaves the node on.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -130,12 +131,23 @@ test_expect_success 'a leave under a mount over the archives stops' '
 '
 
 # The tree's add of $MATCH is in its cache, and its delete unloaded it.
-# The leave the mount stopped recorded nothing, and this sync makes it.
-test_expect_success 'a leave keeps what root loaded by hand' '
+# The leave the mount stopped recorded nothing. The next sync makes it
+# with an empty directory bound over the artifact cache, which names
+# nothing the tree loaded: the leave takes its list from the archives
+# and unloads $SKIP there. Its commit cannot take the tree's directory
+# away under the mount, and a sync without it finishes the leave.
+test_expect_success 'a leave under a mount over the cache keeps what root loaded by hand' '
 	cached "$FIXTURES/$MATCH.upatch" &&
 	"$SHIRUDO_BIN" upatch load "$FIXTURES/$MATCH.upatch" >/dev/null 2>&1 &&
 	[ -z "$(archive_tree)" ] &&
 	before=$(wc -l <"$EVENTLOG") &&
+	mkdir "$WORK/no-artifacts" &&
+	{ unshare -m sh -c "mount --bind \"$WORK/no-artifacts\" \
+		\"$BPM/upatch-tree/artifacts\" &&
+		BPM_OCI_SCHEME=http \"$RUNTIME\" bpm tree sync" \
+		>"$WORK/cache.out" 2>&1 || :; } &&
+	upatch_events_from "$before" >"$WORK/cache-events" &&
+	grep -qx "upatch_unload $SKIP tree_leave" "$WORK/cache-events" &&
 	tree_sync "$WORK/next.json" &&
 	[ "$(tree_state_field tree_id)" = shirudo-test-bound-next ] &&
 	[ "$(report_field last_seq <"$WORK/next.json")" = 1 ] &&
