@@ -18,11 +18,11 @@ LOAD="$FIXTURES/shirudo-test-policy-labels.upatch"
 UNLOAD="$FIXTURES/shirudo-test-policy-labels.unload.upatch"
 PROBE=/run/shirudo/runtime/usr/bin/shirudo-policy-probe
 WORK=/tmp/shirudo-policy-label-test
-PIN=/run/shirudo/bpffs/upatches/policy-labels/link
+PIN=/run/shirudo/bpffs/upatches/policy-labels
 IMAGES=${SHIRUDO_TEST_KEY_FIXTURES:?signed key fixtures are required}
 OTHER="$IMAGES/shirudo-test-policy-unsandbox.upatch"
 OTHER_UNLOAD="$IMAGES/shirudo-test-policy-unsandbox.unload.upatch"
-OTHER_PIN=/run/shirudo/bpffs/upatches/policy-unsandbox/link
+OTHER_PIN=/run/shirudo/bpffs/upatches/policy-unsandbox
 
 restore()
 {
