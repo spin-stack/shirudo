@@ -46,14 +46,14 @@ const struct guard_map shirudo_guard_maps[GUARD_MAP_COUNT] = {
 		BPF_MAP_TYPE_TASK_STORAGE, sizeof(__u32), sizeof(__u64), 0, BPF_F_NO_PREALLOC,
 	},
 	[GUARD_POLICY] = {
-		"shirudo_task_policy", POLICY_PIN,
-		BPF_MAP_TYPE_TASK_STORAGE, sizeof(__u32),
-		sizeof(struct task_policy), 0, BPF_F_NO_PREALLOC,
+		"shirudo_task_slots", POLICY_PIN,
+		BPF_MAP_TYPE_ARRAY_OF_MAPS, sizeof(__u32), sizeof(__u32),
+		POLICY_SLOTS, 0,
 	},
 	[GUARD_SOCKET_POLICY] = {
-		"shirudo_sock_policy", SOCKET_POLICY_PIN,
-		BPF_MAP_TYPE_SK_STORAGE, sizeof(__u32), sizeof(__u64), 0,
-		BPF_F_NO_PREALLOC | BPF_F_CLONE,
+		"shirudo_sock_slots", SOCKET_POLICY_PIN,
+		BPF_MAP_TYPE_ARRAY_OF_MAPS, sizeof(__u32), sizeof(__u32),
+		POLICY_SLOTS, 0,
 	},
 	[GUARD_DEVICES] = {
 		"shirudo_devices", BPFFS_DIR "/devices",
@@ -81,6 +81,17 @@ const struct guard_map shirudo_guard_maps[GUARD_MAP_COUNT] = {
 		sizeof(struct shirudo_runtime_entry), 1, BPF_F_RDONLY_PROG,
 	},
 };
+
+int policy_slot_pin(char *out, size_t size, __u32 slot, bool socket)
+{
+	int ret;
+
+	if (slot >= POLICY_SLOTS)
+		return -EINVAL;
+	ret = strsprintf(out, size, socket ? SOCKET_POLICY_PIN "_%u" :
+					     POLICY_PIN "_%u", slot);
+	return min(ret, 0);
+}
 
 int enforcement_active(void)
 {

@@ -2492,29 +2492,37 @@ static void close_loader_fds(const struct loader_ctx *cx,
 	}
 }
 
-/* OR the entry's bit into the policy label of the file fd is open on. */
+/*
+ * OR the entry's bit into the signer's slot of the policy label of the
+ * file fd is open on, a __u64 per slot from slot 0 on, which keeps the
+ * other slots as they are.
+ */
 static void label_fd(int fd, const char *path,
-		     const struct upatch_policy_label_entry *entry)
+		     const struct upatch_policy_label_entry *entry, __u32 slot)
 {
-	__u64 current = 0;
+	__u64 label[POLICY_SLOTS] = {};
+	size_t len;
 	ssize_t n;
 
-	n = fgetxattr(fd, XATTR_POLICY, &current, sizeof(current));
+	if (slot >= POLICY_SLOTS)
+		return;
+	n = fgetxattr(fd, XATTR_POLICY, label, sizeof(label));
 	if (n < 0 && (errno == ENODATA || errno == EOPNOTSUPP)) {
-		current = 0;
-	} else if (n != (ssize_t)sizeof(current)) {
+		n = 0;
+	} else if (n < 0 || n % sizeof(label[0])) {
 		pr_warn("upatch: cannot read policy label on %s: %s", path,
 			n < 0 ? strerror(errno) : "invalid length");
 		return;
 	}
-	current |= le64_to_cpu(entry->bit);
-	if (fsetxattr(fd, XATTR_POLICY, &current, sizeof(current), 0))
+	len = max_t(size_t, n, (slot + 1) * sizeof(label[0]));
+	label[slot] |= le64_to_cpu(entry->bit);
+	if (fsetxattr(fd, XATTR_POLICY, label, len, 0))
 		pr_warn("upatch: cannot set policy label on %s: %s", path,
 			strerror(errno));
 }
 
 static void label_path(const struct upatch_policy_label_entry *entry,
-		       int root_fd)
+		       __u32 slot, int root_fd)
 {
 	int fd;
 
@@ -2524,7 +2532,7 @@ static void label_path(const struct upatch_policy_label_entry *entry,
 			entry->path, entry->policy, strerror(-fd));
 		return;
 	}
-	label_fd(fd, entry->path, entry);
+	label_fd(fd, entry->path, entry, slot);
 	close(fd);
 }
 
@@ -2534,7 +2542,8 @@ static void label_path(const struct upatch_policy_label_entry *entry,
  * is labeled only where it is a regular file itself.
  */
 static bool label_match(int dir_fd, const char *name,
-			const struct upatch_policy_label_entry *entry)
+			const struct upatch_policy_label_entry *entry,
+			__u32 slot)
 {
 	struct stat st;
 	bool regular;
@@ -2546,7 +2555,7 @@ static bool label_match(int dir_fd, const char *name,
 		return false;
 	regular = !fstat(fd, &st) && S_ISREG(st.st_mode);
 	if (regular)
-		label_fd(fd, name, entry);
+		label_fd(fd, name, entry, slot);
 	close(fd);
 	return regular;
 }
@@ -2556,7 +2565,8 @@ static bool label_match(int dir_fd, const char *name,
  * pattern labeled, or a negative errno.
  */
 static int label_matches(DIR *dir, int dir_fd, const char *pattern,
-			 const struct upatch_policy_label_entry *entry)
+			 const struct upatch_policy_label_entry *entry,
+			 __u32 slot)
 {
 	struct dirent *de;
 	int nr_labeled = 0;
@@ -2567,13 +2577,13 @@ static int label_matches(DIR *dir, int dir_fd, const char *pattern,
 		if (!de)
 			return errno ? -errno : nr_labeled;
 		if (name_glob_match(pattern, de->d_name, strlen(de->d_name)) &&
-		    label_match(dir_fd, de->d_name, entry))
+		    label_match(dir_fd, de->d_name, entry, slot))
 			nr_labeled++;
 	}
 }
 
 static void label_pattern(const struct upatch_policy_label_entry *entry,
-			  const char *pattern, int root_fd)
+			  const char *pattern, __u32 slot, int root_fd)
 {
 	char dir_path[UPATCH_POLICY_PATH_MAX];
 	int dir_fd, nr_labeled;
@@ -2595,7 +2605,7 @@ static void label_pattern(const struct upatch_policy_label_entry *entry,
 		close(dir_fd);
 		return;
 	}
-	nr_labeled = label_matches(dir, dir_fd, pattern, entry);
+	nr_labeled = label_matches(dir, dir_fd, pattern, entry, slot);
 	closedir(dir);
 	if (nr_labeled < 0)
 		pr_warn("upatch: cannot label %s for policy %s: %s",
@@ -2609,7 +2619,8 @@ static void label_pattern(const struct upatch_policy_label_entry *entry,
  * From the copy the kernel's signature check covered, not from the file
  * again, which may hold other labels by now.
  */
-static void apply_policy_labels(const struct upatch *u, int root_fd)
+static void apply_policy_labels(const struct upatch *u, __u32 slot,
+				int root_fd)
 {
 	struct upatch_policy_label_header header;
 	struct upatch_policy_label_entry entry;
@@ -2627,9 +2638,9 @@ static void apply_policy_labels(const struct upatch *u, int root_fd)
 		       sizeof(entry));
 		pattern = policy_path_pattern(entry.path);
 		if (pattern)
-			label_pattern(&entry, pattern, root_fd);
+			label_pattern(&entry, pattern, slot, root_fd);
 		else
-			label_path(&entry, root_fd);
+			label_path(&entry, slot, root_fd);
 	}
 }
 
@@ -2986,38 +2997,55 @@ static int loader_ctx_alloc(struct signed_load *sl)
 	return 0;
 }
 
+/*
+ * The maps of the signer's slot alone: a publisher reads and writes its
+ * own policy state and never another's. A slot that a scope named after
+ * boot has no maps until the next one.
+ */
 static int loader_ctx_bind_policy_maps(struct signed_load *sl)
 {
 	int policy_map_fd, socket_policy_map_fd;
 	struct op_report *rep = sl->rep;
 	const struct upatch *u = sl->u;
 	struct loader_ctx *cx = sl->cx;
+	char pin[PATH_MAX];
 
 	if (!u->signed_policy_labels)
 		return 0;
+	/* signer_scope_check() refuses this first; never fall back to 0. */
+	if (sl->policy_slot < 0) {
+		rep_fail(rep, "payload_load", "scope_rejected", EACCES,
+			 "no policy slot to bind");
+		return 1;
+	}
 	sl->shared_policy_map_idx = u->signed_policy_map_idx;
 	sl->shared_socket_policy_map_idx = u->signed_socket_policy_map_idx;
-	policy_map_fd =
-		open_shared_policy_map(POLICY_PIN,
-				       BPF_MAP_TYPE_TASK_STORAGE,
-				       2 * sizeof(__u64),
-				       BPF_F_NO_PREALLOC);
+	policy_map_fd = policy_slot_pin(pin, sizeof(pin), sl->policy_slot,
+					false);
+	if (!policy_map_fd)
+		policy_map_fd =
+			open_shared_policy_map(pin, BPF_MAP_TYPE_TASK_STORAGE,
+					       2 * sizeof(__u64),
+					       BPF_F_NO_PREALLOC);
 	if (policy_map_fd < 0) {
-		pr_err("upatch load: open shirudo_task_policy: %s",
-		       strerror(-policy_map_fd));
+		pr_err("upatch load: open shirudo_task_policy of policy slot %d: %s",
+		       sl->policy_slot, strerror(-policy_map_fd));
 		rep_fail(rep, "payload_load", "unknown", -policy_map_fd,
 			 "shirudo_task_policy binding failed");
 		return 1;
 	}
-	socket_policy_map_fd =
-		open_shared_policy_map(SOCKET_POLICY_PIN,
-				       BPF_MAP_TYPE_SK_STORAGE, sizeof(__u64),
-				       BPF_F_NO_PREALLOC | BPF_F_CLONE);
+	socket_policy_map_fd = policy_slot_pin(pin, sizeof(pin),
+					       sl->policy_slot, true);
+	if (!socket_policy_map_fd)
+		socket_policy_map_fd =
+			open_shared_policy_map(pin, BPF_MAP_TYPE_SK_STORAGE,
+					       sizeof(__u64),
+					       BPF_F_NO_PREALLOC | BPF_F_CLONE);
 	if (socket_policy_map_fd < 0) {
 		int err = -socket_policy_map_fd;
 
-		pr_err("upatch load: open shirudo_sock_policy: %s",
-		       strerror(err));
+		pr_err("upatch load: open shirudo_sock_policy of policy slot %d: %s",
+		       sl->policy_slot, strerror(err));
 		rep_fail(rep, "payload_load", "unknown", err,
 			 "shirudo_sock_policy binding failed");
 		close(policy_map_fd);
@@ -3226,7 +3254,8 @@ static int signed_load_run(struct signed_load *sl)
 			 "cannot record the payload, the probed files or the uprobe path on the pin directory; the load was undone");
 		return 1;
 	}
-	apply_policy_labels(u, sl->root_fd);
+	if (u->signed_policy_labels)
+		apply_policy_labels(u, (__u32)sl->policy_slot, sl->root_fd);
 
 	pr_audit("upatch load: %s loaded, %u program%s, keyring %d",
 		 sl->upatch_name, u->hdr.nr_progs,

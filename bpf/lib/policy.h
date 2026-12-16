@@ -2,7 +2,12 @@
 /*
  * Copyright (c) 2026 Authors of shirudo
  *
- * The task and socket policy maps that policy-label upatches share.
+ * The task and socket policy maps of a policy-label upatch: its load
+ * binds the pair of its signer's policy slot, which it shares with the
+ * other upatches of that signer alone. A task or a socket without
+ * storage in them has no bits: the seal creates it for the tasks a
+ * labeled exec gives bits and carries those bits alone across exec,
+ * fork and socket creation.
  */
 
 #ifndef SHIRUDO_BPF_POLICY_H

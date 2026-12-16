@@ -83,7 +83,10 @@ other failure exits with 3: a registry out of reach, one that answers
 with an error or has no index at the namespace, a file or key that
 cannot be read, and a system call that fails. The keys you import with
 are yours to choose: a key of their own keeps imported upatches apart
-from the ones you build. Options take the value as the next argument or
+from the ones you build. The policy state of a upatch with policy labels
+belongs to the policy slot of the key that signed it, so give each
+publisher a key whose scope names a slot of its own
+(:ref:`signer-scope`). Options take the value as the next argument or
 after ``=``.
 
 index list

@@ -403,8 +403,8 @@ Extended attributes
      - The ID of the tree that loaded a upatch, on its archive under
        ``/var/lib/shirudo/upatches``.
    * - ``security.bpf.shirudo.policy``
-     - The 8-byte policy bitset of an executable, which the seal adds to
-       the task's bits at exec.
+     - The policy bitsets of an executable, a ``__u64`` per policy slot,
+       which the seal adds to the task's bits of each slot at exec.
    * - ``security.bpf.shirudo.ancestor``
      - The mark on each directory between the state root and the root
        of its file system, which the seal guards against a rename.
