@@ -2999,10 +2999,24 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	if (!dry_run)
 		tree_reload_held(&sync);
 	ret = tree_source_open(cfg->endpoint, &src);
-	if (!ret)
+	if (!ret) {
 		ret = tree_fetch_checked(&src, cfg->reference, &pub,
 					 manifest_digest,
 					 sizeof(manifest_digest));
+		/*
+		 * A 404 for the manifest at the reference is a tree that has
+		 * not published yet, as `bpm tree append` takes it, and there
+		 * is nothing to apply; a 404 for a layer that manifest names
+		 * is taken the same way. A node that has processed an
+		 * operation was shown a publication there, so for it either
+		 * 404 fails the sync.
+		 */
+		if (ret == -ENOENT && !sync.have_state) {
+			tree_state_start(&sync.state, "");
+			ret = 0;
+			goto out;
+		}
+	}
 	if (ret) {
 		if (!tree_failure.phase)
 			tree_sync_report_error("publication_fetch", NULL, ret);
@@ -3244,6 +3258,8 @@ static const struct help_item bpm_subcmds[] = {
 	{ "pull", "download a package into the current directory" },
 	{ "info", "print a package's README, upatches or initial data" },
 	{ "push", "publish a package and its signed index entry (operator)" },
+	{ "import", "check another publisher's package and sign it again (operator)" },
+	{ "index", "list the packages of another publisher's signed index (operator)" },
 	{ "build", "build a signed package from a Beefile (operator)" },
 	{ "install", "download and activate a package (target)" },
 	{ "upgrade", "activate the newer versions the cached indexes offer (target)" },
@@ -5136,7 +5152,8 @@ int cmd_bpm(int argc, const char **argv)
 	}
 	if (!strcmp(sub, "config"))
 		return cmd_bpm_config(argc - 1, argv + 1);
-	if (!strcmp(sub, "build") || !strcmp(sub, "push"))
+	if (!strcmp(sub, "build") || !strcmp(sub, "push") ||
+	    !strcmp(sub, "import") || !strcmp(sub, "index"))
 		return bpm_exec_operator(sub, argc, argv);
 	if (!strcmp(sub, "key"))
 		return cmd_bpm_key(argc - 1, argv + 1);

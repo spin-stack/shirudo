@@ -42,6 +42,13 @@ int read_fd(int fd, const char *label, size_t max, void *out, size_t *len);
  * a signed document or a credential the TPM activates does.
  */
 int read_stream(int fd, size_t max, void *out, size_t *len);
+/* A name of one entry in a directory: not empty, no '/', not "." or "..". */
+bool is_child_name(const char *name);
+/*
+ * rel beneath dirfd, through no symbolic or magic link. Where openat2()
+ * is not there, as under a seccomp filter that answers it with ENOSYS,
+ * rel resolves only as a child name, and any other path is -ENOSYS.
+ */
 int open_beneath(int dirfd, const char *rel, int flags);
 /* Also refuse mount crossings, including bind mounts of the same file system. */
 int open_beneath_same_mount(int dirfd, const char *rel, int flags);

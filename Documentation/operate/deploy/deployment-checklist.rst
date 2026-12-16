@@ -31,8 +31,8 @@ Plan
        checklist, including the PCR for config measurements.
      - :doc:`/operate/plan/hardening`
    * - 3
-     - Operator host with the operator package, ``veritysetup`` and
-       ``mkfs.ext4``. It never runs as a target.
+     - Operator host with the operator package, ``veritysetup``,
+       ``mkfs.ext4`` and ``debugfs``. It never runs as a target.
      - :doc:`/operate/plan/system-requirements`
    * - 4
      - BPF signing key and config signing key created, with their

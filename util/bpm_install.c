@@ -315,6 +315,19 @@ static int discard_archive(int dir, const char *name)
 	return fsync(dir) ? -errno : 0;
 }
 
+/*
+ * A package that never installed a version leaves no directory: a refused
+ * first install would otherwise keep one in sealed state for good.
+ */
+static int discard_empty_package(int store, const char *name)
+{
+	if (!unlinkat(store, name, AT_REMOVEDIR))
+		return fsync(store) ? -errno : 0;
+	if (errno == ENOTEMPTY || errno == EEXIST || errno == ENOENT)
+		return 0;
+	return -errno;
+}
+
 int bpm_install_discard(int root, const struct bpm_state_entry *entry)
 {
 	char archive[2 * BPM_MAX_NAME + 8];
@@ -327,17 +340,23 @@ int bpm_install_discard(int root, const struct bpm_state_entry *entry)
 	if (store < 0)
 		return store;
 	package = seal_open_child(store, entry->name, O_RDONLY | O_DIRECTORY);
-	close(store);
-	if (package < 0 && package != -ENOENT)
+	if (package < 0 && package != -ENOENT) {
+		close(store);
 		return package;
+	}
 	if (package >= 0) {
 		ret = bpm_pkg_remove_at(package, entry->version);
 		if (!ret || ret == -ENOENT)
 			ret = discard_archive(package, archive);
 		close(package);
-		if (ret)
+		if (!ret)
+			ret = discard_empty_package(store, entry->name);
+		if (ret) {
+			close(store);
 			return ret;
+		}
 	}
+	close(store);
 	staging = bpm_dir(root, "staging");
 	if (staging < 0)
 		return staging;

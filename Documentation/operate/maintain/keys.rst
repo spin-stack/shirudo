@@ -70,6 +70,9 @@ table lists every key.
        from the runtime primary. The set holds at most 16 certificates,
        each with an ML-DSA-87 key: ``init`` refuses the whole set for a
        runtime primary or a vouched certificate with any other.
+       A ``keys/trusted/<name>.scope`` beside a certificate limits it to
+       the upatch names it lists, and to vouches and tree publications
+       only when it says so (:ref:`signer-scope`).
    * - Revocation records
      - ``keys/revoked/<fingerprint>.der`` in the config image
      - Nothing. Each record removes the certificate it holds from the
@@ -108,7 +111,12 @@ table lists every key.
 The BPF signing keys and the config signing key are ML-DSA-87 keys from
 ``shirudo genkey``. The config signing key may be one of the BPF signing
 keys or a separate key. Keep the private signing keys on the operator
-host. A target needs none, and ``shirudo status --show-full`` on a
+host. A signer that holds a key in memory passes it to ``shirudo-build``
+on an inherited descriptor with ``--key-fd``, so that the key is never
+written to a file (:doc:`/reference/cli/build`). A key that never
+leaves a KMS or a hardware module signs through ``SHIRUDO_SIGN_COMMAND``
+instead, and ``shirudo keys cert`` writes its certificate from its
+public key (:doc:`/reference/cli/keys`). A target needs none, and ``shirudo status --show-full`` on a
 target reports ``keys/signing_key.pem absent``.
 
 What can change when
@@ -185,6 +193,7 @@ Check what a target trusts
       Trusted set (2 members, 0 revoked, 0 unvouched):
         FINGERPRINT                                                       ROLE
         a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f  vouched by 6bd6b1a28b631295..
+          scope none (any upatch, vouch, tree)
         6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  primary
 
       Keyring (.bpf):
@@ -225,6 +234,7 @@ Check what a target trusts
         Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
           a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f
             CN=shirudo, ML-DSA-87, not before 2026-11-03
+            scope none (any upatch, vouch, tree)
             key 465853497  shirudo: 30dee65057025367c4c384928bcf1e4cd8fe0265  (frozen)
           6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  (primary)
             CN=shirudo, ML-DSA-87, not before 2026-11-03
