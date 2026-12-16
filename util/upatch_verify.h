@@ -43,10 +43,12 @@ int java_upatch_verify(const struct upatch *u) __must_check;
  * member has a scope, -EACCES with its fingerprint in signer when its
  * scope leaves name out, -EKEYREJECTED when no member's signature over
  * the loader and data verifies, or another negative errno when the set
- * cannot be read.
+ * cannot be read. On 0, *slot is the member's policy slot as
+ * keys_policy_slot() gives it, 0 when no member has a scope; on an
+ * error it is -ENOENT, no slot.
  */
 int upatch_signer_scope(const struct upatch *u, const char *name,
-			__u8 signer[32]) __must_check;
+			__u8 signer[32], int *slot) __must_check;
 
 /*
  * 0 with the artifact open in *out, -ESTALE when it is not what payload

@@ -626,13 +626,14 @@ ADV-F, holder of a compromised or revoked signing key
    config's BPF signer set; the segments it names by digest are taken on
    that signature, whichever key signed them. A ``.scope`` file beside a
    vouched key in the config image narrows what shirudo's own commands
-   take from it: the upatch names of its loads and unload directives, and
+   take from it: the upatch names of its loads and unload directives,
+   upatches with policy labels only with the policy slot it names, and
    vouches and the tree publication at the tag only when the scope
    grants them. The kernel does not know scopes, so a root that holds a
    scoped key's private half loads any loader the key signed with
-   ``BPF_PROG_LOAD`` itself. A key that signs configs
-   (:ref:`A7 <tm-a7>`) chooses repositories, vouched signers, their
-   scopes and revocations.
+   ``BPF_PROG_LOAD`` itself. A key that signs configs (:ref:`A7
+   <tm-a7>`) chooses repositories, vouched signers, their scopes and
+   revocations.
 
 .. _tm-adv-g:
 

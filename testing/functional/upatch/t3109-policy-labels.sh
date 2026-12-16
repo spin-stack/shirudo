@@ -4,7 +4,8 @@
 #
 # t3109 -- a signed policy section labels executables and ordinary files,
 # ORing multiple declarations with an existing file xattr, and a pattern
-# labels the regular files of its directory that it matches.
+# labels the regular files of its directory that it matches. A upatch
+# with policy labels whose signer's scope names no policy slot is refused.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -16,9 +17,19 @@ UNLOAD="$FIXTURES/shirudo-test-policy-labels.unload.upatch"
 PROBE=/run/shirudo/runtime/usr/bin/shirudo-policy-probe
 WORK=/tmp/shirudo-policy-label-test
 PIN=/run/shirudo/bpffs/upatches/policy-labels/link
+IMAGES=${SHIRUDO_TEST_KEY_FIXTURES:?signed key fixtures are required}
+OTHER="$IMAGES/shirudo-test-policy-unsandbox.upatch"
+OTHER_UNLOAD="$IMAGES/shirudo-test-policy-unsandbox.unload.upatch"
+OTHER_PIN=/run/shirudo/bpffs/upatches/policy-unsandbox/link
 
 restore()
 {
+	"$SHIRUDO_BIN" image update "$IMAGES/config-boot-keys" >/dev/null 2>&1 ||
+		true
+	if [ -e "$OTHER_PIN" ]; then
+		"$SHIRUDO_BIN" upatch unload "$OTHER_UNLOAD" >/dev/null 2>&1 ||
+			true
+	fi
 	if [ -e "$PIN" ]; then
 		"$SHIRUDO_BIN" upatch unload "$UNLOAD" >/dev/null 2>&1 || true
 	fi
@@ -29,6 +40,10 @@ trap restore EXIT HUP INT TERM
 [ -s "$LOAD" ] || test_skip_all "missing policy-label fixture"
 [ -s "$UNLOAD" ] || test_skip_all "missing policy-label unload fixture"
 [ -x "$PROBE" ] || test_skip_all "runtime policy probe is missing"
+for fixture in "$OTHER" "$OTHER_UNLOAD" "$IMAGES/config-policy-unslotted.img"
+do
+	[ -s "$fixture" ] || test_skip_all "missing policy slot fixture: $fixture"
+done
 rm -rf "$WORK"
 mkdir -p "$WORK"
 printf '#!/bin/sh\n/bin/true\n' >"$WORK/executable"
@@ -93,6 +108,18 @@ assert policy("unmatched") is None
 assert policy("match-dir") is None
 assert policy("ordinary") == 0xe
 PY
+'
+
+test_expect_success 'a policy-label upatch whose signer has no slot is refused' '
+	"$SHIRUDO_BIN" image update "$IMAGES/config-policy-unslotted" \
+		>/dev/null 2>&1 &&
+	! "$SHIRUDO_BIN" upatch load "$OTHER" --report="$WORK/report" \
+		>/dev/null 2>"$WORK/err" &&
+	grep -q "whose scope in the config image names no policy slot" \
+		"$WORK/err" &&
+	[ "$(report_field category <"$WORK/report")" = scope_rejected ] &&
+	[ ! -e "$OTHER_PIN" ] &&
+	"$SHIRUDO_BIN" image update "$IMAGES/config-boot-keys" >/dev/null 2>&1
 '
 
 test_done

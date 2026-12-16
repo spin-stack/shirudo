@@ -122,9 +122,9 @@ test_expect_success 'keys shows what each member other than the primary may sign
 	printf "upatch tls-*\nupatch !tls-debug\nupatch web\ntree\n" \
 		>"$W/keys/trusted/$fp_c.scope" &&
 	$S keys --keys-dir "$W/keys" 2>/dev/null | grep -A3 "^  $fp_c" |
-		grep -qx "    scope upatch tls-\* web; not tls-debug; vouch no; tree yes" &&
+		grep -qx "    scope upatch tls-\* web; not tls-debug; vouch no; tree yes; policy none" &&
 	$S keys --keys-dir "$W/keys" --json 2>/dev/null | grep -qF \
-		"\"scope\":{\"upatch\":[\"tls-*\",\"web\"],\"upatch_denied\":[\"tls-debug\"],\"vouch\":false,\"tree\":true}" &&
+		"\"scope\":{\"upatch\":[\"tls-*\",\"web\"],\"upatch_denied\":[\"tls-debug\"],\"vouch\":false,\"tree\":true,\"policy\":null}" &&
 	rm "$W/keys/trusted/$fp_c.scope"
 '
 

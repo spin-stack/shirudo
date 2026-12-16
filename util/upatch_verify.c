@@ -154,26 +154,35 @@ static int signed_bytes(const struct upatch *u, __u8 **out, size_t *len)
 }
 
 int upatch_signer_scope(const struct upatch *u, const char *name,
-			__u8 signer[32])
+			__u8 signer[32], int *slot)
 {
+	const struct trusted_cert *member;
 	struct trusted_set *set;
 	__u8 *bytes = NULL;
 	size_t len = 0;
 	int ret;
 
+	*slot = -ENOENT;
 	set = xcalloc(1, sizeof(*set));
 	if (!set)
 		return -ENOMEM;
 	ret = keys_load_enforced(true, set);
-	if (ret || !keys_set_scoped(set))
+	if (ret)
 		goto out;
+	if (!keys_set_scoped(set)) {
+		*slot = 0;
+		goto out;
+	}
 	ret = signed_bytes(u, &bytes, &len);
 	if (!ret)
 		ret = keys_verify_signature(set, bytes, len,
 					    upatch_signature(u),
 					    u->hdr.signature_len, signer);
-	if (!ret && !keys_may_sign_name(keys_member(set, signer), name))
+	member = ret ? NULL : keys_member(set, signer);
+	if (!ret && !keys_may_sign_name(member, name))
 		ret = -EACCES;
+	if (!ret)
+		*slot = keys_policy_slot(member);
 	xfree(bytes, len);
 out:
 	xfree(set, sizeof(*set));
