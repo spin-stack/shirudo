@@ -1274,6 +1274,10 @@ signed config image.
        refused, and past the fork a publication of the source tree under
        the same ID that deletes it is refused ``history_prefix``; the
        delete of its own tree unloads it
+   * - ``t7129-bpm-tree-leave-bound``
+     - In ``functional/bpm-bound/``, after ``t7125``, on the tree it
+       leaves the node on: a ``tree-leaving.json`` root binds over the
+       bpm directory is refused with ``EXDEV`` where a dry run reads it
    * - ``t7126-bpm-tree-held``
      - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
        A tree loads a upatch whose uprobe target root then replaces with
@@ -1775,7 +1779,8 @@ Coverage by area
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
        ``t7100``, ``t7101``, ``t7102``, ``t7103``, ``t7104``, ``t7105``,
        ``t7106``, ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
-       ``t7125``, ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``.
+       ``t7125``, ``t7129``, ``t9105``, ``t9109``, ``t9110``, ``t9111``,
+       ``t9121``.
        Fuzz: ``tree``, ``tree-service``,
        ``tree-state``, ``kconfig``. Unit: ``bpm_tree``,
        ``bpm_tree_overlap``, ``bpm_tree_state``, ``tree_service``,
