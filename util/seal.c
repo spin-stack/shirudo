@@ -504,11 +504,12 @@ int seal_lock(const char *path)
 	return fd;
 }
 
-int seal_append_line(const char *path, const char *line, size_t len)
+/* line appended to the log fd holds open, which this closes, or -errno. */
+static int append_locked(int fd, const char *path, const char *line,
+			 size_t len)
 {
-	int fd, ret;
+	int ret;
 
-	fd = seal_open(path, O_RDWR | O_CREAT | O_APPEND, 0600);
 	if (fd < 0)
 		return fd;
 	ret = lock_exclusive(fd);
@@ -517,6 +518,20 @@ int seal_append_line(const char *path, const char *line, size_t len)
 	if (close(fd) && !ret)
 		ret = -errno;
 	return ret;
+}
+
+int seal_append_line(const char *path, const char *line, size_t len)
+{
+	return append_locked(seal_open(path, O_RDWR | O_CREAT | O_APPEND,
+				       0600), path, line, len);
+}
+
+int seal_append_line_at(int parent, const char *name, const char *line,
+			size_t len)
+{
+	return append_locked(seal_create_child(parent, name, O_RDWR | O_CREAT |
+					       O_APPEND, 0600),
+			     name, line, len);
 }
 
 int seal_output_open(const char *path, int flags, mode_t mode)

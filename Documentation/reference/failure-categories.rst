@@ -882,7 +882,10 @@ upatch command exited with status <status>``:
    * - ``register_extend``
      - The register extend failed.
    * - ``tree_event_append``
-     - The tree eventlog record cannot be appended.
+     - The tree eventlog record cannot be appended, as under a mount over
+       the tree's directory or ``tree-eventlog`` (``EXDEV``). The
+       operation stays pending, and the next sync's recovery finds it
+       measured in the boot eventlog.
    * - ``tree_outcome_append``
      - The operation's ``outcomes`` line cannot be appended. The cursor
        stays before the operation.
