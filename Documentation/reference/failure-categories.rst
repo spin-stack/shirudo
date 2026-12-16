@@ -257,8 +257,11 @@ Categories
      - ``EEXIST``. A upatch of that name is loaded, with the payload a
        completed load records. Nothing was touched. A ``bpm`` install or a
        tree sync of an artifact with that very payload counts it as
-       installed instead.
-     - Unload it with its signed directive first.
+       installed instead, and a tree sync takes it over for its tree,
+       unless the upatch's archive records another tree, which is
+       refused with this category.
+     - Unload it with its signed directive first, or for another tree's
+       upatch with a delete of that tree.
    * - ``payload_mismatch``
      - ``pin``
      - - The upatch loaded under the name carries another payload than
@@ -271,11 +274,25 @@ Categories
        Nothing was detached or removed.
      - Compare the ``Payload sha256`` of ``shirudo upatch get <name>``
        with the directive and build a directive for the loaded payload.
+   * - ``tree_bound``
+     - ``pin``
+     - ``EPERM``. The upatch's archive, or the archive boot restore
+       holds for it, records the tree whose sync loaded it, and the
+       unload is not a delete that ``bpm tree sync`` applies for that
+       tree: ``upatch unload`` by hand, a ``bpm`` package removal, or the
+       delete of another tree. A load by hand or a ``bpm`` install under
+       that name is refused the same way. Otherwise the errno of reading
+       the record. Nothing was loaded, detached or removed.
+     - Publish a delete of the upatch to the tree that loaded it.
    * - ``detach_failed``
      - ``pin``
      - The errno of the removal. The unload was measured, then removing the
-       pins failed.
-     - Repeat the unload. Each attempt records another unload event.
+       pins failed. Or the archive or the held archive could not be
+       reached or removed, as under a mount, ``EXDEV``: after the unload was measured and
+       the pins removed, or with no pins and nothing measured. A tree's
+       delete that fails so stays pending.
+     - Repeat the unload. Each attempt records another unload event
+       while pins are left. Unmount what covers the archive.
    * - ``tpm_error``
      - ``tpm_extend``; ``pre_flight`` from ``upatch reconcile``, and from
        ``upatch load`` and ``unload`` with ``--expect-chain``

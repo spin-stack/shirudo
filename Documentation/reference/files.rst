@@ -134,6 +134,13 @@ the label as foreign. In the initrd, ``init`` binds
      - ``0644``
      - Archive of every loaded upatch, restored by ``init`` at boot.
        ``upatch unload`` and a revocation purge remove it.
+   * - ``upatches/<name>.upatch.held``
+     - ``init``
+     - ``0644``
+     - The archive of a upatch a tree loaded, renamed by boot restore
+       when it did not find a uprobe target as built. The next
+       ``bpm tree sync`` of the tree recorded on it loads it again, and
+       otherwise only that tree's delete removes it.
    * - ``eventlog``
      - measuring commands
      - ``0600``
@@ -177,8 +184,8 @@ the label as foreign. In the initrd, ``init`` binds
      - ``0600``
      - Tree cursor: tree id, last sequence number and projection root,
        the generation, manifest digest and head of the publication
-       the target last accepted, and the repository and reference it
-       last synced the tree from.
+       the target last accepted, the repository and reference it last
+       synced the tree from, and the upatches its applied adds hold.
    * - ``bpm/upatch-tree/tree-eventlog``
      - ``bpm tree sync``
      - ``0600``
@@ -459,14 +466,19 @@ written as ``~d``.
    * - Pin
      - Content
    * - ``link``
-     - The link of the only attached program, when the artifact has no XDP.
+     - The link of the only attached program, when the artifact has no XDP
+       or tcx program.
    * - ``link_<n>``
      - Attachment ``<n>`` when there are several programs or the artifact
-       contains XDP. XDP can produce multiple links per program, ordered
-       by program and then ifindex; skipped devices consume no pin number.
+       contains XDP or tcx. Those can produce multiple links per program,
+       ordered by program and then ifindex; skipped devices consume no pin
+       number.
    * - ``xdp_prog_<i>``
      - XDP program ``<i>`` of the artifact's signed metadata. It holds the
        program loaded whatever devices it is attached to.
+   * - ``tcx_prog_<i>``
+     - tcx program ``<i>`` of the artifact's signed metadata, kept as an
+       XDP program is.
    * - ``test``
      - A program with the test-run role.
    * - ``serializers/<map>``
@@ -518,6 +530,16 @@ Extended attributes
        attach and pin, read by ``upatch unload`` for the
        ``payload_mismatch`` check. The bpffs guards refuse setting or
        removing it to any other task (``PinXattr``).
+   * - ``security.bpf.shirudo.tree``
+     - The archive ``/var/lib/shirudo/upatches/<name>.upatch`` of a
+       upatch that ``bpm tree sync`` loaded.
+     - The ID of the tree whose ``add`` loaded the upatch, or took it
+       over loaded with the same payload, without a terminator. It stays
+       on the archive boot restore holds as ``<name>.upatch.held``. Read
+       by ``upatch unload``, which unloads the upatch only as a delete of
+       that tree, and by ``upatch load``, which loads over it only that
+       tree's add (``tree_bound``). The seal refuses setting or removing
+       it to a task without runtime authority (``SealXattr``).
    * - ``security.bpf.shirudo.probed``
      - Each ``upatches/<bpffs-name>/`` directory of a upatch with a
        uprobe program.
