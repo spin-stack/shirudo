@@ -442,6 +442,11 @@ Run under the sanitizers
 
 ``SANITIZE`` instruments the host binaries and the test helpers. The BPF
 objects are unaffected. Recovery is off, so every report fails the run.
+One leak is not shirudo's: tpm2-tss before 4.2.0, as on Ubuntu 26.04
+and in the build container, loses the TCTI loader's context when no TPM
+opens. Under such a tpm2-tss :src:`testing/run-tests.sh` gives
+LeakSanitizer :src:`testing/lsan-tss2.supp`, which names that one
+allocation.
 CI runs the same with gcc on each pull request, and with gcc and with
 clang on each push to ``main``.
 
