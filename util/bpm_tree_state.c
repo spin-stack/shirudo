@@ -503,11 +503,6 @@ static int state_child_read(const char *rel, const char *name,
 	return ret == -ENOENT ? -ESTALE : ret;
 }
 
-static int tree_read_file(const char *path, __u8 **body, size_t *len)
-{
-	return read_file(path, JSON_MAX_BYTES, body, len);
-}
-
 /* hex is exactly 64 hex digits: a SHA-256 digest. */
 static bool hex32_valid(const char *hex)
 {
@@ -545,7 +540,8 @@ int tree_pending_read(struct tree_pending *out)
 	char *body;
 	int ret;
 
-	ret = read_file(BPM_TREE_PENDING_PATH, 64u * 1024u, &body, &len);
+	ret = state_child_read("bpm/upatch-tree", "pending.json",
+			       BPM_TREE_PENDING_PATH, 64u * 1024u, &body, &len);
 	if (ret)
 		return ret;
 	ret = tree_pending_parse(body, len, out);
@@ -1118,7 +1114,9 @@ int tree_event_replay(__u8 out[32])
 	const char *line;
 	__u8 chain[32] = {};
 	__s64 previous_seq = 0;
-	int ret = tree_read_file(BPM_TREE_EVENTLOG_PATH, &body, &len);
+	int ret = state_child_read("bpm/upatch-tree", "tree-eventlog",
+				   BPM_TREE_EVENTLOG_PATH, JSON_MAX_BYTES, &body,
+				   &len);
 
 	if (ret)
 		return ret;

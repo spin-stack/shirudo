@@ -2222,8 +2222,11 @@ static int tree_recover_pending(const struct tree_publication *pub,
 		} else if (memneq_explicit(replay, previous, sizeof(replay))) {
 			return -EKEYREJECTED;
 		}
-	} else if (ret != -ENOENT) {
+	} else if (ret == -EINVAL) {
 		return -EKEYREJECTED;
+	} else if (ret != -ENOENT) {
+		/* Not read, as under a mount: refused there, not judged. */
+		return ret;
 	}
 	if (!applied) {
 		ret = eventlog_tree_op_measured(op->seq, op->operation_digest);
@@ -4667,8 +4670,10 @@ static int tree_leave_point(const struct tree_state *state,
 			applied = true;
 		else if (memcmp(replay, previous, sizeof(replay)))
 			return -EKEYREJECTED;
-	} else if (ret != -ENOENT) {
+	} else if (ret == -EINVAL) {
 		return -EKEYREJECTED;
+	} else if (ret != -ENOENT) {
+		return ret;
 	}
 	if (!applied) {
 		ret = eventlog_tree_op_measured(pending.seq,
