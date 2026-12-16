@@ -2,7 +2,8 @@
 /*
  * Copyright (c) 2026 Authors of shirudo
  *
- * What the kernel hands status: the ELF notes of /sys/kernel/notes.
+ * What the kernel hands status: the ELF notes of /sys/kernel/notes,
+ * as read from that file.
  */
 #include "fuzz.h"
 #include "kernel_build_id.h"
