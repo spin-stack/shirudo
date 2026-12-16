@@ -258,8 +258,11 @@ Categories
      - ``EEXIST``. A upatch of that name is loaded, with the payload a
        completed load records. Nothing was touched. A ``bpm`` install or a
        tree sync of an artifact with that very payload counts it as
-       installed instead.
-     - Unload it with its signed directive first.
+       installed instead, and a tree sync takes it over for its tree,
+       unless the upatch's archive records another tree, which is
+       refused with this category.
+     - Unload it with its signed directive first, or for another tree's
+       upatch with a delete of that tree.
    * - ``payload_mismatch``
      - ``pin``
      - - The upatch loaded under the name carries another payload than
@@ -272,6 +275,14 @@ Categories
        Nothing was detached or removed.
      - Compare the ``Payload sha256`` of ``shirudo upatch get <name>``
        with the directive and build a directive for the loaded payload.
+   * - ``tree_bound``
+     - ``pin``
+     - ``EPERM``. The upatch's archive records the tree whose sync loaded
+       it, and the unload is not a delete that ``bpm tree sync`` applies
+       for that tree: ``upatch unload`` by hand, a ``bpm`` package
+       removal, or the delete of another tree. Otherwise the errno of
+       reading the record. Nothing was detached or removed.
+     - Publish a delete of the upatch to the tree that loaded it.
    * - ``detach_failed``
      - ``pin``
      - The errno of the removal. The unload was measured, then removing the

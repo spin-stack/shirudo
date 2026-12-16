@@ -311,15 +311,16 @@ A shell test is named ``t<F><K><NN>-<what>.sh``:
        seal, task authority, task and socket policy inheritance, the
        keyrings and the TPM path
    * - 7
-     - ``functional/bpm/``, ``functional/bpm-segments/``,
-       ``functional/bpm-pending/``, ``functional/bpm-migrate/``,
-       ``functional/bpm-limit/``
+     - ``functional/bpm/``, ``functional/bpm-bound/``,
+       ``functional/bpm-segments/``, ``functional/bpm-pending/``,
+       ``functional/bpm-migrate/``, ``functional/bpm-limit/``
      - Package commands, Beefile policy labels, publishing and the
        upatch tree; ``bpm-segments`` boots a VM of its own, whose node
        starts without a tree, for the walk through a tree's segments
        and the keepalive window over them, ``bpm-pending`` one for
        a pending operation a later segment no longer holds, and
        ``bpm-migrate`` one for a node that leaves its tree for another,
+       ``bpm-bound`` one for a upatch only its own tree unloads,
        and ``bpm-limit`` one that fills a target with upatches, which
        ``make -C testing functional/bpm-limit`` runs and no other goal
        or CI shard does

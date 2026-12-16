@@ -887,6 +887,9 @@ An unload directive passes the reader, then these checks:
    header ``name``.
 #. Load checks 2 to 6 above, then the kernel verifies the signature in
    ``BPF_PROG_LOAD``. The target never runs the directive's loader.
+#. The archive of the upatch records no tree in its
+   ``security.bpf.shirudo.tree`` xattr, or the unload is the delete of a
+   ``bpm tree sync`` of the tree with the recorded ID (``tree_bound``).
 #. The ``UNLD`` value equals the ``security.bpf.shirudo.payload`` xattr of
    the loaded upatch, or no upatch of that name is pinned.
 

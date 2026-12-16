@@ -250,7 +250,12 @@ once, without reading its options.
    ``/etc/shirudo/node.labels``), it fetches and verifies the artifact,
    loads (``add``) or unloads (``delete``) it, extends the register with
    a tree event and records the new projection root. Every new
-   operation, matched or not, gets its line in ``outcomes``.
+   operation, matched or not, gets its line in ``outcomes``. An ``add``
+   records the node's tree ID on the upatch's archive, also when it
+   finds the payload already loaded, and a ``delete`` unloads only a
+   upatch whose archive records no tree or that ID. ``upatch unload``
+   and package directives are refused with ``tree_bound`` for a upatch
+   a tree loaded.
 #. It prints a JSON report to standard output, or to ``--report``,
    also when it fails.
 
@@ -742,7 +747,10 @@ directive stops uninstall. Cleanup removes load members before their
 directives, so an interrupted uninstall can finish on a retry. Successful
 uninstall removes the whole package directory, including archives and
 older versions left by upgrades. Uninstall refuses to cross mounts below
-the state root, as install and upgrade do.
+the state root, as install and upgrade do. A directive of a package
+never unloads a upatch a tree loaded, which only that tree's delete does
+(``tree_bound``, see ``tree sync``), and stops uninstall and upgrade
+there.
 
 ``list`` prints the installed packages under the heading ``Installed
 packages (<n>):`` as a table with the columns ``NAME``, ``VERSION`` and
