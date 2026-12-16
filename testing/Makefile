@@ -119,6 +119,12 @@ TEST_VM_BUNDLE_SOURCES := $(sort $(wildcard \
 	$(ROOT)/testing/fixtures/policy-labels/* \
 	$(ROOT)/testing/fixtures/policy-exec-graph/* \
 	$(ROOT)/testing/fixtures/policy-unsandbox/* \
+	$(ROOT)/testing/fixtures/app-sandbox/*.Beefile \
+	$(ROOT)/testing/fixtures/app-sandbox/*.toml \
+	$(ROOT)/upatches/app-sandbox/*.c $(ROOT)/upatches/app-sandbox/*.h \
+	$(ROOT)/upatches/app-sandbox/policy/*.c \
+	$(ROOT)/upatches/app-sandbox/policy/*.py \
+	$(ROOT)/upatches/app-sandbox/policy/Beefile \
 	$(ROOT)/testing/fixtures/root-targets/* \
 	$(ROOT)/testing/fixtures/segments/*/* \
 	$(ROOT)/testing/fixtures/decoders/* \

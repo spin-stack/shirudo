@@ -20,8 +20,6 @@
 char _license[] SEC("license") = "Dual BSD/GPL";
 
 #define EACCES			13
-#define ENODATA			61
-#define EOPNOTSUPP		95
 #define AF_UNSPEC		0
 #define AF_INET			2
 #define AF_INET6		10
@@ -64,18 +62,6 @@ struct {
 	__array(values, struct sandbox_rules);
 } sandbox_slots SEC(".maps");
 
-struct sandbox_label {
-	__u64	bits;
-};
-
-/* bpf_dynptr_from_mem() takes map memory only, and the exec hook sleeps. */
-struct {
-	__uint(type, BPF_MAP_TYPE_TASK_STORAGE);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
-	__type(key, int);
-	__type(value, struct sandbox_label);
-} sandbox_label SEC(".maps");
-
 /* The first and the last bytes of a file name, all a pattern compares. */
 struct sandbox_name {
 	__u32	len;
@@ -83,9 +69,6 @@ struct sandbox_name {
 	__u8	head[SANDBOX_GLOB_MAX];
 	__u8	tail[SANDBOX_GLOB_MAX];
 };
-
-int bpf_get_file_xattr(struct file *file, const char *name__str,
-		       struct bpf_dynptr *value_p) __ksym;
 
 /*
  * The policy bits of the current task. A task outside every policy pays
@@ -124,29 +107,6 @@ slot_rules(__u32 slot, __u64 active, __u64 *sandboxes)
 	if (rules)
 		*sandboxes = active & rules->sandboxes;
 	return rules;
-}
-
-static __always_inline int file_policy_bits(struct file *file, __u64 *bits)
-{
-	struct sandbox_label *label;
-	struct bpf_dynptr value;
-	int len;
-
-	label = bpf_task_storage_get(&sandbox_label,
-				     bpf_get_current_task_btf(), NULL,
-				     BPF_LOCAL_STORAGE_GET_F_CREATE);
-	if (!label ||
-	    bpf_dynptr_from_mem(&label->bits, sizeof(label->bits), 0, &value))
-		return -EACCES;
-	len = bpf_get_file_xattr(file, XATTR_POLICY, &value);
-	if (len == -ENODATA || len == -EOPNOTSUPP) {
-		*bits = 0;
-		return 0;
-	}
-	if (len != sizeof(label->bits))
-		return -EACCES;
-	*bits = label->bits;
-	return 0;
 }
 
 static __always_inline bool exec_allowed(const struct sandbox_policy *rules,
@@ -189,7 +149,7 @@ int BPF_PROG(sandbox_exec, struct linux_binprm *bprm, int ret)
 			continue;
 		if (!labels_read) {
 			if (!bprm->file ||
-			    file_policy_bits(bprm->file, &file_bits))
+			    shirudo_file_policy(bprm->file, &file_bits))
 				return -EACCES;
 			labels_read = true;
 		}

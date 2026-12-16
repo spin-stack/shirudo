@@ -446,6 +446,43 @@ for suffix in upatch unload.upatch; do
 		>"$output/public/shirudo-test-policy-unsandbox.$suffix"
 done
 
+# t3124: the programs and the rules of upatches/app-sandbox with the
+# sandbox of fixtures/app-sandbox, signed by the primary key, whose slot
+# is 0, and by the boot signer, which the boot config gives slot 1.
+for slot in 0 1; do
+	sandbox="$output/source/slot-$slot/app-sandbox"
+	mkdir -p "$sandbox/policy"
+	cp "$source_dir/upatches/app-sandbox/app-sandbox.bpf.c" \
+		"$source_dir/upatches/app-sandbox/sandbox.h" "$sandbox/"
+	cp "$source_dir/testing/fixtures/app-sandbox/probe.Beefile" \
+		"$sandbox/Beefile"
+	cp "$source_dir/upatches/app-sandbox/policy/app-sandbox-policy.bpf.c" \
+		"$source_dir/upatches/app-sandbox/policy/Beefile" \
+		"$source_dir/upatches/app-sandbox/policy/gen_policy.py" \
+		"$source_dir/testing/fixtures/app-sandbox/sandbox.toml" \
+		"$sandbox/policy/"
+	ln -s "$source_dir/vendor" "$source_dir/bpf" "$sandbox/"
+	ln -s "$source_dir/vendor" "$source_dir/bpf" "$sandbox/policy/"
+	signer=$keys_dir
+	[ "$slot" = 0 ] || signer=$output/private/boot
+	for package in app-sandbox app-sandbox-policy; do
+		context=$sandbox
+		[ "$package" = app-sandbox ] || context=$sandbox/policy
+		(
+			cd "$output/source/slot-$slot"
+			SHIRUDO_BUILD="$builder" "$operator" bpm build "$context" \
+				--version 1.0.0 --keys-dir "$signer" \
+				--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+				>"$output/$package-slot-$slot-build.log" 2>&1
+		)
+		for suffix in upatch unload.upatch; do
+			tar -xOf "$output/source/slot-$slot/$package-1.0.0.bee" \
+				"$package-1.0.0/upatches/$package.$suffix" \
+				>"$output/public/shirudo-test-$package-slot-$slot.$suffix"
+		done
+	done
+done
+
 # t2104 unloads with the boot signer a name inside its scope and one outside.
 for name in shirudo-test-scoped shirudo-test-revoked-key; do
 	payload=$("$operator" upatch info "$output/public/$name.upatch" --json |
