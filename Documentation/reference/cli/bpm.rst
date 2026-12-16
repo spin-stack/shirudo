@@ -226,6 +226,14 @@ once, without reading its options.
    report whose ``assigned`` is false, and nothing is unloaded. A
    service that cannot be reached fails the sync, and the target keeps
    what it has loaded.
+#. Unless ``--dry-run``, it loads again each archive boot restore held,
+   ``/var/lib/shirudo/upatches/<name>.upatch.held``, that records the
+   tree ID of the node's state, as that tree's add: a measured load
+   that checks its uprobe targets and removes the held archive. It
+   loads one only for an add ``state.json`` still holds with the
+   payload the held archive carries, and reads it from one file it
+   opens below the sealed archive directory, refusing a mount on the
+   way. One that still fails to load stays held, and the sync goes on.
 #. It fetches the publication, refuses one of another tree than the
    file's ``tree_id`` names, when it names one, and checks the
    publication's tree ID, generation, parent and sequence numbers
@@ -253,9 +261,10 @@ once, without reading its options.
    operation, matched or not, gets its line in ``outcomes``. An ``add``
    records the node's tree ID on the upatch's archive, also when it
    finds the payload already loaded, and a ``delete`` unloads only a
-   upatch whose archive records no tree or that ID. ``upatch unload``
-   and package directives are refused with ``tree_bound`` for a upatch
-   a tree loaded.
+   upatch whose archive records no tree or that ID. ``upatch load``,
+   ``upatch unload`` and package installs and removals are refused with
+   ``tree_bound`` for a upatch a tree loaded, also while boot restore
+   holds its archive.
 #. It prints a JSON report to standard output, or to ``--report``,
    also when it fails.
 

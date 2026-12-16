@@ -322,8 +322,32 @@ int tree_left_add(struct tree_left *left, const struct tree_leaving *l);
 int tree_left_allows(const struct tree_left *left,
 		     const struct tree_publication *pub);
 
+/*
+ * The upatches the tree's applied adds hold, each by name with the
+ * payload its add loaded: state.json carries them beside the cursor, so
+ * that the write which moves the cursor past an add or a delete also
+ * sets or drops its name. A held archive is loaded again only for an
+ * add this still holds.
+ */
+struct tree_add {
+	char	id[TREE_STRING_MAX];
+	__u8	payload[32];
+};
+
+struct tree_adds {
+	struct tree_add	*v;
+	size_t		n;
+	size_t		cap;
+};
+
 int tree_state_read(struct tree_state *out);
-int tree_state_write(const struct tree_state *state);
+/* The adds state.json holds, none without one; tree_adds_free() them. */
+int tree_adds_read(struct tree_adds *out);
+/* An add of op sets its name to its payload, a delete drops the name. */
+int tree_adds_apply(struct tree_adds *adds, const struct tree_operation *op);
+void tree_adds_free(struct tree_adds *adds);
+int tree_state_write(const struct tree_state *state,
+		     const struct tree_adds *adds);
 int tree_event_append(__s64 seq, const char *operation_digest,
 		      const __u8 projection_root[32]);
 int tree_event_replay(__u8 out[32]);

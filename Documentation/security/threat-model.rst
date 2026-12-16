@@ -1114,12 +1114,44 @@ same file as the delete of another tree that loaded the same payload.
 A tree sync that loads a upatch, or finds the payload it adds already
 loaded, records the tree's ID on the upatch's archive in the xattr
 ``security.bpf.shirudo.tree``, which the seal keeps from root
-(``SealXattr``) and which, unlike the pins, every boot keeps. An unload
-of a upatch whose archive records a tree goes on only when the node's
-tree sync applies a delete and the tree ID it holds is the recorded one;
-``shirudo upatch unload`` by hand, a ``bpm`` package removal and the
-delete of another tree are refused ``tree_bound``. A tree add of a
-payload another tree loaded is refused ``already_loaded``.
+(``SealXattr``). An unload of a upatch whose archive records a tree goes
+on only when the node's tree sync applies a delete and the tree ID it
+holds is the recorded one; ``shirudo upatch unload`` by hand, a ``bpm``
+package removal and the delete of another tree are refused
+``tree_bound``. A tree add of a payload another tree loaded is refused
+``already_loaded``, and a load by hand or a ``bpm`` install over the
+archive of a upatch a tree loaded is refused ``tree_bound``: it would
+write the archive anew without the record.
+
+The pins live in ``/run`` and the archive with its record on the state
+disk, from which boot restore loads the upatch again. A restore that
+does not find a uprobe target of a tree's upatch as built (R21) leaves
+the upatch out of that boot but does not remove its archive: it renames
+it to ``<name>.upatch.held``, a rename that keeps the inode and the
+record. Every ``bpm tree sync`` of that tree loads it again as the
+tree's add, a measured load that checks the uprobe targets as any load
+does, so the upatch never attaches to another build. The seal keeps
+root from removing or renaming the held archive, a load by hand from
+replacing it, and only the tree's delete removes it. No path names a
+file for this: a load, an unload, boot restore and the sync reach the
+archive, the held archive, the record on either and the tree's
+``state.json`` through directories they open below the state root init
+recorded, each on its parent's mount (R22). A mount over the archive
+directory or a file in it fails such a lookup with ``EXDEV`` instead of
+leading to another labeled inode, and a file counts as gone only when
+the sealed directory holds no entry of its name. A delete counts as
+applied only once the archive and the held archive are gone: one it
+cannot reach or remove, under a mount or otherwise, refuses the delete
+and the next sync applies it again, which is root withholding a delete
+(R8). The tree's ``state.json`` records each upatch its applied adds
+hold, with the payload, in the same write that moves the cursor, and a
+sync loads a held archive again only for an add the state holds with
+that payload. The write that applies a delete drops its add, so once a
+delete is applied nothing loads its upatch again. Boot restore marks a
+held archive as not restored at every boot, and status reports it
+under ``BinariesCovered`` until the tree's sync loads it. Across reboots
+the record and the tree's state are only as good as the state disk,
+which root can swap or write offline (R19).
 
 The Lua decoders that map export runs with runtime authority ride in a
 signed section too. Export reads them from the archived artifact only
@@ -1139,13 +1171,14 @@ test makes the two differ, which takes runtime authority.
 :Counters: ``PinXattr`` for a forged payload binding, ``SealXattr`` for
    a forged tree binding; none for a modified loader, which the kernel
    refuses first
-:Tests: ``t2002``, ``t3104``, ``t6117``, ``t6138``, ``t7125``
+:Tests: ``t2002``, ``t3104``, ``t6117``, ``t6138``, ``t7125``,
+   ``t7126``
 :Proofs: ``upatch-header``, ``upatch-signed-sections``,
    ``upatch-signed-name``, ``upatch-name``, ``upatch-prog-specs``,
    ``upatch-prog-uprobes``, ``upatch-uprobe-targets``,
    ``upatch-prog-kprobes``, ``upatch-decoders``,
    ``upatch-policy-labels``
-:Residual: R1, R16
+:Residual: R1, R16, R19, R21
 
 .. _tm-t5:
 
@@ -1776,27 +1809,47 @@ R1 Unload runs in userspace, and directives are reusable
    root's to apply at any time, and any key in the ``.bpf`` keyring that
    signed a directive with the right name and payload digest, both
    visible in ``shirudo status`` and the eventlog, unloads it. A upatch a
-   tree loaded is unloaded by a directive only as a delete of that tree,
-   applied by the node's own tree sync (T4), so root keeps only the
-   moment of that tree's deletes, as of every operation a registry
+   tree loaded is unloaded by a directive only as a delete of a tree with
+   that tree's ID, applied by the node's own tree sync (T4), so root
+   keeps the moment of those deletes, as of every operation a registry
    withholds (R8).
-   The tree ID is what tells two trees apart. Two trees with one ID, such
-   as a tree and a copy forked from it under the same ID, share their
-   history up to the fork, and a sync accepts the publications of either
-   until the node has processed an operation of one past the fork that
-   the other does not hold (T7). Root on a node at or before the fork
-   chooses which of the two it follows, and so whose deletes apply to
-   the upatches the shared history loaded. Neither the node nor shirudo
-   can tell a copy of a disk from its source: both hold the same sealed
-   state. Two paths unload without a directive, both on the word of a
-   signed config: a revocation purges what the revoked key signed, and a
-   config whose ``upatch-tree.conf`` names another tree by ``tree_id``
-   makes the target leave its tree, which unloads what that tree loaded
-   (``t7118``). Detection: every application is an unload event in the
-   register, with the reason ``key_revoke`` or ``tree_leave`` when no
-   directive was applied, a leave adds a ``tree_leave`` event, and every
-   tree operation applied a ``tree_op`` event with its sequence number
-   and digest. Mitigation: D5.
+   It cannot have one count as applied while the upatch's archive
+   stays, nor bring the upatch back once one is: the delete reaches the
+   archive and the tree's state through directories that refuse a mount
+   on the way (R22), and the state drops the add in the write that
+   applies the delete. Two paths unload without a directive, both on the
+   word of a signed config: a revocation purges what the revoked key
+   signed, and a config whose ``upatch-tree.conf`` names another tree by
+   ``tree_id`` makes the target leave its tree, which unloads what that
+   tree loaded (``t7118``). Two exceptions take it off without either: a
+   reboot onto a state disk root changed (R19), and a reboot onto a
+   uprobe target root replaced, which leaves it out until the build is
+   back and the tree's next sync loads it again (R21).
+   The tree ID is all that tells two trees apart, and it is one
+   setting for the whole installation (``upatch-tree.conf``). A tree
+   and a copy forked from it under the same ID share their history up
+   to the fork, and a sync accepts the publications of either until the
+   node has processed an operation of one past the fork that the other
+   does not hold (T7). This holds in both directions: root on the
+   source can serve it the clone's publication, and root on the clone
+   the source's. The tenant can bring it about. A control plane that
+   gives a clone the upatch policies of its own size publishes the
+   clone's deletes right after the operations it replays, under the
+   source's ID; root on the source serves that publication from a
+   registry of its own and drops what the clone left out. The window
+   stays open until each side processes an operation of its own past
+   the fork, which for a source happens only when its policies change,
+   and every node made from a shared snapshot or prebuild shares it.
+   Neither the node nor shirudo can tell a copy of a disk from its
+   source: both hold the same sealed state. Closing it takes a tree ID
+   for each node that root cannot change and a signed rebind for a
+   clone, `spin-stack/shirudo#79
+   <https://github.com/spin-stack/shirudo/issues/79>`__. Detection:
+   every application is an unload event in the register, with the
+   reason ``key_revoke`` or ``tree_leave`` when no directive was
+   applied, a leave adds a ``tree_leave`` event, and every tree
+   operation applied a ``tree_op`` event with its sequence number and
+   digest. Mitigation: D5.
 
 R2 The command interface of the runtime binary is the boundary
    Root can run any command of the runtime binary. It can load any
@@ -2116,9 +2169,12 @@ R21 upatches can be neutralized by changing their targets
    ``uprobe``, ``uretprobe``, ``uprobe.multi`` or ``uretprobe.multi``
    target names with a new inode. The next boot restore probes the
    file the path names then. When that file is gone or has another
-   build ID, the restore leaves the upatch out and removes its archive
-   instead of failing ``init``, which would lock the host out of every
-   command for a file root can replace at will. A reboot onto a
+   build ID, the restore leaves the upatch out instead of failing
+   ``init``, which would lock the host out of every command for a file
+   root can replace at will, and removes its archive. The archive of a
+   upatch a tree loaded is held instead (T4): the tree's sync loads it
+   again once the file is the build again, and the upatch is out only
+   until then. A reboot onto a
    replaced binary therefore takes the upatch off the target, and
    nothing on the target refuses it: the ``init`` event's set, the
    keepalive's digest and count of the loaded upatches and the evidence
@@ -2144,8 +2200,9 @@ R21 upatches can be neutralized by changing their targets
    a debugfs write, which ``bpf2``'s lockdown refuses (A4). The module
    and debugfs cases are readings of the kernel source and are not
    tested; ``t5108`` replaces a probed binary, ``t3122`` reads the
-   condition and ``t5109`` reboots with one probed binary gone and
-   another replaced by another build.
+   condition, ``t5109`` reboots with one probed binary gone and
+   another replaced by another build, and ``t7126`` reboots a tree's
+   upatch onto another build and has the tree's sync load it again.
 
    XDP coverage is reconciled, not continuous. A device added after load
    runs without the upatch until ``upatch reconcile`` next runs, and is
@@ -2236,7 +2293,21 @@ R22 Labeled inodes are interchangeable
    another (``t7115``, ``t7116``). BPM reads and replaces its package
    state file relative to the verified BPM directory as well. ``bpm tree
    sync`` still names the artifact it checks and then loads by its path
-   in the cache.
+   in the cache. What keeps a tree's upatch until that tree's delete
+   (T4) is looked up the same way: a load writes the archive and its
+   tree record, an unload reads and removes the archive and the held
+   archive, boot restore holds an archive and marks a held one, and
+   ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json`` and
+   loads a held archive again, each relative to directories opened below
+   the verified state root that reject a mount crossing. A mount over
+   the archive directory, over a file in it or over the held archive
+   then fails the lookup with ``EXDEV``, and an entry counts as gone
+   only when the sealed directory holds none of its name (``t7126``).
+   Some reads of the archive directory still go by path: boot restore's
+   scan of the archives, ``shirudo upatch list``, the archive count in
+   ``status``, a revocation purge and a Java agent's jar, and of the
+   tree's files ``pending.json``, ``tree-eventlog``, ``outcomes``, the
+   status files and the artifact cache.
 
 R23 Policy labels follow the inode
    A policy label is an xattr of the executable's inode, applied at

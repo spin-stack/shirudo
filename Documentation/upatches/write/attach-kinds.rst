@@ -350,7 +350,9 @@ gone, lies on a file system the initrd does not mount, or has another
 build ID than at the load, as after a package upgrade, the restore
 leaves the upatch out and removes its archive: the target boots without
 it, ``status`` lists it under ``BinariesCovered`` until the next boot,
-and it stays unloaded until someone loads it again. Unload a upatch
+and it stays unloaded until someone loads it again. A upatch a tree
+loaded keeps its archive, held for the tree, whose next sync loads it
+once the binary is that build again. Unload a upatch
 before you upgrade a binary it probes, and load one built for the new
 binary afterwards. A upatch for a binary on a file system the initrd
 does not mount does not survive a reboot: keep such a binary on the

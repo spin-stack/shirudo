@@ -317,7 +317,9 @@ journal has ``boot-restore: <name> is not restored and its archive is
 removed, its uprobe target <path> is missing`` or ``is another build``.
 The target comes up without that upatch, and ``status`` says so until
 the next boot, see :ref:`status-degraded`. Load a upatch built for the
-binary that is there.
+binary that is there. The archive of a upatch a tree loaded is held
+instead of removed, and the tree's next sync loads it once the old
+build is back; put that build back, or publish the tree's delete.
 
 TPM reset or restarted without a reboot
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -75,6 +75,7 @@ static void recovery_state_matches(const struct tree_state *actual,
 void harness(void)
 {
 	struct tree_state actual = {};
+	struct tree_adds adds = {};
 	struct mstate model = {};
 	__u8 history[32];
 	__u32 first_failure;
@@ -89,7 +90,7 @@ void harness(void)
 	recovery_start(&actual, &model);
 	memcpy(history, disk_history, sizeof(history));
 	model_ok = recover(&model);
-	ret = tree_recover_pending(&fetched, &actual, history);
+	ret = tree_recover_pending(&fetched, &actual, &adds, history);
 	__CPROVER_assert(failed || (ret == 0) == model_ok,
 			 "recovery accepts the same pending state as the model");
 	__CPROVER_assert(failed || n_got == n_want,

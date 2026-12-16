@@ -27,6 +27,7 @@
 #include "bpm_tree.h"
 #include "chain.h"
 #include "crypto.h"
+#include "identity.h"
 #include "io.h"
 #include "json.h"
 #include "kconfig.h"
@@ -770,6 +771,65 @@ int tree_left_allows(const struct tree_left *left,
 	return 0;
 }
 
+static int tree_atomic_write(const char *path, const void *data, size_t len)
+{
+	const char *slash = strrchr(path, '/');
+	char dir[PATH_MAX];
+	int ret;
+
+	if (!slash || (size_t)(slash - path) >= sizeof(dir))
+		return -EINVAL;
+	memcpy(dir, path, slash - path);
+	dir[slash - path] = '\0';
+	ret = seal_mkdir_p(dir, 0700);
+	if (ret) {
+		pr_err("tree state mkdir %s: %s", dir, strerror(-ret));
+		return ret;
+	}
+	return seal_write_file(path, data, len, 0600);
+}
+
+/*
+ * state.json, the record of what the tree applied, below the state root
+ * init sealed: with enforcement active the directory is the one
+ * state_dir_open() reaches without crossing a mount.
+ */
+static int state_file_read(__u8 **body, size_t *len)
+{
+	int active, dir, fd, ret;
+
+	active = enforcement_active();
+	if (active <= 0)
+		return active ? active : tree_read_file(BPM_TREE_STATE_PATH,
+							body, len);
+	dir = state_dir_open("bpm/upatch-tree", false);
+	if (dir < 0)
+		return dir;
+	fd = seal_open_child(dir, "state.json", O_RDONLY | O_NONBLOCK);
+	close(dir);
+	if (fd < 0)
+		return fd;
+	ret = read_fd(fd, BPM_TREE_STATE_PATH, JSON_MAX_BYTES, body, len);
+	close(fd);
+	return ret;
+}
+
+static int state_file_write(const void *data, size_t len)
+{
+	int active, dir, ret;
+
+	active = enforcement_active();
+	if (active <= 0)
+		return active ? active : tree_atomic_write(BPM_TREE_STATE_PATH,
+							   data, len);
+	dir = state_dir_open("bpm/upatch-tree", true);
+	if (dir < 0)
+		return dir;
+	ret = seal_write_file_at(dir, "state.json", data, len, 0600);
+	close(dir);
+	return ret;
+}
+
 int tree_state_read(struct tree_state *out)
 {
 	__u8 *body, digest[32];
@@ -798,7 +858,7 @@ int tree_state_read(struct tree_state *out)
 	int ret;
 
 	*out = (struct tree_state){};
-	ret = tree_read_file(BPM_TREE_STATE_PATH, &body, &len);
+	ret = state_file_read(&body, &len);
 	if (ret)
 		return ret;
 	ret = json_parse((const char *)body, len, f, ARRAY_SIZE(f));
@@ -816,28 +876,110 @@ int tree_state_read(struct tree_state *out)
 	return ret;
 }
 
-static int tree_atomic_write(const char *path, const void *data, size_t len)
+static struct tree_add *adds_find(const struct tree_adds *adds,
+				  const char *id)
 {
-	const char *slash = strrchr(path, '/');
-	char dir[PATH_MAX];
-	int ret;
-
-	if (!slash || (size_t)(slash - path) >= sizeof(dir))
-		return -EINVAL;
-	memcpy(dir, path, slash - path);
-	dir[slash - path] = '\0';
-	ret = seal_mkdir_p(dir, 0700);
-	if (ret) {
-		pr_err("tree state mkdir %s: %s", dir, strerror(-ret));
-		return ret;
-	}
-	return seal_write_file(path, data, len, 0600);
+	for (size_t i = 0; i < adds->n; i++)
+		if (!strcmp(adds->v[i].id, id))
+			return &adds->v[i];
+	return NULL;
 }
 
-int tree_state_write(const struct tree_state *s)
+static int adds_set(struct tree_adds *adds, const char *id,
+		    const __u8 payload[32])
 {
-	char buf[4096];
-	struct json_emit e = { .buf = buf, .cap = sizeof(buf) };
+	struct tree_add *a = adds_find(adds, id), *v;
+	size_t cap;
+
+	if (!a) {
+		if (adds->n == adds->cap) {
+			cap = adds->cap ? 2 * adds->cap : 8;
+			v = xreallocarray(adds->v, adds->cap, cap, sizeof(*v));
+			if (!v)
+				return -ENOMEM;
+			adds->v = v;
+			adds->cap = cap;
+		}
+		a = &adds->v[adds->n];
+		if (strscpy(a->id, id, sizeof(a->id)) < 0)
+			return -EINVAL;
+		adds->n++;
+	}
+	memcpy(a->payload, payload, sizeof(a->payload));
+	return 0;
+}
+
+int tree_adds_apply(struct tree_adds *adds, const struct tree_operation *op)
+{
+	struct tree_add *a;
+	__u8 payload[32];
+
+	if (!strcmp(op->op, "add")) {
+		if (sha256_digest_decode(op->artifact.payload_sha256, payload))
+			return -EINVAL;
+		return adds_set(adds, op->id, payload);
+	}
+	a = adds_find(adds, op->id);
+	if (a)
+		*a = adds->v[--adds->n];
+	return 0;
+}
+
+void tree_adds_free(struct tree_adds *adds)
+{
+	xfree(adds->v, adds->cap * sizeof(*adds->v));
+	*adds = (struct tree_adds){};
+}
+
+struct adds_sink {
+	struct tree_adds	*adds;
+	char			id[TREE_STRING_MAX];
+	char			payload[65];
+};
+
+static int on_add(void *ctx)
+{
+	struct adds_sink *s = ctx;
+	__u8 payload[32];
+
+	if (!upatch_name_valid(s->id) || adds_find(s->adds, s->id) ||
+	    hex_decode(s->payload, payload, sizeof(payload)))
+		return -EINVAL;
+	return adds_set(s->adds, s->id, payload);
+}
+
+int tree_adds_read(struct tree_adds *out)
+{
+	struct adds_sink sink = { .adds = out };
+	struct json_array arr = { on_add, &sink };
+	struct json_field sub[] = {
+		{ "id", JSON_T_STRING, sink.id, sizeof(sink.id), 0, NULL, 0 },
+		{ "payload_sha256", JSON_T_STRING, sink.payload,
+		  sizeof(sink.payload), 0, NULL, 0 },
+	};
+	struct json_field f[] = {
+		{ "adds", JSON_T_ARRAY, &arr, 0, 0, sub, ARRAY_SIZE(sub) },
+	};
+	size_t len;
+	__u8 *body;
+	int ret;
+
+	*out = (struct tree_adds){};
+	ret = state_file_read(&body, &len);
+	if (ret)
+		return ret == -ENOENT ? 0 : ret;
+	ret = json_parse((const char *)body, len, f, ARRAY_SIZE(f));
+	xfree(body, len + 1);
+	if (ret)
+		tree_adds_free(out);
+	return ret;
+}
+
+int tree_state_write(const struct tree_state *s, const struct tree_adds *adds)
+{
+	struct json_emit e = { .max = JSON_MAX_BYTES };
+	char payload[65];
+	int ret;
 
 	json_obj_open(&e);
 	json_kv_int(&e, "schema", 1);
@@ -851,10 +993,20 @@ int tree_state_write(const struct tree_state *s)
 	json_kv_int(&e, "segment_base_seq", s->segment_base_seq);
 	json_kv_string(&e, "endpoint", s->endpoint);
 	json_kv_string(&e, "reference", s->reference);
+	json_arr_open(&e, "adds");
+	for (size_t i = 0; i < adds->n; i++) {
+		hex_encode(adds->v[i].payload, sizeof(adds->v[i].payload),
+			   payload);
+		json_obj_open(&e);
+		json_kv_string(&e, "id", adds->v[i].id);
+		json_kv_string(&e, "payload_sha256", payload);
+		json_obj_close(&e);
+	}
+	json_arr_close(&e);
 	json_obj_close(&e);
-	if (e.err)
-		return e.err;
-	return tree_atomic_write(BPM_TREE_STATE_PATH, buf, e.len);
+	ret = e.err ? e.err : state_file_write(e.buf, e.len);
+	xfree(e.buf, e.cap);
+	return ret;
 }
 
 int tree_event_append(__s64 seq, const char *operation_digest,

@@ -656,7 +656,7 @@ signed config image.
        whose uprobe target the next boot does not find as built, one
        gone with the guest's ``/tmp`` and one on the root disk replaced
        by another build: ``init`` completes in the initrd without them,
-       their archives are gone, the journal names each with its reason,
+       their archives, which no tree recorded, are gone, the journal names each with its reason,
        and ``status`` lists both as not restored under
        ``BinariesCovered`` with the verdict ``degraded``; the unload
        directive of one and a load of the other take their entries away
@@ -1187,6 +1187,20 @@ signed config image.
        refused, and past the fork a publication of the source tree under
        the same ID that deletes it is refused ``history_prefix``; the
        delete of its own tree unloads it
+   * - ``t7126-bpm-tree-held``
+     - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
+       A tree loads a upatch whose uprobe target root then replaces with
+       another build. The second boot leaves it out and holds its
+       archive with the tree's record, which root can neither remove nor
+       rename; ``status`` lists it under ``BinariesCovered``, its unload
+       directive and a load by hand are refused ``tree_bound``, and a
+       sync leaves it held. With the build back, a sync does not load it
+       while the held archive is bound over itself or a labeled
+       directory over the archives, and the tree's delete stays pending
+       under either and under a file bound over the held archive. Once
+       nothing covers them, the next sync loads it again as the add the
+       tree's state holds and applies the delete, which drops the add,
+       and a later sync loads nothing back
 
 ``otel`` (8)
 ~~~~~~~~~~~~

@@ -446,9 +446,15 @@ the upatch it loads, or finds loaded with the same payload, in the
 when the archive records another. A ``delete`` unloads the upatch only
 when its archive records that ``tree_id`` or no tree; from then on
 nothing but a ``delete`` of the tree with that ``tree_id`` unloads it
-(``tree_bound``), see :doc:`/reference/cli/upatch-unload`. Two trees with
-one ``tree_id`` are one tree to this record, and which of their
-publications a node takes is decided by the checks above alone.
+(``tree_bound``), see :doc:`/reference/cli/upatch-unload`. Boot restore
+keeps the record: it holds the archive of such a upatch, rather than
+removing it, on a boot that does not find its uprobe target as built,
+and each sync loads a held archive that records its ``tree_id`` again
+before it fetches.
+Two trees with one ``tree_id`` are one tree to this record, and which of
+their publications a node takes is decided by the checks above alone,
+so a node forked from another under the same ``tree_id`` takes the
+other's deletes (R1 of :doc:`/security/threat-model`).
 
 Walk
 ----
@@ -553,6 +559,12 @@ The publication the node last accepted and how far it got.
        from, as ``upatch-tree.conf`` or the tree service named them.
        Empty until the first sync. A leave reads the tree there again
        when its scan finds a damaged artifact, see `Leaving a tree`_.
+   * - ``adds``
+     - The upatches the applied adds hold, each an object of ``id`` and
+       ``payload_sha256``, the payload its add loaded, in hex. The write
+       that applies an add sets its ``id``, and the one that applies a
+       delete drops it. A sync loads a held archive again only for an
+       ``id`` and payload this holds.
 
 A sync records a publication, each segment of a walk in turn, once it
 passes the checks above and an interrupted operation is completed, and
