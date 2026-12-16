@@ -559,8 +559,7 @@ The publication the node last accepted and how far it got.
    * - ``endpoint``, ``reference``
      - The repository and the reference the node last synced the tree
        from, as ``upatch-tree.conf`` or the tree service named them.
-       Empty until the first sync. A leave reads the tree there again
-       when its scan finds a damaged artifact, see `Leaving a tree`_.
+       Empty until the first sync.
    * - ``adds``
      - The upatches the applied adds hold, each an object of ``id`` and
        ``payload_sha256``, the payload its add loaded, in hex. The write
@@ -741,39 +740,24 @@ publication accepts the one it joined. A upatch both trees carry is
 unloaded by the leave and loaded again by the join.
 
 The node keeps no record of which command loaded a upatch. What the tree
-loaded is taken to be each artifact in ``artifacts/`` that is no unload
-directive and whose name is loaded with the artifact's payload. A upatch
-loaded by hand with the same name and payload as one the tree fetched is
-unloaded with the tree's. An artifact whose name is archived with its
-payload and not loaded, as after a load or an upgrade cut short, loses
-its archive without an unload event, so that the next boot does not
-restore a upatch of a tree the node has left.
+loaded is read from the sealed archive directory,
+``/var/lib/shirudo/upatches``, below the state root and without crossing
+a mount: each archive whose ``security.bpf.shirudo.tree`` records the
+tree's ID. The tree's ``artifacts/`` cache names nothing here. A upatch
+loaded by hand, or by another tree, records no tree or another one and
+stays. An archive of the tree that is not loaded with its payload, as
+after a load or an upgrade cut short, loses its archive without an
+unload event, so that the next boot does not restore a upatch of a tree
+the node has left.
 
-A scan that finds an artifact it cannot read, or one whose bytes no
-longer hash to the layer digest in its name, repairs the cache and scans
-once more. The repair reads the tree again at the ``endpoint`` and
-``reference`` of ``state.json``, from the publication the reference
-names back to the first segment, each held to its signature and to the
-segment after it. For every operation whose artifact the cache holds
-damaged, it fetches the artifact from the operation's repository as a
-sync does and replaces the file with the bytes the layer digest
-addresses. A warning names the tree and where it is read. The repair
-fetches nothing for a state without an ``endpoint``, which a node has
-before its first sync, and a dry run makes none.
-
-A leave whose scan still cannot tell what the tree loaded fails under
+A leave whose scan cannot tell what the tree loaded fails under
 ``leave_unload`` before it records or unloads anything, and the node
-stays on its tree: an artifact that cannot be read or whose bytes no
-longer hash to the layer digest in its name (``EKEYREJECTED``) and that
-the repair did not fetch, because the tree can no longer be read where
-the node synced it or its registry no longer serves the artifact, or a
-pin directory or Java archive of an artifact's name that cannot be read.
-A line before the failure names the artifact. An artifact that still
-hashes to its name and is no upatch is passed over, as the cache takes a
-blob before the sync checks it and such a blob never loaded. A leave
-that an earlier sync recorded scans again, with the same repair, and one
+stays on its tree: a mount over the archive directory or an archive
+(``EXDEV``), an archive whose tree record cannot be read, or an archive
+of the tree that is no upatch. A line before the failure names the
+archive. A leave that an earlier sync recorded scans again, and one
 whose scan fails then keeps its record and fails every sync until the
-artifact is intact.
+archive can be read.
 
 A sync that finds ``tree-leaving.json`` finishes that leave before it
 reads ``upatch-tree.conf``, whatever the file names by then. Every step

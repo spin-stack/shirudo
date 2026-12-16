@@ -821,11 +821,9 @@ upatch command exited with status <status>``:
        next sync makes the steps again. Under ``leave_unload`` also
        when what the tree loaded cannot be told, with nothing unloaded,
        and no ``tree-leaving.json`` when the leave was not recorded yet:
-       a cached artifact cannot be read or no longer hashes to its name
-       (``EKEYREJECTED``) and could not be fetched again from the tree
-       where ``state.json`` says the node synced it, or what is loaded
-       under an artifact's name cannot be read. A line before it names
-       the artifact, and a warning says why the cache was not repaired.
+       a mount over the upatch archives or one of them (``EXDEV``), an
+       archive whose tree record cannot be read, or an archive of the
+       tree that is no upatch. A line before it names the archive.
    * - ``operation_validate``
      - An operation of the publication is malformed or its digest does
        not match.

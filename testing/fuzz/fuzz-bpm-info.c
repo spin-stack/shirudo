@@ -54,14 +54,18 @@ int upatch_loaded_payload(const char *name,
 	abort();
 }
 
-int upatch_loaded_as(const char *name, __u32 type,
-		     const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+int upatch_archives_open(bool create)
 {
 	abort();
 }
 
-int upatch_archived_as(const char *name,
-		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+int upatch_archive_tree(int dir, const char *name, bool held,
+			char tree[TREE_ID_MAX])
+{
+	abort();
+}
+
+int upatch_archive_open_at(int dir, const char *name, bool held)
 {
 	abort();
 }
