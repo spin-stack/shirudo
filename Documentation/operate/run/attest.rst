@@ -315,7 +315,7 @@ one QEMU's or libvirt's swtpm will use.
    .. code-block:: console
 
       builder$ tpm2_createprimary -C e -g sha256 -G ecc384:ecdsa-sha384:null \
-          -a 'fixedtpm|fixedparent|sensitivedataorigin|userwithauth|restricted|sign' \
+          -a 'fixedtpm|fixedparent|sensitivedataorigin|userwithauth|noda|restricted|sign' \
           -c ak.ctx
       builder$ tpm2_readpublic -c ak.ctx -o ak.pub
       builder$ tpm2_flushcontext -t
@@ -450,7 +450,9 @@ the answer and records the binding in the backend.
 
 The target enrolls once for its attestation key, service and tenant
 token, and later boots find ``/var/lib/shirudo/enrolled`` and send
-nothing. What the
+nothing. A release that changes the attestation key's template, as the
+one that gave it ``noDA`` did, changes its name: the target enrolls
+again, and a name pinned before no longer matches. What the
 target reports about its enrollment is what the service told it. The
 evidence that the key is in a TPM of yours is the answer the service
 verified, which verifies again offline with the nonce and the credential
