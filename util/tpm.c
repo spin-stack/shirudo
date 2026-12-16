@@ -31,7 +31,7 @@
 
 /* Reads without an authorization handle require an audit session for HMACs. */
 static int session_start(struct tpm *t, ESYS_TR salt, TPM2_SE type,
-			 ESYS_TR *session)
+			 TPMI_ALG_HASH hash, ESYS_TR *session)
 {
 	TPMT_SYM_DEF sym = { .algorithm = TPM2_ALG_NULL };
 	TPMA_SESSION attrs = TPMA_SESSION_CONTINUESESSION;
@@ -41,7 +41,7 @@ static int session_start(struct tpm *t, ESYS_TR salt, TPM2_SE type,
 		attrs |= TPMA_SESSION_AUDIT;
 	ret = Esys_StartAuthSession(t->esys, salt, ESYS_TR_NONE,
 				    ESYS_TR_NONE, ESYS_TR_NONE, ESYS_TR_NONE,
-				    NULL, type, &sym, TPM2_ALG_SHA256, session);
+				    NULL, type, &sym, hash, session);
 	if (ret == TSS2_RC_SUCCESS)
 		ret = Esys_TRSess_SetAttributes(t->esys, *session, attrs, 0xff);
 	if (ret != TSS2_RC_SUCCESS) {
@@ -106,7 +106,8 @@ static int session_setup(struct tpm *t, const __u8 *frozen)
 	if (ret)
 		return ret;
 	memcpy(t->session_key_name, salt.name, TPM_NAME_LEN);
-	ret = session_start(t, salt.handle, TPM2_SE_HMAC, &t->session);
+	ret = session_start(t, salt.handle, TPM2_SE_HMAC, TPM2_ALG_SHA256,
+			    &t->session);
 	tpm_key_flush(t, &salt);
 	return ret;
 }
@@ -772,7 +773,8 @@ int tpm_nv_read(struct tpm *t, __u32 index, __u8 out[32])
 	return 0;
 }
 
-int tpm_policy_session_start(struct tpm *t, ESYS_TR *session)
+static int policy_session_start(struct tpm *t, TPMI_ALG_HASH hash,
+				ESYS_TR *session)
 {
 	struct tpm_key salt;
 	int ret;
@@ -780,9 +782,14 @@ int tpm_policy_session_start(struct tpm *t, ESYS_TR *session)
 	ret = salt_key_create(t, t->session_key_name, &salt);
 	if (ret)
 		return ret;
-	ret = session_start(t, salt.handle, TPM2_SE_POLICY, session);
+	ret = session_start(t, salt.handle, TPM2_SE_POLICY, hash, session);
 	tpm_key_flush(t, &salt);
 	return ret;
+}
+
+int tpm_policy_session_start(struct tpm *t, ESYS_TR *session)
+{
+	return policy_session_start(t, TPM2_ALG_SHA256, session);
 }
 
 static void session_flush(struct tpm *t, ESYS_TR session)
@@ -1613,21 +1620,58 @@ int tpm_nv_certify(struct tpm *t,
 	return err;
 }
 
-/* The RSA endorsement key's policy: the hierarchy's own authorization. */
-static int ek_policy_session(struct tpm *t, ESYS_TR *session)
-{
-	TSS2_RC ret;
-	int err;
+/*
+ * The branches of the P-384 endorsement key's policy, PolicyA and
+ * PolicyC of the TCG EK Credential Profile in SHA-384: PolicySecret
+ * (TPM_RH_ENDORSEMENT), and a PolicyAuthorizeNV no session here takes.
+ */
+static const __u8 ek_policy_sha384_branches[2][TPM_SHA384_LEN] = {
+	{
+		0x8b, 0xbf, 0x22, 0x66, 0x53, 0x7c, 0x17, 0x1c, 0xb5, 0x6e,
+		0x40, 0x3c, 0x4d, 0xc1, 0xd4, 0xb6, 0x4f, 0x43, 0x26, 0x11,
+		0xdc, 0x38, 0x6e, 0x6f, 0x53, 0x20, 0x50, 0xc3, 0x27, 0x8c,
+		0x93, 0x0e, 0x14, 0x3e, 0x8b, 0xb1, 0x13, 0x38, 0x24, 0xcc,
+		0xb4, 0x31, 0x05, 0x38, 0x71, 0xc6, 0xdb, 0x53,
+	},
+	{
+		0xd6, 0x03, 0x2c, 0xe6, 0x1f, 0x2f, 0xb3, 0xc2, 0x40, 0xeb,
+		0x3c, 0xf6, 0xa3, 0x32, 0x37, 0xef, 0x2b, 0x6a, 0x16, 0xf4,
+		0x29, 0x3c, 0x22, 0xb4, 0x55, 0xe2, 0x61, 0xcf, 0xfd, 0x21,
+		0x7a, 0xd5, 0xb4, 0x94, 0x7c, 0x2d, 0x73, 0xe6, 0x30, 0x05,
+		0xee, 0xd2, 0xdc, 0x2b, 0x35, 0x93, 0xd1, 0x65,
+	},
+};
 
-	err = tpm_policy_session_start(t, session);
+/*
+ * The endorsement key's policy, the hierarchy's own authorization, which
+ * the P-384 key takes through the first branch of its PolicyOR. Neither
+ * the policy nor the endorsement hierarchy is subject to dictionary-attack
+ * protection, which the key's empty password is.
+ */
+static int ek_policy_session(struct tpm *t, bool rsa, ESYS_TR *session)
+{
+	TPML_DIGEST branches = { .count = 2 };
+	TSS2_RC ret;
+	int err, i;
+
+	err = policy_session_start(t, rsa ? TPM2_ALG_SHA256 : TPM2_ALG_SHA384,
+				   session);
 	if (err)
 		return err;
 	ret = Esys_PolicySecret(t->esys, ESYS_TR_RH_ENDORSEMENT, *session,
 				t->session, ESYS_TR_NONE, ESYS_TR_NONE,
 				NULL, NULL, NULL, 0, NULL, NULL);
+	if (ret == TSS2_RC_SUCCESS && !rsa) {
+		for (i = 0; i < 2; i++) {
+			branches.digests[i].size = TPM_SHA384_LEN;
+			memcpy(branches.digests[i].buffer,
+			       ek_policy_sha384_branches[i], TPM_SHA384_LEN);
+		}
+		ret = Esys_PolicyOR(t->esys, *session, ESYS_TR_NONE,
+				    ESYS_TR_NONE, ESYS_TR_NONE, &branches);
+	}
 	if (ret != TSS2_RC_SUCCESS) {
-		pr_err("tpm: PolicySecret(endorsement): rc=0x%08x",
-		       (__u32)ret);
+		pr_err("tpm: endorsement key policy: rc=0x%08x", (__u32)ret);
 		session_flush(t, *session);
 		*session = ESYS_TR_NONE;
 		return -EACCES;
@@ -1642,7 +1686,8 @@ int tpm_activate_credential(struct tpm *t,
 			    const __u8 *secret, size_t secret_len,
 			    __u8 *out, size_t cap, size_t *out_len)
 {
-	ESYS_TR ek_auth = ESYS_TR_PASSWORD, session = ESYS_TR_NONE;
+	bool rsa = ek->public_len >= 2 && get_be16(ek->public) == TPM2_ALG_RSA;
+	ESYS_TR session = ESYS_TR_NONE;
 	TPM2B_ENCRYPTED_SECRET sec = {};
 	TPM2B_DIGEST *cert_info = NULL;
 	TPM2B_ID_OBJECT id = {};
@@ -1656,19 +1701,14 @@ int tpm_activate_credential(struct tpm *t,
 	sec.size = (__u16)secret_len;
 	memcpy(sec.secret, secret, secret_len);
 	/*
-	 * The P-384 endorsement key has userWithAuth and an empty
-	 * authorization, so the user role takes the empty password. The
-	 * RSA one has no userWithAuth and takes its policy instead. The
-	 * HMAC session on the attestation key authenticates the reply.
+	 * The endorsement key takes its policy. The HMAC session on the
+	 * attestation key authenticates the reply.
 	 */
-	if (ek->public_len >= 2 && get_be16(ek->public) == TPM2_ALG_RSA) {
-		err = ek_policy_session(t, &session);
-		if (err)
-			return err;
-		ek_auth = session;
-	}
+	err = ek_policy_session(t, rsa, &session);
+	if (err)
+		return err;
 	ret = Esys_ActivateCredential(t->esys, ak->handle, ek->handle,
-				      t->session, ek_auth, ESYS_TR_NONE, &id,
+				      t->session, session, ESYS_TR_NONE, &id,
 				      &sec, &cert_info);
 	session_flush(t, session);
 	if (ret != TSS2_RC_SUCCESS) {
