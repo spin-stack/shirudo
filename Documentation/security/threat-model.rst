@@ -417,6 +417,12 @@ Assets
        as ``socket_policy_<slot>``
      - Frozen against userspace writes; socket creation snapshots task
        bits and accepted sockets inherit the listener's value.
+   * - Policy slot numbers
+     - A one-element array per policy slot, pinned as
+       ``policy_slot_<slot>``
+     - Written by ``init``, frozen and created with
+       ``BPF_F_RDONLY_PROG``, so neither userspace nor a BPF program can
+       change the slot a policy-label upatch reads its file labels in.
    * - Device records and expected roots
      - ``shirudo_devices`` (frozen) and ``shirudo_roots`` (not frozen,
        written by authorized tasks for their own config mapping)
@@ -988,8 +994,11 @@ A signed upatch with an ``SHPL`` path-to-policy section opts into the
 task and socket policy maps of its signer's policy slot, which the
 config image's scope of that key names (:ref:`signer-scope`). A scoped
 key without a slot cannot load one. The builder requires compatible map
-declarations, and the target supplies both pinned map FDs of that slot
-to the generated loader. After the load, shirudo ORs each entry's bit
+declarations, and the target supplies the pinned task and socket
+storage of that slot and the read-only map of its number to the
+generated loader. A program reads its slot of a file's label from that
+number with ``policy.h``'s reader, so it never takes another signer's
+bits for its own. After the load, shirudo ORs each entry's bit
 into that slot of the policy xattr of its path. A path whose last component is a pattern
 labels the regular files of its directory that match, and no symbolic
 link among them: root, who owns the directory, could otherwise point a

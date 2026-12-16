@@ -2127,19 +2127,22 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 	if (policy_labels_len) {
 		const struct upatch_policy_label_header *labels =
 			policy_labels;
-		__u32 map_idx = le32_to_cpu(labels->policy_map_idx);
-		__u32 socket_map_idx =
-			le32_to_cpu(labels->socket_policy_map_idx);
+		const __u32 idx[] = {
+			le32_to_cpu(labels->policy_map_idx),
+			le32_to_cpu(labels->socket_policy_map_idx),
+			le32_to_cpu(labels->slot_map_idx),
+		};
 
-		if (map_idx >= nr_maps || map_idx >= UPATCH_MAPS_MAX ||
-		    socket_map_idx >= nr_maps ||
-		    socket_map_idx >= UPATCH_MAPS_MAX ||
-		    map_idx == socket_map_idx) {
-			err = -EINVAL;
-			goto out;
+		for (size_t i = 0; i < ARRAY_SIZE(idx); i++) {
+			if (idx[i] >= nr_maps || idx[i] >= UPATCH_MAPS_MAX) {
+				err = -EINVAL;
+				goto out;
+			}
 		}
-		opts.reuse_map_mask = (1ULL << map_idx) |
-				      (1ULL << socket_map_idx);
+		opts.reuse_map_mask =
+			(1ULL << le32_to_cpu(labels->policy_map_idx)) |
+			(1ULL << le32_to_cpu(labels->socket_policy_map_idx)) |
+			(1ULL << le32_to_cpu(labels->slot_map_idx));
 	}
 	err = bpf_object__gen_loader(obj, &opts);
 	if (err) {
@@ -2283,18 +2286,99 @@ static int check_upatch_name(const char *name)
 	return -EINVAL;
 }
 
+/* The maps a load of a upatch with policy labels binds to its slot's. */
+struct bound_policy_map {
+	const char	*name;
+	__u32		type;
+	__u32		value_size;
+	__u32		max_entries;
+	__u32		flags;
+};
+
+static const struct bound_policy_map bound_policy_maps[] = {
+	{ "shirudo_task_policy", BPF_MAP_TYPE_TASK_STORAGE,
+	  2 * sizeof(__u64), 0, BPF_F_NO_PREALLOC },
+	{ "shirudo_sock_policy", BPF_MAP_TYPE_SK_STORAGE,
+	  sizeof(__u64), 0, BPF_F_NO_PREALLOC | BPF_F_CLONE },
+	{ "shirudo_policy_slot", BPF_MAP_TYPE_ARRAY,
+	  2 * sizeof(__u32), 1, BPF_F_RDONLY_PROG },
+};
+
+/*
+ * The index of the map policy.h declares as want among the maps of obj,
+ * which the loader takes the descriptor of from the context.
+ */
+static int bound_policy_map_idx(struct bpf_object *obj,
+				const struct bound_policy_map *want,
+				__u32 *idx)
+{
+	struct bpf_map *map;
+	__u32 i = 0;
+
+	bpf_object__for_each_map(map, obj) {
+		if (strcmp(bpf_map__name(map), want->name)) {
+			i++;
+			continue;
+		}
+		if (bpf_map__type(map) != want->type ||
+		    bpf_map__key_size(map) != sizeof(__s32) ||
+		    bpf_map__value_size(map) != want->value_size ||
+		    bpf_map__max_entries(map) != want->max_entries ||
+		    bpf_map__map_flags(map) != want->flags)
+			break;
+		if (i >= UPATCH_MAPS_MAX)
+			return -E2BIG;
+		*idx = i;
+		return 0;
+	}
+	pr_err("%s: policy labels require a compatible %s map; include policy.h",
+	       build_cmd, want->name);
+	return -EINVAL;
+}
+
+static int build_policy_labels(struct bpf_object *obj,
+			       const struct upatch_policy_label_entry *policies,
+			       __u32 nr_policies,
+			       struct upatch_policy_label_header **blob,
+			       __u32 *blob_len)
+{
+	__u32 idx[ARRAY_SIZE(bound_policy_maps)], len;
+	struct upatch_policy_label_header *h;
+	int ret;
+
+	for (size_t i = 0; i < ARRAY_SIZE(bound_policy_maps); i++) {
+		ret = bound_policy_map_idx(obj, &bound_policy_maps[i], &idx[i]);
+		if (ret)
+			return ret;
+	}
+	if (check_mul_overflow(nr_policies, sizeof(*policies), &len) ||
+	    check_add_overflow(len, sizeof(*h), &len))
+		return -EOVERFLOW;
+	h = xcalloc(1, len);
+	if (!h)
+		return -ENOMEM;
+	h->magic = cpu_to_le32(UPATCH_POLICY_LABELS_MAGIC);
+	h->version = cpu_to_le32(UPATCH_POLICY_LABELS_VERSION);
+	h->count = cpu_to_le32(nr_policies);
+	h->policy_map_idx = cpu_to_le32(idx[0]);
+	h->socket_policy_map_idx = cpu_to_le32(idx[1]);
+	h->slot_map_idx = cpu_to_le32(idx[2]);
+	memcpy(h + 1, policies, len - sizeof(*h));
+	*blob = h;
+	*blob_len = len;
+	return 0;
+}
+
 int build_package_load(const char *bpf_o, const char *src_path,
 		       const char *out_path, const char *upatch_name,
 		       const struct upatch_policy_label_entry *policies,
 		       __u32 nr_policies, struct uprobe_source *uprobe_src,
 		       const char *pkey_path, const char *cert_path)
 {
-	__u32 label_len = 0, policy_map_idx = 0, socket_policy_map_idx = 0;
 	struct upatch_policy_label_header *label_blob = NULL;
-	struct bpf_map *map, *task_map, *sock_map;
 	int handler_ids[NR_TARGET_SECTIONS];
 	struct bpf_object *obj;
-	__u32 map_idx = 0;
+	__u32 label_len = 0;
 	int err;
 
 	err = check_upatch_name(upatch_name);
@@ -2315,73 +2399,10 @@ int build_package_load(const char *bpf_o, const char *src_path,
 		return err;
 	}
 	if (nr_policies) {
-		task_map = bpf_object__find_map_by_name(obj,
-							"shirudo_task_policy");
-		sock_map = bpf_object__find_map_by_name(obj,
-							"shirudo_sock_policy");
-		if (!task_map ||
-		    bpf_map__type(task_map) != BPF_MAP_TYPE_TASK_STORAGE ||
-		    bpf_map__key_size(task_map) != sizeof(__s32) ||
-		    bpf_map__value_size(task_map) != 2 * sizeof(__u64) ||
-		    bpf_map__map_flags(task_map) != BPF_F_NO_PREALLOC) {
-			pr_err("%s: policy labels require a compatible shirudo_task_policy map",
-			       build_cmd);
-			err = -EINVAL;
+		err = build_policy_labels(obj, policies, nr_policies,
+					  &label_blob, &label_len);
+		if (err)
 			goto out;
-		}
-		if (!sock_map ||
-		    bpf_map__type(sock_map) != BPF_MAP_TYPE_SK_STORAGE ||
-		    bpf_map__key_size(sock_map) != sizeof(__s32) ||
-		    bpf_map__value_size(sock_map) != sizeof(__u64) ||
-		    bpf_map__map_flags(sock_map) !=
-				(BPF_F_NO_PREALLOC | BPF_F_CLONE)) {
-			pr_err("%s: policy labels require a compatible shirudo_sock_policy map",
-			       build_cmd);
-			err = -EINVAL;
-			goto out;
-		}
-		bpf_object__for_each_map(map, obj) {
-			if (map == task_map)
-				break;
-			map_idx++;
-		}
-		if (map_idx >= UPATCH_MAPS_MAX || map != task_map) {
-			err = -E2BIG;
-			goto out;
-		}
-		policy_map_idx = map_idx;
-		map_idx = 0;
-		bpf_object__for_each_map(map, obj) {
-			if (map == sock_map)
-				break;
-			map_idx++;
-		}
-		if (map_idx >= UPATCH_MAPS_MAX ||
-		    map != sock_map || map_idx == policy_map_idx) {
-			err = -E2BIG;
-			goto out;
-		}
-		socket_policy_map_idx = map_idx;
-		if (check_mul_overflow(nr_policies, sizeof(*policies),
-				       &label_len) ||
-		    check_add_overflow(label_len, sizeof(*label_blob),
-				       &label_len)) {
-			err = -EOVERFLOW;
-			goto out;
-		}
-		label_blob = xcalloc(1, label_len);
-		if (!label_blob) {
-			err = -ENOMEM;
-			goto out;
-		}
-		label_blob->magic = cpu_to_le32(UPATCH_POLICY_LABELS_MAGIC);
-		label_blob->version = cpu_to_le32(UPATCH_POLICY_LABELS_VERSION);
-		label_blob->count = cpu_to_le32(nr_policies);
-		label_blob->policy_map_idx = cpu_to_le32(policy_map_idx);
-		label_blob->socket_policy_map_idx =
-			cpu_to_le32(socket_policy_map_idx);
-		memcpy(label_blob + 1, policies,
-		       label_len - sizeof(*label_blob));
 	}
 	err = finalize_object(obj, out_path, upatch_name, 0, NULL, src_path,
 			      label_blob, label_len, uprobe_src, pkey_path,
