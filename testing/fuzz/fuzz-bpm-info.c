@@ -66,6 +66,12 @@ int upatch_archived_as(const char *name,
 	abort();
 }
 
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+{
+	abort();
+}
+
 int upatch_leave(const char *name, __u32 type,
 		 const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
 {

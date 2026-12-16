@@ -515,7 +515,29 @@ int tree_event_append(__s64 seq, const char *operation_digest,
 	return 0;
 }
 
-int tree_state_write(const struct tree_state *s)
+/*
+ * The adds state.json carries beside the cursor change only in memory
+ * until the state write that commits the cursor writes them too, which
+ * the model leaves out: TreeSync tracks the cursor, the logs and the
+ * pending record, and the adds decide what a held archive reloads, not
+ * what the sync writes or measures.
+ */
+int tree_adds_read(struct tree_adds *out)
+{
+	*out = (struct tree_adds){};
+	return 0;
+}
+
+int tree_adds_apply(struct tree_adds *adds, const struct tree_operation *op)
+{
+	return 0;
+}
+
+void tree_adds_free(struct tree_adds *adds)
+{
+}
+
+int tree_state_write(const struct tree_state *s, const struct tree_adds *adds)
 {
 	struct write w = { .kind = W_STATE, .seq = s->last_seq,
 			   .generation = s->generation };
@@ -739,6 +761,16 @@ bool upatch_is_unload(const struct upatch *u)
 
 void upatch_close(struct upatch *u)
 {
+}
+
+/*
+ * A held archive is loaded again as the add the state already applied:
+ * the state, the outcomes and the register's tree events stay as they are.
+ */
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+{
+	return 0;
 }
 
 /* The operation pending.json names is the one sync installs. */

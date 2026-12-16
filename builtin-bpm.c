@@ -2151,6 +2151,7 @@ static int tree_outcomes_passed(const struct tree_publication *pub,
  */
 static int tree_recover_pending(const struct tree_publication *pub,
 				struct tree_state *state,
+				struct tree_adds *adds,
 				__u8 history_root[32])
 {
 	struct tree_pending pending;
@@ -2237,8 +2238,10 @@ static int tree_recover_pending(const struct tree_publication *pub,
 	hex_encode(next, sizeof(next), state->projection_root_tpm);
 	state->last_seq = op->seq;
 	ret = tree_status_update(op->id, absent);
+	if (!ret && !absent)
+		ret = tree_adds_apply(adds, op);
 	if (!ret)
-		ret = tree_state_write(state);
+		ret = tree_state_write(state, adds);
 	if (ret)
 		return ret;
 	unlink(BPM_TREE_PENDING_PATH);
@@ -2440,6 +2443,7 @@ static int tree_walk_back(struct tree_source *src,
 
 struct tree_sync {
 	struct tree_state state;
+	struct tree_adds adds;
 	bool have_state;
 	/* The history root at state.last_seq. */
 	__u8 history_root[32];
@@ -2508,7 +2512,7 @@ static int tree_record(struct tree_sync *sync,
 	sync->have_state = true;
 	if (sync->dry_run)
 		return 0;
-	ret = tree_state_write(st);
+	ret = tree_state_write(st, &sync->adds);
 	if (ret)
 		tree_sync_report_error("tree_state_commit_accept", NULL, ret);
 	return ret;
@@ -2638,7 +2642,14 @@ static int tree_apply_operations(struct tree_sync *sync,
 			tree_sync_report_error("tree_status_write", op, ret);
 			return ret;
 		}
-		ret = tree_state_write(st);
+		if (!skipped_module) {
+			ret = tree_adds_apply(&sync->adds, op);
+			if (ret) {
+				tree_sync_report_error("tree_adds_update", op, ret);
+				return ret;
+			}
+		}
+		ret = tree_state_write(st, &sync->adds);
 		if (ret) {
 			tree_sync_report_error("tree_state_commit", op, ret);
 			return ret;
@@ -2675,7 +2686,7 @@ static int tree_apply_segment(struct tree_sync *sync,
 	if (ret)
 		return ret;
 	if (oldest) {
-		ret = tree_recover_pending(pub, &sync->state,
+		ret = tree_recover_pending(pub, &sync->state, &sync->adds,
 					   sync->history_root);
 		if (ret) {
 			tree_sync_report_error("pending_recovery", NULL, ret);
@@ -2943,6 +2954,26 @@ static int tree_follow_failed(const char *path, bool dry_run,
 	return tree_sync_end(path, &sync, ret, answer, NULL);
 }
 
+/*
+ * Boot restore held the archive of an add the state still holds, as it
+ * did not find a uprobe target as built; the add stays applied, so no
+ * publication brings it back, and the registry need not answer. The
+ * delete that drops an add from the state ends its reload with it.
+ */
+static void tree_reload_held(const struct tree_sync *sync)
+{
+	const struct tree_add *a;
+	int ret;
+
+	for (size_t i = 0; i < sync->adds.n; i++) {
+		a = &sync->adds.v[i];
+		ret = upatch_reload_held(sync->state.tree_id, a->id, a->payload);
+		if (ret)
+			pr_warn("bpm tree sync: cannot load the held archive of %s again for the tree %s: %s",
+				a->id, sync->state.tree_id, strerror(-ret));
+	}
+}
+
 static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 			     const char *report_path)
 {
@@ -2960,6 +2991,13 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 		tree_sync_report_error("tree_state_read", NULL, ret);
 		goto out;
 	}
+	ret = tree_adds_read(&sync.adds);
+	if (ret) {
+		tree_sync_report_error("tree_state_read", NULL, ret);
+		goto out;
+	}
+	if (!dry_run)
+		tree_reload_held(&sync);
 	ret = tree_source_open(cfg->endpoint, &src);
 	if (!ret)
 		ret = tree_fetch_checked(&src, cfg->reference, &pub,
@@ -3015,7 +3053,7 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	}
 	/* A run of operations without a match at the end moved the cursor. */
 	if (!sync.dry_run) {
-		ret = tree_state_write(&sync.state);
+		ret = tree_state_write(&sync.state, &sync.adds);
 		if (ret) {
 			tree_sync_report_error("tree_state_commit_final", NULL, ret);
 			goto out;
@@ -3025,6 +3063,7 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	}
 out:
 	ret = tree_sync_end(report_path, &sync, ret, cfg->answer, NULL);
+	tree_adds_free(&sync.adds);
 	tree_walk_free(&walk);
 	tree_publication_free(&pub);
 	tree_source_clear(&src);
@@ -4206,7 +4245,7 @@ static int tree_leave_join(const struct tree_leaving *l)
 	st.head_seq = l->join_head_seq;
 	bpm_copy_string(st.manifest_digest, sizeof(st.manifest_digest),
 			l->join_manifest_digest);
-	return tree_state_write(&st);
+	return tree_state_write(&st, &(struct tree_adds){});
 }
 
 /*

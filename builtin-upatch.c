@@ -3405,20 +3405,20 @@ static int emit_json_record(const char *path, const char *json, size_t len)
 
 static int persist_upatch(const __u8 *buf, size_t len, const char *name)
 {
-	char dst[PATH_MAX];
-	int ret;
+	char entry[NAME_MAX + 1];
+	int dir, ret;
 
-	ret = seal_mkdir_p(UPATCHES_DIR, 0700);
-	if (ret) {
-		pr_err("upatch: cannot create %s: %s",
-		       UPATCHES_DIR, strerror(-ret));
+	ret = upatch_archive_entry(entry, sizeof(entry), name, false);
+	if (ret)
 		return ret;
+	dir = upatch_archives_open(true);
+	if (dir < 0) {
+		pr_err("upatch: cannot open %s: %s", UPATCHES_DIR, strerror(-dir));
+		return dir;
 	}
-	if (strsprintf(dst, sizeof(dst), "%s/%s.upatch", UPATCHES_DIR,
-		       name) < 0)
-		return -ENAMETOOLONG;
-
-	return seal_write_file(dst, buf, len, 0644);
+	ret = seal_write_file_at(dir, entry, buf, len, 0644);
+	close(dir);
+	return ret;
 }
 
 static int upatch_get_show(const char *cmd, const char *want, bool json,
@@ -3655,15 +3655,21 @@ static void java_options_sync(const char *op)
  */
 static int undo_load(const char *name, __u32 type)
 {
-	char persisted[PATH_MAX];
-	int ret;
+	char entry[NAME_MAX + 1];
+	int dir, ret;
 
 	ret = type == UPATCH_TYPE_JAVA ? java_agent_retire(name) :
 					 remove_pin_dir(name);
-	if (!ret && strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-			       UPATCHES_DIR, name) >= 0 &&
-	    unlink(persisted) != 0 && errno != ENOENT)
-		ret = -errno;
+	if (!ret)
+		ret = upatch_archive_entry(entry, sizeof(entry), name, false);
+	dir = ret ? -1 : upatch_archives_open(false);
+	if (!ret && dir < 0 && dir != -ENOENT)
+		ret = dir;
+	if (dir >= 0) {
+		if (unlinkat(dir, entry, 0) && errno != ENOENT)
+			ret = -errno;
+		close(dir);
+	}
 	return ret;
 }
 
@@ -3784,41 +3790,62 @@ static int undo_unmeasured(struct op_report *rep, const char *op,
 /* A tree ID is a package name, shorter than BPM_MAX_NAME. */
 #define TREE_ID_MAX	128
 
-static int archive_path(char *out, size_t cap, const char *name)
+static int fd_tree(int fd, char tree[TREE_ID_MAX])
 {
-	return strsprintf(out, cap, "%s/%s.upatch", UPATCHES_DIR, name) < 0 ?
-	       -ENAMETOOLONG : 0;
-}
-
-/*
- * The tree whose add loaded name, as its archive records it: 0 with the
- * ID in tree, -ENODATA when no tree loaded it, -ENOENT without an
- * archive, or another negative errno.
- */
-static int archive_tree(const char *name, char tree[TREE_ID_MAX])
-{
-	char path[PATH_MAX];
 	ssize_t n;
-	int ret;
 
-	ret = archive_path(path, sizeof(path), name);
-	if (ret)
-		return ret;
-	n = getxattr(path, XATTR_TREE, tree, TREE_ID_MAX - 1);
+	n = fgetxattr(fd, XATTR_TREE, tree, TREE_ID_MAX - 1);
 	if (n < 0)
 		return -errno;
 	return span_to_str(tree, TREE_ID_MAX, tree, (size_t)n);
 }
 
+int upatch_archive_tree(int dir, const char *name, bool held,
+			char tree[TREE_ID_MAX])
+{
+	int fd, ret;
+
+	fd = upatch_archive_open_at(dir, name, held);
+	if (fd < 0)
+		return fd;
+	ret = fd_tree(fd, tree);
+	close(fd);
+	return ret;
+}
+
+/*
+ * The tree of name's archive, or with held also of the archive boot
+ * restore holds: -ENOENT only when the sealed archive directory holds
+ * neither.
+ */
+static int recorded_tree(const char *name, bool held, char tree[TREE_ID_MAX])
+{
+	int dir, ret;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	ret = upatch_archive_tree(dir, name, false, tree);
+	if (ret == -ENOENT && held)
+		ret = upatch_archive_tree(dir, name, true, tree);
+	close(dir);
+	return ret;
+}
+
 static int archive_tree_record(const char *name, const char *tree)
 {
-	char path[PATH_MAX];
-	int ret;
+	int dir, fd, ret;
 
-	ret = archive_path(path, sizeof(path), name);
-	if (ret)
-		return ret;
-	return setxattr(path, XATTR_TREE, tree, strlen(tree), 0) ? -errno : 0;
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	fd = upatch_archive_open_at(dir, name, false);
+	close(dir);
+	if (fd < 0)
+		return fd;
+	ret = fsetxattr(fd, XATTR_TREE, tree, strlen(tree), 0) ? -errno : 0;
+	close(fd);
+	return ret;
 }
 
 /*
@@ -3832,7 +3859,7 @@ static int tree_take_loaded(const char *name, const char *tree,
 	char recorded[TREE_ID_MAX];
 	int err;
 
-	err = archive_tree(name, recorded);
+	err = recorded_tree(name, false, recorded);
 	if (!err && !strcmp(recorded, tree))
 		return 0;
 	if (!err) {
@@ -3865,7 +3892,7 @@ static int tree_unload_allowed(const char *name, const char *tree,
 	char recorded[TREE_ID_MAX];
 	int err;
 
-	err = archive_tree(name, recorded);
+	err = recorded_tree(name, true, recorded);
 	if (err == -ENODATA || err == -ENOENT)
 		return 0;
 	if (err) {
@@ -3881,6 +3908,179 @@ static int tree_unload_allowed(const char *name, const char *tree,
 	       name, recorded);
 	rep_fail(rep, "pin", "tree_bound", EPERM, "loaded by a tree");
 	return 1;
+}
+
+/*
+ * A load writes the archive anew, without the record of the tree whose
+ * add loaded it: over the archive boot restore holds, it would hand that
+ * upatch to whoever unloads the new one. Only the same tree's add loads
+ * it again. 0 to go on, 1 refused.
+ */
+static int tree_load_allowed(const char *name, const char *tree,
+			     struct op_report *rep)
+{
+	char recorded[TREE_ID_MAX];
+	int err;
+
+	err = recorded_tree(name, true, recorded);
+	if (err == -ENODATA || err == -ENOENT)
+		return 0;
+	if (err) {
+		pr_err("upatch load: cannot read the tree recorded for %s: %s; refused",
+		       name, strerror(-err));
+		rep_fail(rep, "pin", "tree_bound", -err,
+			 "tree record unreadable");
+		return 1;
+	}
+	if (tree && !strcmp(recorded, tree))
+		return 0;
+	if (tree) {
+		pr_err("upatch load: %s is the tree %s's, not %s; refused",
+		       name, recorded, tree);
+		rep_fail(rep, "pin", "already_loaded", EEXIST,
+			 "upatch loaded by another tree");
+		return 1;
+	}
+	pr_err("upatch load: tree_bound, the archive of %s records the tree %s and only that tree loads it; refused",
+	       name, recorded);
+	rep_fail(rep, "pin", "tree_bound", EPERM, "archived for a tree");
+	return 1;
+}
+
+/* Where the archive of name, or the held one, is, for a message. */
+static const char *archive_shown(char out[PATH_MAX], const char *name,
+				 bool held)
+{
+	char entry[NAME_MAX + 1];
+
+	if (upatch_archive_entry(entry, sizeof(entry), name, held) ||
+	    strsprintf(out, PATH_MAX, "%s/%s", UPATCHES_DIR, entry) < 0)
+		return name;
+	return out;
+}
+
+/*
+ * The archive directory, for an unload to remove the files of name: -1
+ * when it holds none, -2 refused, as the files of a upatch must be
+ * looked up where they are, not where a mount leads, and a delete
+ * reports itself applied only once they are gone.
+ */
+static int archives_for_unload(struct op_report *rep)
+{
+	int dir = upatch_archives_open(false);
+
+	if (dir >= 0 || dir == -ENOENT)
+		return dir >= 0 ? dir : -1;
+	pr_err("upatch unload: detach_failed, cannot open %s: %s; repeat the unload",
+	       UPATCHES_DIR, strerror(-dir));
+	rep_fail(rep, "pin", "detach_failed", -dir,
+		 "archive directory unreachable");
+	return -2;
+}
+
+/*
+ * Whether name has no archive in dir, which is -1 without an archive
+ * directory: an entry that cannot be opened, foreign or under a mount,
+ * is one that is there.
+ */
+static bool archive_absent(int dir, const char *name)
+{
+	int fd;
+
+	if (dir < 0)
+		return true;
+	fd = upatch_archive_open_at(dir, name, false);
+	if (fd >= 0)
+		close(fd);
+	return fd == -ENOENT;
+}
+
+/*
+ * The archive of name, or the held one, removed from dir: 0 when it is
+ * gone or was never there, 1 with the delete refused and left for the
+ * next attempt, for one that stays, under a mount or otherwise.
+ */
+static int archive_remove(int dir, const char *name, bool held,
+			  struct op_report *rep)
+{
+	char entry[NAME_MAX + 1], shown[PATH_MAX];
+	int err;
+
+	if (dir < 0)
+		return 0;
+	err = upatch_archive_entry(entry, sizeof(entry), name, held);
+	if (!err && unlinkat(dir, entry, 0) && errno != ENOENT)
+		err = -errno;
+	if (!err)
+		return 0;
+	pr_err("upatch unload: detach_failed, cannot remove %s: %s; repeat the unload",
+	       archive_shown(shown, name, held), strerror(-err));
+	rep_fail(rep, "pin", "detach_failed", -err, "archive not removed");
+	return 1;
+}
+
+/*
+ * The held archive goes with the delete of the payload it holds, as an
+ * archive without pins does: 0 when it is gone or was never there, 1
+ * refused for another payload, for an entry that is not shirudo's own or
+ * one a mount covers, or for one that stays.
+ */
+static int held_unload(int dir, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+		       struct op_report *rep)
+{
+	char shown[PATH_MAX];
+	struct upatch u;
+	bool same;
+	int err, fd;
+
+	if (dir < 0)
+		return 0;
+	fd = upatch_archive_open_at(dir, name, true);
+	if (fd == -ENOENT)
+		return 0;
+	if (fd < 0) {
+		pr_err("upatch unload: detach_failed, cannot open %s: %s; repeat the unload",
+		       archive_shown(shown, name, true), strerror(-fd));
+		rep_fail(rep, "pin", "detach_failed", -fd,
+			 "held archive unreachable");
+		return 1;
+	}
+	err = upatch_open_fd(fd, &u);
+	close(fd);
+	same = !err && !memneq_explicit(u.hdr.payload_sha256, payload,
+					UPATCH_PAYLOAD_HASH_LEN);
+	if (!err)
+		upatch_close(&u);
+	if (!same) {
+		pr_err("upatch unload: payload_mismatch, %s is not the upatch the directive expects; it stays",
+		       archive_shown(shown, name, true));
+		rep_fail(rep, "pin", "payload_mismatch", err ? -err : EPERM,
+			 "held payload does not match directive");
+		return 1;
+	}
+	return archive_remove(dir, name, true, rep);
+}
+
+/*
+ * Once name is loaded again by its tree's add, a held archive left beside
+ * it by a restore cut short is stale.
+ */
+static void held_forget(const char *name)
+{
+	char entry[NAME_MAX + 1], shown[PATH_MAX];
+	int dir, err;
+
+	dir = upatch_archives_open(false);
+	err = dir < 0 ? dir :
+	      upatch_archive_entry(entry, sizeof(entry), name, true);
+	if (!err && unlinkat(dir, entry, 0) && errno != ENOENT)
+		err = -errno;
+	if (dir >= 0)
+		close(dir);
+	if (err)
+		pr_warn("upatch load: could not remove %s: %s",
+			archive_shown(shown, name, true), strerror(-err));
 }
 
 /*
@@ -4041,6 +4241,8 @@ static int upatch_load(const struct op_args *args, int fd)
 			 "cannot tell whether the upatch is loaded");
 		goto done;
 	}
+	if (tree_load_allowed(name, args->tree, &rep))
+		goto done;
 
 	if (upatch_apply(&u, file, false, &rep, -1, NULL) != 0)
 		goto done;
@@ -4090,6 +4292,8 @@ static int upatch_load(const struct op_args *args, int fd)
 	}
 	if (u.hdr.type == UPATCH_TYPE_JAVA)
 		java_options_sync("load");
+	if (args->tree)
+		held_forget(name);
 	unrestored_forget("load", name);
 	rep.ok = true;
 	rep.phase = "done";
@@ -4138,16 +4342,18 @@ static int cmd_upatch_load(int argc, const char **argv)
  * directive names, then the event, then the jar and the archive go and
  * the options follow. 0 on success, 1 refused or failed.
  */
-static int java_unload_locked(const char *name,
+static int java_unload_locked(int dir, const char *name,
 			      const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
-			      const char *persisted, struct op_report *rep)
+			      struct op_report *rep)
 {
+	char shown[PATH_MAX];
 	struct upatch archived;
 	__u32 type;
 	int err;
 
-	err = upatch_archive_verify(name, payload, &archived);
-	if (err == -ESTALE && access(persisted, F_OK)) {
+	err = dir < 0 ? -ESTALE :
+	      upatch_archive_verify_at(dir, name, payload, &archived);
+	if (err == -ESTALE && archive_absent(dir, name)) {
 		pr_info("upatch unload: %s already unloaded (no archive)", name);
 		java_options_sync("unload");
 		rep->ok = true;
@@ -4163,7 +4369,7 @@ static int java_unload_locked(const char *name,
 	}
 	if (err) {
 		pr_err("upatch unload: refused (category: payload_mismatch): %s is not the Java upatch the directive expects",
-		       persisted);
+		       archive_shown(shown, name, false));
 		rep_fail(rep, "pin", "payload_mismatch",
 			 err == -ESTALE ? EPERM : -err,
 			 "archived payload does not match directive");
@@ -4178,8 +4384,6 @@ static int java_unload_locked(const char *name,
 		return 1;
 	}
 	err = java_agent_retire(name);
-	if (!err && unlink(persisted) && errno != ENOENT)
-		err = -errno;
 	if (err) {
 		pr_err("upatch unload: measured, but failed to remove %s: %s; repeat the unload",
 		       name, strerror(-err));
@@ -4187,6 +4391,8 @@ static int java_unload_locked(const char *name,
 			 "removal failed after the event was measured");
 		return 1;
 	}
+	if (archive_remove(dir, name, false, rep))
+		return 1;
 	java_options_sync("unload");
 	pr_info("upatch unload: %s removed", name);
 	rep->ok = true;
@@ -4202,8 +4408,8 @@ static int upatch_unload(const struct op_args *args, int fd)
 	struct op_report rep = { .op = "upatch_unload", .phase = "done" };
 	__u8 payload[UPATCH_PAYLOAD_HASH_LEN] = {};
 	char name[UPATCH_NAME_MAX + 1] = {};
-	int err, lock = -1, pinned, ret = 1;
-	char persisted[PATH_MAX];
+	int err, dir = -1, lock = -1, pinned, ret = 1;
+	char shown[PATH_MAX];
 	struct upatch u = {};
 	__u8 *buf = NULL;
 	size_t len = 0;
@@ -4255,10 +4461,6 @@ static int upatch_unload(const struct op_args *args, int fd)
 			 "unsafe upatch name");
 		goto done;
 	}
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		goto done;
-
 	if (!args->skip_preflight &&
 	    upatch_preflight("upatch unload", args->expect_chain, &rep) != 0) {
 		if (!rep.category)
@@ -4287,8 +4489,11 @@ static int upatch_unload(const struct op_args *args, int fd)
 	}
 	if (tree_unload_allowed(name, args->tree, &rep))
 		goto done;
+	dir = archives_for_unload(&rep);
+	if (dir == -2)
+		goto done;
 	if (u.hdr.type == UPATCH_TYPE_JAVA) {
-		ret = java_unload_locked(name, payload, persisted, &rep);
+		ret = java_unload_locked(dir, name, payload, &rep);
 		goto done;
 	}
 
@@ -4338,7 +4543,8 @@ static int upatch_unload(const struct op_args *args, int fd)
 	if (!pinned) {
 		struct upatch archived;
 
-		err = upatch_archive_verify(name, payload, &archived);
+		err = dir < 0 ? -ESTALE :
+		      upatch_archive_verify_at(dir, name, payload, &archived);
 		if (!err) {
 			/* Only its own signed directive unloads a Java upatch. */
 			if (archived.hdr.type != UPATCH_TYPE_SIGNED_BPF)
@@ -4346,17 +4552,18 @@ static int upatch_unload(const struct op_args *args, int fd)
 			upatch_close(&archived);
 		}
 		if (!err) {
-			if (unlink(persisted) != 0 && errno != ENOENT)
-				pr_warn("upatch unload: could not remove %s: %s",
-					persisted, strerror(errno));
-		} else if (err != -ESTALE || !access(persisted, F_OK)) {
+			if (archive_remove(dir, name, false, &rep))
+				goto done;
+		} else if (err != -ESTALE || !archive_absent(dir, name)) {
 			pr_err("upatch unload: refused (category: payload_mismatch): %s is not the upatch the directive expects, and stays",
-			       persisted);
+			       archive_shown(shown, name, false));
 			rep_fail(&rep, "pin", "payload_mismatch",
 				 err == -ESTALE ? EPERM : -err,
 				 "archived payload does not match directive");
 			goto done;
 		}
+		if (held_unload(dir, name, payload, &rep))
+			goto done;
 		unrestored_forget("unload", name);
 		pr_audit("upatch unload: %s already unloaded (no pin)", name);
 		rep.ok = true;
@@ -4393,14 +4600,20 @@ static int upatch_unload(const struct op_args *args, int fd)
 	}
 	pr_info("upatch unload: %s detached and unpinned", name);
 
-	if (unlink(persisted) != 0 && errno != ENOENT)
-		pr_warn("upatch unload: could not remove %s: %s",
-			persisted, strerror(errno));
+	/*
+	 * Measured and detached: an attempt after a file that stays finds no
+	 * pins and removes the files as above.
+	 */
+	if (archive_remove(dir, name, false, &rep) ||
+	    archive_remove(dir, name, true, &rep))
+		goto done;
 	rep.ok = true;
 	rep.phase = "done";
 	rep.tpm_present = rep.chain_after[0] != '\0';
 	ret = 0;
 done:
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	if (ret != 0)
 		pr_err("upatch unload: %s was not unloaded (phase: %s, category: %s): %s",
@@ -4690,6 +4903,51 @@ static int install(const char *path, int fd, const char *tree)
 int upatch_install(const char *path, const char *tree)
 {
 	return install(path, -1, tree);
+}
+
+/*
+ * Read from one file opened below the sealed archive directory, which
+ * no mount over the directory or the file leads elsewhere.
+ */
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+{
+	char recorded[TREE_ID_MAX], header[UPATCH_NAME_MAX + 1];
+	char shown[PATH_MAX];
+	struct upatch u;
+	int dir, fd, ret;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir == -ENOENT ? 0 : dir;
+	fd = upatch_archive_open_at(dir, name, true);
+	close(dir);
+	if (fd < 0)
+		return fd == -ENOENT ? 0 : fd;
+	archive_shown(shown, name, true);
+	ret = fd_tree(fd, recorded);
+	if (!ret && strcmp(recorded, tree))
+		ret = -EPERM;
+	if (!ret)
+		ret = upatch_open_fd(fd, &u);
+	if (!ret) {
+		upatch_header_name(&u, header);
+		if (strcmp(header, name) ||
+		    memneq_explicit(u.hdr.payload_sha256, payload,
+				    UPATCH_PAYLOAD_HASH_LEN))
+			ret = -ESTALE;
+		upatch_close(&u);
+	}
+	if (!ret) {
+		if (install(shown, fd, tree))
+			pr_warn("upatch: %s stays held for the tree %s, its load failed",
+				shown, tree);
+		else
+			pr_audit("upatch: %s is loaded again for the tree %s",
+				 shown, tree);
+	}
+	close(fd);
+	return ret;
 }
 
 static int remove_upatch(const char *path, int fd, const char *tree)

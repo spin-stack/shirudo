@@ -276,7 +276,21 @@ upatch's archive, ``/var/lib/shirudo/upatches/<name>.upatch``, in the
 ``security.bpf.shirudo.tree`` extended attribute. The archive and not
 the pin directory carries it because the pins live in ``/run`` and
 every boot makes them again from the archive, and the seal refuses a
-change to the attribute without runtime authority. An add whose
+change to the attribute without runtime authority. Boot restore never
+removes such an archive: when it does not find a uprobe target as
+built, it leaves the upatch out of that boot and renames the archive to
+``<name>.upatch.held``, which keeps the record. Every ``bpm tree sync``
+of that tree, before it fetches, loads each held archive again as the
+tree's add, a load the register measures like any other, which takes
+the held archive away; one whose target is still not as built stays
+held. The sync loads again only the held archive of an add its
+``state.json`` still holds with that payload, which the write that
+applies the tree's delete drops, and it reaches the held archive, like
+every lookup of the archives and of the tree's state here, through
+directories opened below the verified state root that refuse a mount on
+the way. The record holds across reboots only as far as the state disk
+does, which root can change between boots (R19 of the
+:doc:`/security/threat-model`). An add whose
 payload is already loaded under the name takes the upatch over the same
 way, unless another tree's ID is recorded there, which is
 ``already_loaded``. After the directive's signature check, an unload
@@ -284,8 +298,15 @@ refuses ``tree_bound`` when the archive records a tree and the unload is
 not a ``bpm tree sync`` delete of the node's tree with that ID. So
 ``shirudo upatch unload`` by hand, a ``bpm`` package removal, and the
 delete of another tree that loaded the same payload, which is the same
-directive, all leave the upatch loaded. A upatch no tree loaded unloads
-as before.
+directive, all leave the upatch loaded. A held archive goes with the tree's
+delete as well, and is no one else's to remove. That delete opens it
+with the seal check, and refuses ``detach_failed`` while the archive or
+the held archive cannot be removed, as one root binds a file over
+cannot: the delete stays pending, and is not applied with a held
+archive left to load again. A load by hand or a
+``bpm`` install under the name refuses ``tree_bound`` while the archive
+or the held archive records a tree, as it would write the archive anew
+without the record. A upatch no tree loaded unloads as before.
 
 Removing the pins detaches because a pin is the only reference shirudo
 keeps to a link, and the link detaches when its last reference goes.
