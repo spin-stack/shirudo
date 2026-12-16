@@ -1,17 +1,23 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# shirudo reboot-persistence unit: the root file system's half.
+# shirudo reboot-persistence unit: the root file system's half, when the
+# initrd's half did not complete.
 #
 # bpffs and the kernel keyrings do not survive a reboot, so the BPF LSM
-# and the loaded upatch set must be re-applied on every boot. This unit
-# runs `shirudo init` as early as a filesystem-dependent service can,
-# inside the sysinit phase.
+# and the loaded upatch set must be re-applied on every boot. The initrd
+# does it, and its init marks /run/shirudo/initrd-complete once it has
+# completed. Without that mark this unit runs `shirudo init` as early as
+# a filesystem-dependent service can, inside the sysinit phase: an
+# initrd run that stopped before its config selection was pending is
+# finished here, its upatches restored and the register bound, before
+# the boot's services start. With the mark, init has nothing left to
+# enforce, and shirudo-handover.service checks the handover after the
+# boot instead.
 #
 # The initrd loads the authenticated runtime and signed config before
 # switch-root. Install the runtime-service.conf drop-in generated with the
 # runtime image; it starts the trusted loader and executable for this phase.
-# This run adopts the initrd eventlog record and checks the existing state.
 
 [Unit]
 Description=shirudo: bring up the BPF LSM and re-apply signed upatches
@@ -22,6 +28,7 @@ Before=sysinit.target shutdown.target
 Conflicts=shutdown.target
 RequiresMountsFor=/var/lib/shirudo
 ConditionPathIsMountPoint=/run/shirudo/runtime
+ConditionPathExists=!/run/shirudo/initrd-complete
 
 [Service]
 Type=oneshot
