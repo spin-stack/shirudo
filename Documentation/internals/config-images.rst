@@ -267,7 +267,9 @@ It then activates it:
    share their signer, and the base's unload waits for its configs.
    Each purge checks the signer again under the
    register lock, so a upatch an upgrade replaced in the meantime with
-   one another key signed stays.
+   one another key signed stays. The purge reads the archive through the
+   archive directory below the state root without crossing a mount, and
+   unloads the upatch only when its loaded payload is the archive's.
 #. Mount the candidate at ``/run/shirudo/config``.
 #. Record the selection as complete.
 

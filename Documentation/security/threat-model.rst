@@ -2499,8 +2499,17 @@ R13 Revocation reaches a target only through a config
    measures a ``key_revoke`` event and then purges the key's upatches,
    each with an unload event. If that extension fails, the key stays
    unlinked, the revocation is unmeasured and the purge does not run.
-   The archive scan checks each signer under the register lock. An
-   archive that does not parse, is filed under another name than it
+   The archive scan checks each signer under the register lock. The
+   scan lists, reads and removes the archives through the archive
+   directory opened below the state root, each lookup on its parent's
+   mount (R22), so a mount over the directory or an archive fails the
+   check with ``EXDEV`` before anything changes (``t5104``). A state
+   root that does not resolve fails it too, where the scan would
+   otherwise find no archive to purge. The purge detaches what runs
+   under a name only when it is the payload of the archive whose signer
+   it checked. Pins of another payload fail the purge with nothing
+   changed; a Java jar that is missing or another leaves the archive to
+   go alone. The jar is read by path (R22). An archive that does not parse, is filed under another name than it
    signs or carries no signer cannot be purged by key, so an activation
    with revocation records checks every archive first, before it extends
    the config PCR and again before it unlinks the first key, and refuses
@@ -2780,7 +2789,7 @@ R22 Labeled inodes are interchangeable
    ``t7129``, ``t7130``).
    Some reads of the archive directory still go by path: boot restore's
    scan of the archives, ``shirudo upatch list``, the archive count in
-   ``status``, a revocation purge and a Java agent's jar, and of the
+   ``status`` and a Java agent's jar, and of the
    tree's files ``outcomes``, the status files and the artifact cache.
    The writes of ``pending.json`` and ``tree-eventlog``, and the boot
    eventlog recovery falls back to, still go by path (`spin-stack/shirudo#92

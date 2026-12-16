@@ -372,8 +372,9 @@ struct cert;
  * stays because another key signed it, UPATCH_PURGE_NO_ARCHIVE when the
  * name has none, UPATCH_PURGE_NO_SIGNER when it stays because no signer
  * can be read from it and nothing runs under its name, -errno on
- * failure. An -ENOENT is a failure like any other: the register lock or
- * a pin was not there.
+ * failure: -ESTALE when pins of another payload than the archive's run
+ * under the name, -EXDEV for a mount over the archives. An -ENOENT is a
+ * failure like any other: the register lock or a pin was not there.
  */
 #define UPATCH_PURGE_OTHER_SIGNER	2
 #define UPATCH_PURGE_NO_ARCHIVE		3
