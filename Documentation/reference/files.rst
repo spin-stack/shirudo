@@ -532,6 +532,14 @@ Extended attributes
        attach and pin, read by ``upatch unload`` for the
        ``payload_mismatch`` check. The bpffs guards refuse setting or
        removing it to any other task (``PinXattr``).
+   * - ``security.bpf.shirudo.tree``
+     - The archive ``/var/lib/shirudo/upatches/<name>.upatch`` of a
+       upatch that ``bpm tree sync`` loaded.
+     - The ID of the tree whose ``add`` loaded the upatch, or took it
+       over loaded with the same payload, without a terminator. Read by
+       ``upatch unload``, which unloads the upatch only as a delete of
+       that tree (``tree_bound``). The seal refuses setting or removing
+       it to a task without runtime authority (``SealXattr``).
    * - ``security.bpf.shirudo.probed``
      - Each ``upatches/<bpffs-name>/`` directory of a upatch with a
        uprobe program.

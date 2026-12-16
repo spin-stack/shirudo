@@ -328,6 +328,23 @@ stop between two steps leaves.
    Figure 3. The steps of a load, an unload and a purge, the span each
    holds the register lock, and what an interruption leaves.
 
+A upatch a tree loaded is that tree's to unload. ``bpm tree sync``
+loads an ``add`` with the tree ID the node holds and records it on the
+upatch's archive, ``/var/lib/shirudo/upatches/<name>.upatch``, in the
+``security.bpf.shirudo.tree`` extended attribute. The archive and not
+the pin directory carries it because the pins live in ``/run`` and
+every boot makes them again from the archive, and the seal refuses a
+change to the attribute without runtime authority. An add whose
+payload is already loaded under the name takes the upatch over the same
+way, unless another tree's ID is recorded there, which is
+``already_loaded``. After the directive's signature check, an unload
+refuses ``tree_bound`` when the archive records a tree and the unload is
+not a ``bpm tree sync`` delete of the node's tree with that ID. So
+``shirudo upatch unload`` by hand, a ``bpm`` package removal, and the
+delete of another tree that loaded the same payload, which is the same
+directive, all leave the upatch loaded. A upatch no tree loaded unloads
+as before.
+
 Removing the pins detaches because a pin is the only reference shirudo
 keeps to a link, and the link detaches when its last reference goes.
 ``lsm/bpf`` refuses ``BPF_OBJ_GET`` and ``BPF_LINK_GET_FD_BY_ID`` to
@@ -343,7 +360,8 @@ The unload directive authorizes the detach, but it does not perform it.
 The detach runs in userspace because ``bpf_sys_bpf()`` offers no detach
 or unpin command; :src:`bpf/unload.c` is a placeholder for the in-kernel
 version. An unload directive is bound to the upatch name and payload
-digest, not to the key that signed the load.
+digest, not to the key that signed the load, and to a tree only through
+the record on the archive, which tells trees apart by their ID alone.
 
 The ``kernel`` argument is true for every call through a kernel pointer,
 which includes BPF that kernel code loads with ``kern_sys_bpf()``, such

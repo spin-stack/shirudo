@@ -823,7 +823,7 @@ static bool base_skipped;
  * one is a upatch whose module is not loaded, or a config whose base the
  * tree skipped; a config refused for its base otherwise is a failure.
  */
-int upatch_install(const char *path)
+int upatch_install(const char *path, const char *tree)
 {
 	bool config;
 	int ret;
@@ -864,7 +864,7 @@ bool upatch_signed_config(const struct upatch *u, struct upatch_config *out)
 	return base_skipped || config;
 }
 
-int upatch_remove(const char *path)
+int upatch_remove(const char *path, const char *tree)
 {
 	int ret;
 

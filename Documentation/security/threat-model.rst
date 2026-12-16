@@ -432,6 +432,10 @@ Assets
        directory
      - ``lsm/inode_setxattr`` and ``lsm/inode_removexattr`` in the
        private bpffs (:ref:`T4 <tm-t4>`).
+   * - Tree binding of a upatch
+     - The ``security.bpf.shirudo.tree`` xattr on the archive of each
+       upatch a tree sync loaded
+     - The seal (:ref:`T3 <tm-t3>`, :ref:`T4 <tm-t4>`).
    * - Measurement register
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (:ref:`T5 <tm-t5>`).
@@ -1210,6 +1214,18 @@ With no pins, it removes the name's archive only when the archive's
 bytes are the expected payload. A directive therefore removes the
 upatch its signer made it for and no other.
 
+A directive names no tree, and the delete one tree publishes is the
+same file as the delete of another tree that loaded the same payload.
+A tree sync that loads a upatch, or finds the payload it adds already
+loaded, records the tree's ID on the upatch's archive in the xattr
+``security.bpf.shirudo.tree``, which the seal keeps from root
+(``SealXattr``) and which, unlike the pins, every boot keeps. An unload
+of a upatch whose archive records a tree goes on only when the node's
+tree sync applies a delete and the tree ID it holds is the recorded one;
+``shirudo upatch unload`` by hand, a ``bpm`` package removal and the
+delete of another tree are refused ``tree_bound``. A tree add of a
+payload another tree loaded is refused ``already_loaded``.
+
 The Lua decoders that map export runs with runtime authority ride in a
 signed section too. Export reads them from the archived artifact only
 when its bytes hash to the payload digest on the pin directory, so a
@@ -1241,13 +1257,15 @@ payload is (``PinXattr``).
 :Adversary: :ref:`ADV-B <tm-adv-b>`, root on the target without the
    signing key
 :Enforced at: ``lsm/bpf_prog_load``, ``lsm/inode_setxattr``,
-   ``lsm/inode_removexattr``
+   ``lsm/inode_removexattr``; the seal's inode hooks for the tree
+   binding
 :Refusal: the kernel's signature error for a modified loader;
-   ``payload_mismatch``, ``parser_rejected`` and ``base_mismatch`` from
-   ``shirudo upatch``
-:Counters: ``PinXattr`` for a forged payload or config binding; none
-   for a modified loader, which the kernel refuses first
-:Tests: ``t2002``, ``t3104``, ``t3125``, ``t6117``, ``t6138``
+   ``payload_mismatch``, ``tree_bound``, ``parser_rejected`` and
+   ``base_mismatch`` from ``shirudo upatch``
+:Counters: ``PinXattr`` for a forged payload or config binding,
+   ``SealXattr`` for a forged tree binding; none for a modified loader,
+   which the kernel refuses first
+:Tests: ``t2002``, ``t3104``, ``t3125``, ``t6117``, ``t6138``, ``t7125``
 :Proofs: ``upatch-header``, ``upatch-signed-sections``,
    ``upatch-signed-name``, ``upatch-name``, ``upatch-prog-specs``,
    ``upatch-prog-uprobes``, ``upatch-uprobe-targets``,
@@ -1496,7 +1514,9 @@ and with every operation carrying the digest of its canonical form, so a
 registry can serve no other snapshot than the one the operator signed
 for. Nothing the node holds says that those operations are the ones in
 effect in the segments before it (:ref:`R30 <tm-r30>`). A delete applies
-the signed unload directive whose name equals the operation's id. An
+the signed unload directive whose name equals the operation's id, to a
+upatch no tree loaded or one the archive of which records the node's
+tree ID (T4). An
 operation's ``fixes``, which the backend reads and the operation digest
 does not cover, the target's parser skips: a malformed one cannot make
 it refuse a publication.
@@ -1536,7 +1556,7 @@ of the transport (:ref:`U3 <tm-u3>`).
 :Counters: none
 :Tests: ``t7005``, ``t7008``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
    ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7111``, ``t7117``,
-   ``t7118``, ``t7119``, ``t8005``
+   ``t7118``, ``t7119``, ``t7125``, ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
    ``bpm-oci-descriptor``, ``bpm-semver-model``, ``Shirudo.SemVer``,
@@ -2107,19 +2127,34 @@ R1 Unload runs in userspace, and directives are reusable
    The kernel's ``bpf_sys_bpf()`` cannot detach a link or remove a pin,
    so a signed unload directive authorizes and shirudo removes the pins
    in userspace. The directive's target name and expected payload are
-   signed, so root cannot aim it at another upatch. Root can apply any
-   directive ever published, at any time. A directive is not bound to
-   the signer of the load either. Any key in the ``.bpf`` keyring that
-   signed a directive with the right name and payload digest, both
-   visible in ``shirudo status`` and the eventlog, unloads the upatch.
+   signed, so root cannot aim it at another upatch. A directive is bound
+   neither to the signer of the load nor to a tree. For a upatch no tree
+   loaded, root can apply any directive ever published, at any time, and
+   any key in the ``.bpf`` keyring that signed a directive with the right
+   name and payload digest, both visible in ``shirudo status`` and the
+   eventlog, unloads it. A upatch a tree loaded is unloaded by a
+   directive only as a delete of that tree, applied by the node's own
+   tree sync (:ref:`T4 <tm-t4>`), so root chooses only the moment of that
+   tree's deletes, as of every operation a registry withholds
+   (:ref:`R8 <tm-r8>`).
+   The tree ID is what tells two trees apart. Two trees with one ID, such
+   as a tree and a copy forked from it under the same ID, share their
+   history up to the fork, and a sync accepts the publications of either
+   until the node has processed an operation of one past the fork that
+   the other does not hold (:ref:`T7 <tm-t7>`). Root on a node at or
+   before the fork chooses which of the two it follows, and so whose
+   deletes apply to the upatches the shared history loaded. Neither the
+   node nor shirudo can tell a copy of a disk from its source: both hold
+   the same sealed state.
    A signed config can unload without a directive in two ways: a
    revocation purges what the revoked key signed, and a config whose
    ``upatch-tree.conf`` names another tree by ``tree_id`` makes the
    target leave its tree, which unloads what that tree loaded
    (``t7118``). Detection: every application is an unload event in the
    register, with the reason ``key_revoke`` or ``tree_leave`` when no
-   directive was applied, and a leave adds a ``tree_leave`` event.
-   Mitigation: :ref:`D5 <tm-d5>`.
+   directive was applied, a leave adds a ``tree_leave`` event, and every
+   tree operation applied a ``tree_op`` event with its sequence number
+   and digest. Mitigation: :ref:`D5 <tm-d5>`.
 
 .. _tm-r2:
 

@@ -47,6 +47,11 @@ both in signed sections (see :doc:`build`). ``unload``:
 #. Loads the directive's loader with ``BPF_PROG_LOAD`` against the
    ``.bpf`` keyring, so that the kernel verifies its signature before
    anything is removed.
+#. Refuses with ``tree_bound`` a upatch whose archive records the tree
+   ``bpm tree sync`` loaded it from, in its ``security.bpf.shirudo.tree``
+   attribute: only a delete of that tree, which the node's own tree sync
+   applies, unloads it, and never this command by hand. This holds for a
+   Java upatch too.
 #. Reads the payload digest that ``load`` recorded on the upatch's pin
    directory and compares it with the signed one. A difference, or a
    digest that cannot be read, is refused with ``payload_mismatch``. A
@@ -135,15 +140,16 @@ Exit status and failure categories
 ``kernel_abi_unsupported``, ``keyring_missing``, ``tampered``,
 ``eventlog_full``, ``parser_rejected``, ``signature_rejected``,
 ``signature_unsupported``, ``lsm_denied``, ``verifier_rejected``,
-``payload_mismatch``, ``base_in_use``, ``detach_failed``, ``tpm_error``,
-``already_unloaded`` and ``unknown``. See
+``tree_bound``, ``payload_mismatch``, ``base_in_use``,
+``detach_failed``, ``tpm_error``, ``already_unloaded`` and ``unknown``. See
 :doc:`/reference/failure-categories`.
 
 Files and environment
 ---------------------
 
-- Reads the directive, the pin directory's
-  ``security.bpf.shirudo.payload`` attribute and
+- Reads the directive, the archive's ``security.bpf.shirudo.tree``
+  attribute, the pin directory's ``security.bpf.shirudo.payload``
+  attribute and
   ``/var/lib/shirudo/eventlog``
 - Removes ``/run/shirudo/bpffs/upatches/<name>/`` and
   ``/var/lib/shirudo/upatches/<name>.upatch``. Extends the register and
