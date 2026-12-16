@@ -535,8 +535,8 @@ activation that enrollment adds.
    operator uses to reach the target.
 
 The attestation key is a primary under the endorsement hierarchy with a
-fixed template: ECC NIST P-384, ECDSA with SHA-384, ``restricted`` and
-``sign``, no authorization value and no policy. A primary with a fixed
+fixed template: ECC NIST P-384, ECDSA with SHA-384, ``restricted``,
+``sign`` and ``noDA``, no authorization value and no policy. A primary with a fixed
 template is derived from the endorsement seed, so the same TPM always
 yields the same key and the same name. ``restricted`` means the key signs
 only structures the TPM itself produced.
@@ -597,6 +597,12 @@ name the challenge was made for.
 ``shirudo attest verify --expect-credential`` checks the value. Together
 with the signature checks, this shows that the key that signed is a
 restricted key in the TPM that holds the endorsement key.
+
+Neither key is subject to the TPM's dictionary-attack protection: the
+attestation key carries ``noDA``, and the endorsement key's policy, unlike
+its empty authorization value, is not counted. A lockout, which refuses
+the keys without ``noDA`` as the NV writer section says, therefore
+refuses none of quote, certification and activation.
 
 Builder-recorded names
 ~~~~~~~~~~~~~~~~~~~~~~

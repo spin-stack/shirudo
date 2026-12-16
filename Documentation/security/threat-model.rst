@@ -1239,7 +1239,9 @@ private key never leaves the TPM, but the seed it is recreated from is
 not secret, so root can recreate the writer and have the TPM sign. The
 writer carries ``noDA``, so a dictionary-attack lockout, which any
 process with the TPM device can bring about with keys of its own, does
-not refuse its signature. A signature alone does not change the
+not refuse its signature. Nor does it refuse ``attest``: the attestation
+key carries ``noDA`` too, and credential activation authorizes the
+endorsement key with its policy. A signature alone does not change the
 register: the TPM must receive the ``TPM2_NV_Extend``.
 ``lsm/tpm_command``, the hook of :ref:`A3 <tm-a3>`, sees every command
 written to ``/dev/tpm0`` or ``/dev/tpmrm0`` before the driver queues it,
