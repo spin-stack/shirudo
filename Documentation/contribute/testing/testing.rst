@@ -530,9 +530,12 @@ runner.
    ``<target>`` is the name of ``testing/fuzz/fuzz-<target>.c``, such as
    ``json``.
 
-``FUZZERS`` names the targets ``make -C testing fuzz`` runs, all of them
-by default, and ``FUZZ_JOBS`` how many run at a time, one per CPU by
-default. The targets are built under the sanitizers ``SANITIZE`` names,
+``FUZZERS`` names the targets ``make -C testing fuzz`` builds and runs,
+all of them by default, and ``FUZZ_JOBS`` how many run at a time, one
+per CPU by default. ``FUZZ_SECONDS=0`` runs each target on the inputs
+of its corpora once and stops, which checks that none of them crashes
+the current code. The build writes ``testing/fuzz/fuzz-<target>.d``
+beside each target, listing the files its sources read. The targets are built under the sanitizers ``SANITIZE`` names,
 ASan and UBSan without it. A crash fails the run and leaves its input in
 ``testing/fuzz/crash-<target>-*``.
 
