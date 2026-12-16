@@ -360,6 +360,9 @@ Extended attributes
    * - ``security.bpf.shirudo.uprobe``
      - Beside them, the signed path of the first ``uprobe`` or
        ``uretprobe`` program, which the location of the upatch names.
+   * - ``security.bpf.shirudo.tree``
+     - The ID of the tree that loaded a upatch, on its archive under
+       ``/var/lib/shirudo/upatches``.
    * - ``security.bpf.shirudo.policy``
      - The 8-byte policy bitset of an executable, which the seal adds to
        the task's bits at exec.

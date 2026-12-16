@@ -372,6 +372,10 @@ Assets
        directory
      - ``lsm/inode_setxattr`` and ``lsm/inode_removexattr`` in the
        private bpffs (T4).
+   * - Tree binding of a upatch
+     - The ``security.bpf.shirudo.tree`` xattr on the archive of each
+       upatch a tree sync loaded
+     - The seal (T3, T4).
    * - Measurement register
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (T5).
@@ -1104,6 +1108,18 @@ With no pins, it removes the name's archive only when the archive's
 bytes are the expected payload. A directive therefore removes the
 upatch its signer made it for and no other.
 
+A directive names no tree, and the delete one tree publishes is the
+same file as the delete of another tree that loaded the same payload.
+A tree sync that loads a upatch, or finds the payload it adds already
+loaded, records the tree's ID on the upatch's archive in the xattr
+``security.bpf.shirudo.tree``, which the seal keeps from root
+(``SealXattr``) and which, unlike the pins, every boot keeps. An unload
+of a upatch whose archive records a tree goes on only when the node's
+tree sync applies a delete and the tree ID it holds is the recorded one;
+``shirudo upatch unload`` by hand, a ``bpm`` package removal and the
+delete of another tree are refused ``tree_bound``. A tree add of a
+payload another tree loaded is refused ``already_loaded``.
+
 The Lua decoders that map export runs with runtime authority ride in a
 signed section too. Export reads them from the archived artifact only
 when its bytes hash to the payload digest on the pin directory, so a
@@ -1114,12 +1130,15 @@ test makes the two differ, which takes runtime authority.
 
 :Adversary: ADV-B, root on the target without the signing key
 :Enforced at: ``lsm/bpf_prog_load``, ``lsm/inode_setxattr``,
-   ``lsm/inode_removexattr``
+   ``lsm/inode_removexattr``; the seal's inode hooks for the tree
+   binding
 :Refusal: the kernel's signature error for a modified loader;
-   ``payload_mismatch`` and ``parser_rejected`` from ``shirudo upatch``
-:Counters: ``PinXattr`` for a forged payload binding; none for a
-   modified loader, which the kernel refuses first
-:Tests: ``t2002``, ``t3104``, ``t6117``, ``t6138``
+   ``payload_mismatch``, ``tree_bound`` and ``parser_rejected`` from
+   ``shirudo upatch``
+:Counters: ``PinXattr`` for a forged payload binding, ``SealXattr`` for
+   a forged tree binding; none for a modified loader, which the kernel
+   refuses first
+:Tests: ``t2002``, ``t3104``, ``t6117``, ``t6138``, ``t7125``
 :Proofs: ``upatch-header``, ``upatch-signed-sections``,
    ``upatch-signed-name``, ``upatch-name``, ``upatch-prog-specs``,
    ``upatch-prog-uprobes``, ``upatch-uprobe-targets``,
@@ -1322,7 +1341,9 @@ through the sealed segments by digest, each signed and naming the one
 before it, up to a limit of 65,536 operations, or 1,048,576 for a node
 that has processed none, so a registry can neither splice another
 history in nor keep a node walking without end. A delete applies
-the signed unload directive whose name equals the operation's id. An
+the signed unload directive whose name equals the operation's id, to a
+upatch no tree loaded or one the archive of which records the node's
+tree ID (T4). An
 operation's ``fixes``, which the backend reads and the operation digest
 does not cover, the target's parser skips: a malformed one cannot make
 it refuse a publication.
@@ -1345,7 +1366,8 @@ environment of the bpm units selects parts of the transport (U3).
 :Refusal: the ``bpm`` command fails and installs nothing
 :Counters: none
 :Tests: ``t7005``, ``t7008``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
-   ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7111``, ``t8005``
+   ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7111``, ``t7125``,
+   ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
    ``bpm-oci-descriptor``, ``bpm-semver-model``, ``Shirudo.SemVer``,
@@ -1735,13 +1757,26 @@ R1 Unload runs in userspace, and directives are reusable
    The kernel's ``bpf_sys_bpf()`` cannot detach a link or remove a pin,
    so a signed unload directive authorizes and shirudo removes the pins
    in userspace. The directive's target name and expected payload are
-   signed, so root cannot aim it at another upatch. Root keeps the
-   moment: every directive ever published is root's to apply at any
-   time. A directive is not bound to the signer of the load either. Any
-   key in the ``.bpf`` keyring that signed a directive with the right
-   name and payload digest, both visible in ``shirudo status`` and the
-   eventlog, unloads the upatch. Detection: every application is an
-   unload event in the register. Mitigation: D5.
+   signed, so root cannot aim it at another upatch. A directive is bound
+   neither to the signer of the load nor to a tree. For a upatch no tree
+   loaded, root keeps the moment: every directive ever published is
+   root's to apply at any time, and any key in the ``.bpf`` keyring that
+   signed a directive with the right name and payload digest, both
+   visible in ``shirudo status`` and the eventlog, unloads it. A upatch a
+   tree loaded is unloaded only by a delete of that tree, applied by the
+   node's own tree sync (T4), so root keeps only the moment of that
+   tree's deletes, as of every operation a registry withholds (R8).
+   The tree ID is what tells two trees apart. Two trees with one ID, such
+   as a tree and a copy forked from it under the same ID, share their
+   history up to the fork, and a sync accepts the publications of either
+   until the node has processed an operation of one past the fork that
+   the other does not hold (T7). Root on a node at or before the fork
+   chooses which of the two it follows, and so whose deletes apply to
+   the upatches the shared history loaded. Neither the node nor shirudo
+   can tell a copy of a disk from its source: both hold the same sealed
+   state. Detection: every application is an unload event in the
+   register, and every tree operation applied a ``tree_op`` event with
+   its sequence number and digest. Mitigation: D5.
 
 R2 The command interface of the runtime binary is the boundary
    Root can run any command of the runtime binary. It can load any

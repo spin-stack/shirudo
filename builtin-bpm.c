@@ -2303,9 +2303,9 @@ static int tree_apply_operations(struct tree_sync *sync,
 			return ret;
 		}
 		if (!strcmp(op->op, "add"))
-			ret = upatch_install(artifact);
+			ret = upatch_install(artifact, st->tree_id);
 		else if (!strcmp(op->op, "delete"))
-			ret = upatch_remove(artifact);
+			ret = upatch_remove(artifact, st->tree_id);
 		else
 			return -EINVAL;
 		if (ret == UPATCH_INSTALL_TARGET_MISSING &&

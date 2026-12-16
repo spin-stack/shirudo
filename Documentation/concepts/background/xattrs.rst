@@ -297,7 +297,12 @@ uprobe: the device and inode of the file each program probes, which
 ``shirudo status`` compares with the file the path names now. A upatch
 with a ``uprobe`` or ``uretprobe`` program also carries
 ``security.bpf.shirudo.uprobe``, the signed path of the first one, which
-the location of the upatch names. See :doc:`/reference/files` for the
+the location of the upatch names. A upatch that ``shirudo bpm tree sync`` loaded
+carries ``security.bpf.shirudo.tree`` on its archive under
+``/var/lib/shirudo/upatches``: the ID of that tree, which the seal
+guards as it guards every xattr of a labeled inode, and without which
+``shirudo upatch unload`` refuses with ``tree_bound`` any unload but
+that tree's own delete. See :doc:`/reference/files` for the
 paths.
 
 Limits

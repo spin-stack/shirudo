@@ -129,7 +129,7 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-tree-stopped config-tree-fetched config-tree-fixes \
 	config-tree-keepalive config-tree-unmatched config-tree-java-added \
 	config-tree-java-deleted config-tree-segments config-tree-segments-other \
-	config-tree-segments-none \
+	config-tree-segments-none config-tree-bound \
 	config-otel config-jsonl config-jsonl-bad config-interrupted config-end2end \
 	config-edge config-core config-enroll-local config-enroll-badtoken \
 	config-local-stack \
