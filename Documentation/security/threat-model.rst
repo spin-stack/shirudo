@@ -1161,9 +1161,11 @@ package removal and the delete of another tree are refused
 ``tree_bound``. A tree add of a payload another tree loaded is refused
 ``already_loaded``, and a load by hand or a ``bpm`` install over the
 archive of a upatch a tree loaded is refused ``tree_bound``: it would
-write the archive anew without the record. A leave of a tree unloads
-only a upatch whose archive records that tree, and keeps one loaded by
-hand or by another tree with the same name and payload (``t7129``).
+write the archive anew without the record. A leave of a tree takes
+its list from the archives and unloads only a upatch whose archive
+records that tree, and keeps one loaded by hand or by another tree with
+the same name and payload; the tree's artifact cache, which a mount
+can empty, names nothing there (``t7129``).
 
 The pins live in ``/run`` and the archive with its record on the state
 disk, from which boot restore loads the upatch again. A restore that
@@ -2382,7 +2384,8 @@ R22 Labeled inodes are interchangeable
    archive, boot restore holds an archive and marks a held one, and
    ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json``,
    reads ``bpm/tree-leaving.json``, and the ``pending.json`` and
-   ``tree-eventlog`` its recovery of a stopped operation reads, and
+   ``tree-eventlog`` its recovery of a stopped operation reads, lists
+   the archives that record the tree a leave takes away, and
    loads a held archive again, each
    relative to directories opened below the verified state root that
    reject a mount crossing. A mount over

@@ -704,32 +704,24 @@ Package tree
        manifest, recorded head and base, both projection roots and the
        history root match the independent recovery model
    * - ``bpm-tree-leave-model``
-     - ``tree_leave_run()``, with the scan of the artifact cache, the
-       unloads, the ``tree_leave`` measurement, the mark and the commit
-       under it
+     - ``tree_leave_run()``, with the scan of the sealed upatch
+       archives, the unloads, the ``tree_leave`` measurement, the mark
+       and the commit under it
      - Every state a recorded leave can stop in, with the tree's
        directory there or gone, a leftover of the rename or none and
-       the state of the tree joined written or not, readable or not; a
-       cache of two artifacts in either order, each loaded as the tree
-       loaded it, loaded with another payload, not loaded, not loaded
-       and still archived as the tree loaded it, an unload directive, a
-       blob that is no upatch, one that is no longer the bytes its name
-       addresses or one that cannot be read; a state that says where
-       the node synced the tree or not, and a registry there that
-       serves the tree and each artifact or not, as one publication;
-       every first failing call or none, the read of what is loaded
-       under an artifact's name among them, and a second run that
-       nothing fails
-     - Unloads exactly what the tree loaded, in name order, each once,
-       and removes an archive the tree left without a load, before the
-       leave is measured; on a damaged artifact reads the tree again
-       only where the state says, writes to the cache only a damaged
-       artifact, as the bytes its name addresses and before anything is
-       unloaded or measured, and goes on as with a whole cache once
-       the registry served the tree and every damaged artifact; fails
-       with nothing unloaded or measured while one is still damaged,
-       which without a failing call is one the registry did not serve;
-       measures the leave once, and not
+       the state of the tree joined written or not, readable or not; an
+       archive directory there or not, listed with a held archive and
+       up to two archives in either order, each recording the tree
+       left, another tree or none, loaded with its payload, loaded
+       otherwise or not loaded, one whose record cannot be read and one
+       that is no upatch; every first failing call or none, and a
+       second run that nothing fails
+     - Takes away exactly the archives that record the tree left, in
+       name order, each once, with the upatch loaded with their
+       payload, before the leave is measured, and leaves every other
+       archive and its upatch alone; fails with nothing taken away or
+       measured while an archive's record cannot be read or an archive
+       of the tree is no upatch; measures the leave once, and not
        again when it is this boot's last tree record; marks the tree as
        left only once the leave is measured, renames the directory away
        only once it is marked, writes the state of the tree joined, at
@@ -739,9 +731,9 @@ Package tree
        returns the failure; a run that finds the state of the tree
        joined only removes the record; a second run ends with the left
        tree's directory and the record gone, the node on the tree
-       joined, nothing of the left tree loaded and the leave measured
-       as often as one run would have. A run whose eventlog append failed after
-       its extend has no second run
+       joined, no archive of the left tree on the node and the leave
+       measured as often as one run would have. A run whose eventlog
+       append failed after its extend has no second run
    * - ``bpm-tree-overlap-model``
      - ``tree_selectors_disjoint()``, ``selector_covers()`` and the list,
        prefix and pair checks under them
