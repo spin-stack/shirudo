@@ -45,10 +45,12 @@ for f in testing/fuzz/fuzz-*.c; do
 	listed "$t" "$lua_fuzzers" || fuzzers="$fuzzers $t"
 done
 
-# The builds run in parallel, the suites one after the other.
+# The builds run in parallel, and the suites straight from run-tests.sh:
+# make's unit/<suite> goals would build them again. TEST_JOBS and
+# FUZZ_JOBS say how many suites and targets run at a time.
 jobs=$(nproc)
 make -j"$jobs" -C testing SANITIZE=memory build-unit
 # shellcheck disable=SC2086 # one word per suite
-make -C testing SANITIZE=memory $units
+testing/run-tests.sh $units
 make -j"$jobs" -C testing fuzz SANITIZE=memory FUZZ_CC="$CC" \
 	FUZZ_SECONDS="$seconds" FUZZERS="${fuzzers# }"
