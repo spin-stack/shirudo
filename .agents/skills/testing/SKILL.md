@@ -39,6 +39,7 @@ in `testing.rst` says. The merge queue runs none of the shell tiers.
 
 ```sh
 make tests                                  # every test, as CI runs them
+make tests TEST_JOBS=1                      # one script at a time; one per CPU by default
 make -C testing unit|ci-checks|functional|end2end|backend
 make -C testing unit/<suite>                # one unit suite
 make -C testing functional/<family>         # one family, its VM tests too
