@@ -296,6 +296,9 @@ one usually still compiles and passes tests.
   (`shirudo_mnt_rec`, the task, socket and inode storage maps,
   `shirudo_tamper`, `shirudo_integrity`, `shirudo_devices`, upatch
   state), does not take it.
+  An array of maps (`shirudo_task_slots`, `shirudo_sock_slots`) is
+  frozen alone: the kernel refuses the flag there, and no program can
+  store into one.
   A map added later that fits the no-BPF-write criterion takes the flag
   from the commit that adds it; a map that stops fitting it drops the
   flag in the same commit that adds the write.

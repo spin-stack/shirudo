@@ -463,9 +463,9 @@ whose type or meaning changes, takes a new schema number.
    * - ``upatches[].policy_maps``
      - ``true`` when the upatch signs policy labels, its Beefile's
        ``[[upatches.policy]]`` tables: its load then reuses shirudo's
-       pinned ``shirudo_task_policy`` and ``shirudo_sock_policy`` maps,
-       which every other upatch with policy labels shares and can
-       write (:doc:`beefile`). ``false`` otherwise.
+       pinned ``shirudo_task_policy`` and ``shirudo_sock_policy`` maps of
+       its signer's policy slot, which every upatch of a key with that
+       slot shares and can write (:doc:`beefile`). ``false`` otherwise.
    * - ``upatches[].helpers``
      - The BPF helpers the programs of the load call, each once, in byte
        order: ``bpf_`` and the name the uapi ``bpf.h`` of

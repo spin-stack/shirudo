@@ -716,6 +716,20 @@ static int note_uncovered_binary(const char *path, const char *why, void *ctx)
 				      w->c->uncovered_binary_ctx);
 }
 
+/* The slot a load of u labels in, from the scope of its signer now. */
+static int labels_slot(const struct upatch *u, const char *name, __u32 *slot)
+{
+	__u8 signer[32];
+	int ret, signer_slot;
+
+	ret = upatch_signer_scope(u, name, signer, &signer_slot);
+	if (!ret && signer_slot < 0)
+		ret = -EACCES;
+	if (!ret)
+		*slot = (__u32)signer_slot;
+	return ret;
+}
+
 /* The files u probes and labels, against what its load recorded. */
 static int check_binaries(struct checks_walk *w, const char *name,
 			  const struct upatch *u, const struct prog_spec *specs)
@@ -741,8 +755,12 @@ static int check_binaries(struct checks_walk *w, const char *name,
 		files.nr_probed = (size_t)ret;
 		files.labels = upatch_signed_policy_labels(u,
 							   &files.labels_len);
-		ret = upatch_files_each_uncovered(&files, note_uncovered_binary,
-						  w);
+		ret = files.labels ? labels_slot(u, name, &files.policy_slot) :
+				     0;
+		if (!ret)
+			ret = upatch_files_each_uncovered(&files,
+							  note_uncovered_binary,
+							  w);
 	}
 	xfree(probed, size_mul(files.nr_progs, sizeof(*probed)));
 	note_err(&w->c->binary_coverage_err, ret);

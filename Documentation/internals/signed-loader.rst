@@ -167,10 +167,12 @@ made inside the test run, reach it with ``kernel`` true.
 pre-flight row; the keyring comparison runs again inside the load, so
 those paths keep it.
 
-When the signed ``SHPL`` section is present, shirudo opens its pinned
-``shirudo_task_policy`` and ``shirudo_sock_policy`` before the test run
+When the signed ``SHPL`` section is present, shirudo opens the pinned
+task and socket storage maps of the signer's policy slot,
+``task_policy_<slot>`` and ``socket_policy_<slot>``, before the test run
 and supplies both descriptors at their signed indices in the loader's
-context. The generated loader reuses them; it neither creates nor pins
+context, as ``shirudo_task_policy`` and ``shirudo_sock_policy``. The
+signer scope check gives the slot (:ref:`signer-scope`). The generated loader reuses them; it neither creates nor pins
 private copies.
 
 The loader returns the descriptors of what it created in its context

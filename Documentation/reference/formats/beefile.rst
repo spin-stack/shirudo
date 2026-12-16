@@ -407,11 +407,16 @@ until the upatch is loaded again, and neither does one that takes the
 place of a labeled file. ``status`` lists both under
 ``BinariesCovered``, see :doc:`/operate/run/read-status`.
 
-A policy table opts the upatch into shirudo's shared task
-``shirudo_task_policy`` and socket ``shirudo_sock_policy`` maps. The
-generated loader reuses both pinned maps rather than creating private
-copies. The BPF source must declare the map ABI, normally by including
-``policy.h`` after ``vmlinux.h`` and the libbpf headers. It also brings
+A policy table opts the upatch into shirudo's task
+``shirudo_task_policy`` and socket ``shirudo_sock_policy`` maps of its
+signer's policy slot, which the upatches of the keys with that slot
+share (:ref:`signer-scope`). The generated loader reuses both pinned
+maps rather than creating private copies. The file labels go in that
+slot as well. A task or a socket without storage in those maps has no
+bits: the seal creates it only for a task a labeled exec gave bits, and
+carries only the bits labels give across exec, fork and socket
+creation. The BPF source must declare the map ABI, normally by
+including ``policy.h`` after ``vmlinux.h`` and the libbpf headers. It also brings
 ``XATTR_POLICY``, the name of the xattr, for a program that reads it.
 The header is installed beside the shirudo BPF headers. Declaring the
 maps without policy tables leaves them as ordinary upatch-owned maps.

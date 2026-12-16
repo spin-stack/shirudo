@@ -95,7 +95,7 @@ static int read_socket_policy(int socket_fd, __u64 *active)
 	__u64 value = 0;
 	int fd, ret;
 
-	attr.pathname = (uintptr_t)SOCKET_POLICY_PIN;
+	attr.pathname = (uintptr_t)(SOCKET_POLICY_PIN "_0");
 	attr.file_flags = BPF_F_RDONLY;
 	fd = syscall(SYS_bpf, BPF_OBJ_GET, &attr, sizeof(attr));
 	if (fd < 0)
@@ -152,7 +152,7 @@ static int accept_child(void)
 		return 1;
 	listener = strtol(listener_text, &end, 10);
 	if (*end || listener < 0 ||
-	    read_policy(POLICY_PIN, &active) ||
+	    read_policy(POLICY_PIN "_0", &active) ||
 	    active != task_bits)
 		return 1;
 	accepted = accept((int)listener, NULL, NULL);
@@ -171,7 +171,7 @@ static int socket_inheritance(const char *script, __u64 extra)
 	__u64 active = 0;
 	pid_t child;
 
-	if (read_policy(POLICY_PIN, &active) || !active)
+	if (read_policy(POLICY_PIN "_0", &active) || !active)
 		return 1;
 	listener = socket(AF_INET, SOCK_STREAM, 0);
 	if (listener < 0 || check_socket_policy(listener, active))
@@ -263,7 +263,7 @@ static int check_policy(const char *text)
 	__u64 expected, active = 0;
 
 	if (parse_policy(text, &expected) ||
-	    read_policy(POLICY_PIN, &active))
+	    read_policy(POLICY_PIN "_0", &active))
 		return 1;
 	return active != expected;
 }
