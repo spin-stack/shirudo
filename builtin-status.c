@@ -618,7 +618,7 @@ static int keepalive_read_state(void *ctx, struct tree_state *state)
 
 static bool keepalive_pending(void *ctx)
 {
-	return access(BPM_TREE_PENDING_PATH, F_OK) == 0;
+	return tree_pending_found();
 }
 
 static bool keepalive_leaving(void *ctx)
@@ -1640,13 +1640,13 @@ static void status_read_init(struct status_view *v)
  */
 static void status_read_tree(struct status_view *v)
 {
+	int ret;
+
 	v->tree_configured = tree_configured();
-	if (access(BPM_TREE_PENDING_PATH, F_OK)) {
-		v->tree_op_rc = errno == ENOENT ? 0 : -errno;
-		return;
-	}
-	v->tree_pending = true;
-	v->tree_op_rc = tree_pending_read(&v->tree_op);
+	ret = tree_pending_read(&v->tree_op);
+	/* As tree_pending_found(): only -ENOENT says nothing is pending. */
+	v->tree_pending = ret != -ENOENT;
+	v->tree_op_rc = v->tree_pending ? ret : 0;
 }
 
 static void status_read_tree_state(struct status_view *v)
