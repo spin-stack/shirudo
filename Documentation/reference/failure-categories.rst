@@ -939,8 +939,10 @@ about each phase.
        Nothing of the publication is applied.
    * - ``pending_recovery``
      - An interrupted operation above the cursor is not one the
-       publication holds, or the snapshot during a join (``ERANGE``), or cannot be reconciled with the
-       tree eventlog, or its ``outcomes`` lines or state cannot be
+       publication holds, or the snapshot during a join (``ERANGE``), or
+       cannot be reconciled with the tree eventlog (``EKEYREJECTED``),
+       the tree eventlog or the boot eventlog cannot be read, as under a
+       mount (``EXDEV``), or its ``outcomes`` lines or state cannot be
        written. A skipped add also stops here if its cached artifact
        cannot be read or its base's status file cannot be checked.
        One at or below the cursor is removed, whatever the

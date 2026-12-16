@@ -2292,8 +2292,10 @@ static int tree_recover_pending(const struct tree_publication *pub,
 	}
 	if (!applied) {
 		ret = eventlog_tree_op_measured(op->seq, op->operation_digest);
-		if (ret < 0)
+		if (ret == -EINVAL)
 			return -EKEYREJECTED;
+		if (ret < 0)
+			return ret;
 		/* Still pre-operation; retry normally. */
 		if (!ret)
 			return 0;
@@ -4755,8 +4757,10 @@ static int tree_leave_point(const struct tree_state *state,
 	if (!applied) {
 		ret = eventlog_tree_op_measured(pending.seq,
 						pending.operation_digest);
-		if (ret < 0)
+		if (ret == -EINVAL)
 			return -EKEYREJECTED;
+		if (ret < 0)
+			return ret;
 		applied = ret;
 	}
 	if (applied) {

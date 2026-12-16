@@ -962,7 +962,8 @@ TPM_CLIENT_SRCS := testing/helper/tpm-client.c testing/helper/tpm-session.h
 
 testing/helper/test-nv-writer: testing/helper/test-nv-writer.c $(REGISTER_OBJS)
 	@printf '  CC      $@\n'
-	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(REGISTER_LIBS)
+	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(REGISTER_LIBS) \
+		-Wl,--wrap=enforcement_active
 
 testing/helper/test-keyring-seal: testing/helper/test-keyring-seal.c \
 		testing/helper/keyring-seal.h builtin-init.c \
