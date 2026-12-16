@@ -425,13 +425,14 @@ test-helpers: | kernel-btf
 # The parsers of input from outside the host under libFuzzer, each target
 # for FUZZ_SECONDS on its seed corpus and, with FUZZ_CORPUS=<dir>, on what
 # earlier runs kept there; FUZZERS names the targets to run, all of them
-# without it. Needs clang with its fuzzer runtime.
+# without it, and only those are built. Needs clang with its fuzzer
+# runtime.
 FUZZ_SECONDS ?= 60
 FUZZERS ?=
 
 fuzz: | kernel-btf
 	+$(Q)$(MAKE) -C $(ROOT) config
-	+$(Q)$(MAKE) -C $(ROOT) -f Makefile.shirudo fuzz-targets
+	+$(Q)$(MAKE) -C $(ROOT) -f Makefile.shirudo fuzz-targets FUZZERS='$(FUZZERS)'
 	$(Q)sh $(ROOT)/testing/fuzz/run.sh $(FUZZ_SECONDS) $(FUZZERS)
 
 # The same targets under AFL++, AFL_SECONDS each, FUZZERS and FUZZ_CORPUS
