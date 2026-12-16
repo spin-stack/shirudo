@@ -49,8 +49,9 @@ Display
   member without a ``.scope`` file, which may sign everything the
   primary may. A scoped member shows the names it may sign, ``upatch
   none`` for none, the names it may never sign after ``not``, and
-  whether it may vouch and sign tree publications, as in ``scope upatch
-  tls-* web; not tls-debug; vouch no; tree yes``
+  whether it may vouch and sign tree publications, and its policy slot,
+  as in ``scope upatch tls-* web; not tls-debug; vouch no; tree yes;
+  policy none``
 - the ``.bpf`` and ``.dm-verity`` keyrings ``init`` froze: each one's
   serial, the frozen serial and a table of every member, whatever its
   type, with ``FROZEN`` ``yes`` when ``init`` recorded it, ``no`` when it
@@ -166,7 +167,8 @@ Options
        ``cert_sha256``, ``primary``, ``voucher`` and ``scope``: ``null``
        for a member without a ``.scope`` file, else ``upatch`` and
        ``upatch_denied``, the patterns that allow and deny in the file's
-       order, and the booleans ``vouch`` and ``tree``), ``certs_revoked``
+       order, the booleans ``vouch`` and ``tree``, and ``policy``, the
+       slot or ``null``), ``certs_revoked``
        and ``certs_unvouched`` (its counts, ``null`` without a set) and
        ``keyrings`` (``.bpf`` and ``.dm-verity``, each with ``name``,
        ``present``, ``serial``, ``frozen_serial``, ``serial_matches``

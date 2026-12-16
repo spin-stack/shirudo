@@ -2529,6 +2529,7 @@ struct signed_load {
 	int			prog_fd;
 	struct loader_ctx	*cx;
 	size_t			ctx_sz;
+	int			policy_slot;	/* the signer's, < 0 for none */
 	int			policy_map_fd;
 	int			socket_policy_map_fd;
 	__u32			shared_policy_map_idx;
@@ -2622,20 +2623,27 @@ static void target_err_note(struct upatch_target_err *target, const char *path,
 
 /*
  * A key the config image scopes may sign only the names its scope
- * allows, unload directives and loads alike. The kernel admits any
- * loader a key of the .bpf keyring signed, so the check is here.
+ * allows, unload directives and loads alike, and policy labels only
+ * with a policy slot. The kernel admits any loader a key of the .bpf
+ * keyring signed, so the check is here.
  */
 static int signer_scope_check(const struct upatch *u, const char *name,
-			      struct op_report *rep)
+			      int *slot, struct op_report *rep)
 {
 	__u8 signer[32];
 	char hex[65];
 	int ret;
 
-	ret = upatch_signer_scope(u, name, signer);
-	if (!ret)
+	ret = upatch_signer_scope(u, name, signer, slot);
+	if (!ret && (*slot >= 0 || !u->signed_policy_labels))
 		return 0;
-	if (ret == -EACCES) {
+	if (!ret) {
+		hex_encode(signer, sizeof(signer), hex);
+		pr_err("upatch: %s has policy labels and is signed by %s, whose scope in the config image names no policy slot",
+		       name, hex);
+		rep_fail(rep, "signer_scope", "scope_rejected", EACCES,
+			 "policy labels outside the signer's scope");
+	} else if (ret == -EACCES) {
 		hex_encode(signer, sizeof(signer), hex);
 		pr_err("upatch: %s is signed by %s, whose scope in the config image leaves out that name",
 		       name, hex);
@@ -2981,7 +2989,8 @@ static int signed_load_run(struct signed_load *sl)
 	if (refuse_unload_directive(sl) ||
 	    trust_anchor_keyring(&sl->keyring, &sl->serial, sl->rep) ||
 	    upatch_signed_name_check(sl) || upatch_payload_check(sl) ||
-	    signer_scope_check(u, sl->upatch_name, sl->rep) ||
+	    signer_scope_check(u, sl->upatch_name, &sl->policy_slot,
+			       sl->rep) ||
 	    upatch_attach_prepare(sl) || loader_map_prepare(sl) ||
 	    loader_prog_load(sl))
 		return 1;
@@ -3063,8 +3072,8 @@ static int java_apply(const struct upatch *u, const char *label,
 {
 	char name[UPATCH_NAME_MAX + 1];
 	const void *jar;
+	int ret, slot;
 	__u32 len;
-	int ret;
 
 	if (!verify_only && upatch_is_unload(u)) {
 		pr_err("upatch load: %s is an unload directive; use `shirudo upatch unload`",
@@ -3081,7 +3090,8 @@ static int java_apply(const struct upatch *u, const char *label,
 			 "unsafe upatch name");
 		return 1;
 	}
-	if (java_verify(u, label, rep) || signer_scope_check(u, name, rep))
+	if (java_verify(u, label, rep) ||
+	    signer_scope_check(u, name, &slot, rep))
 		return 1;
 	if (verify_only)
 		return 0;
@@ -3117,6 +3127,7 @@ static int upatch_apply(struct upatch *u, const char *label, bool verify_only,
 		.root_fd			= root_fd,
 		.target_err			= target_err,
 		.map_fd				= -1,
+		.policy_slot			= -ENOENT,
 		.prog_fd			= -1,
 		.policy_map_fd			= -1,
 		.socket_policy_map_fd		= -1,

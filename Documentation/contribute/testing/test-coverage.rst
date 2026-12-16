@@ -355,7 +355,8 @@ signed config image.
        maps; a path with a pattern labels the regular files of its
        directory that match, also over a preexisting xattr, and neither
        a directory nor the target of a symbolic link that matches, nor
-       a file that does not match
+       a file that does not match; a upatch with policy labels is
+       refused when its signer's scope names no policy slot
    * - ``t3110-double-load``
      - A second load of a loaded upatch is refused as ``already_loaded``
    * - ``t3111-xdp``
