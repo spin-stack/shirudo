@@ -945,12 +945,17 @@ archive is removed, its uprobe target <path> is another build``, or
 at boot`` from then on: the upatch is not loaded, the ``Loaded
 upatches`` section and the evidence are without it, and ``attest
 verify`` fails when you name the upatch among the artifacts you expect
-(``--upatch``). Load a upatch built for the binary that is there, which
+(``--upatch``). The archive of a upatch a tree loaded is held instead
+of removed (``its archive is held for its tree``), and the tree's next
+sync after the binary is that build again loads it. Load a upatch built
+for the binary that is there, which
 takes the entry away, or run ``upatch unload`` with the unload
 directive of the old one to say that it is to stay unloaded. The entry
 lasts for the boot at most: after the next reboot ``status`` reads
 ``ok`` without the upatch, and only the loaded set says that it is
-missing.
+missing. A held archive is the exception: every later boot lists its
+upatch on the held archive's path, ``(held for its tree)``, until the
+tree's sync loads it.
 
 ``status`` looks at the paths as its own mount namespace has them. Run
 in a container or a chroot with another file at a path, it reports that

@@ -51,7 +51,8 @@ both in signed sections (see :doc:`build`). ``unload``:
    ``bpm tree sync`` loaded it from, in its ``security.bpf.shirudo.tree``
    attribute: only a delete of that tree, which the node's own tree sync
    applies, unloads it, and never this command by hand. This holds for a
-   Java upatch too.
+   Java upatch too, and for the archive boot restore holds as
+   ``<name>.upatch.held``, which that delete removes with the rest.
 #. Reads the payload digest that ``load`` recorded on the upatch's pin
    directory and compares it with the signed one. A difference, or a
    digest that cannot be read, is refused with ``payload_mismatch``. A
@@ -59,20 +60,26 @@ both in signed sections (see :doc:`build`). ``unload``:
 #. Refuses a base upatch that loaded config upatches still name
    (``base_in_use``): their slots are in its outer map.
 #. When the upatch has no pin, it removes the archive copy if it holds
-   the directive's payload and is a BPF upatch, reports
-   ``already_unloaded`` and exits with 0 without measuring. An archive of
-   another payload or of a Java upatch stays, and the unload is refused
-   with ``payload_mismatch``.
+   the directive's payload and is a BPF upatch, and so the held archive,
+   reports ``already_unloaded`` and exits with 0 without measuring. An
+   archive of another payload or of a Java upatch stays, and the unload
+   is refused with ``payload_mismatch``, as it is for a held archive
+   that is not shirudo's own. A file that cannot be reached or removed,
+   such as one a mount covers, is refused ``detach_failed``, nothing
+   measured. The archive directory is opened below the verified state
+   root and each file in it on the directory's mount, so a mount over
+   either is not followed and refuses the unload.
 #. It extends the register with the ``upatch_unload`` event and appends
    it to the eventlog. The event comes first: a failed extend leaves the
    upatch attached.
 #. It removes the pin directory, which detaches the links, and then
-   ``/var/lib/shirudo/upatches/<name>.upatch``. For a config upatch it
-   first puts an empty map of the config's shape, all zeros, into the
-   slot of the base's outer map when the slot still holds the config's
-   map. When the pin cannot be
-   removed after the event was measured, the report says
-   ``detach_failed``. Repeat the unload.
+   ``/var/lib/shirudo/upatches/<name>.upatch`` and the held archive.
+   For a config upatch it first puts an empty map of the config's shape,
+   all zeros, into the slot of the base's outer map when the slot still
+   holds the config's map.
+   When the pin, the archive or the held archive cannot be removed
+   after the event was measured, the report says ``detach_failed``.
+   Repeat the unload, which finds no pin and removes the files.
 
 The directive of a Java upatch (see :doc:`/upatches/write/java-agents`)
 has no loader. ``unload`` checks its signature over the signed data

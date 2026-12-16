@@ -5,8 +5,9 @@
 # testing/run-target-tests.sh [-t <regex>] <family> -- the target tests (t?1??) of one
 # family in number order, in the test VM that family booted for itself.
 # A test that skips as a whole fails the family: every one is required.
-# The image-reboot family runs twice, before and after a reboot of its VM,
-# and its tests read which from SHIRUDO_TEST_BOOT, 1 or 2.
+# The image-reboot and bpm-reboot families run twice, before and after a
+# reboot of their VM, and their tests read which from SHIRUDO_TEST_BOOT,
+# 1 or 2.
 
 set -eu
 cd "$(dirname "$0")"

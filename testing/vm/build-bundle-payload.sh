@@ -685,7 +685,9 @@ build_tree_limit()
 # shirudo-test-tree-match, then an operation of its own and its delete;
 # another tree that adds and deletes the same payload; and a source the
 # node's tree was forked from at seq 1, under the same tree ID, which
-# deletes it at seq 2. Each publication is a manifest named for it.
+# deletes it at seq 2. Each publication is a manifest named for it. t7126
+# takes held-1, which adds shirudo-test-uprobe-root, then held-2, which
+# deletes it, in a VM of its own.
 build_tree_bound_registry()
 {
 	local registry="$TMP_DIR/fixtures/bound-oci"
@@ -697,7 +699,10 @@ build_tree_bound_registry()
 		"$TMP_DIR/fixtures/shirudo-test-tree-match.unload.upatch" \
 		"$TMP_DIR/fixtures/shirudo-test-tree-skip.upatch" \
 		"$tree_match_payload" "$tree_match_unload_payload" \
-		"$tree_skip_payload" <<'PY'
+		"$tree_skip_payload" \
+		"$TMP_DIR/fixtures/shirudo-test-uprobe-root.upatch" \
+		"$TMP_DIR/fixtures/shirudo-test-uprobe-root.unload.upatch" \
+		"$uprobe_root_payload" "$uprobe_root_unload_payload" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -706,6 +711,8 @@ import sys
 registry, payloads, match, match_unload, skip = map(pathlib.Path,
                                                     sys.argv[1:6])
 match_payload, match_unload_payload, skip_payload = sys.argv[6:9]
+probe, probe_unload = map(pathlib.Path, sys.argv[9:11])
+probe_payload, probe_unload_payload = sys.argv[11:13]
 
 def digest(body):
     return "sha256:" + hashlib.sha256(body).hexdigest()
@@ -747,12 +754,20 @@ own = [operation(1, "add", MATCH, add), operation(2, "add", SKIP, other),
        operation(3, "delete", MATCH, delete)]
 deleted = [operation(1, "add", MATCH, add),
            operation(2, "delete", MATCH, delete)]
+PROBE = "shirudo-test-uprobe-root"
+held = [operation(1, "add", PROBE,
+                  artifact("shirudo/uprobe-root", probe, probe_payload)),
+        operation(2, "delete", PROBE,
+                  artifact("shirudo/uprobe-root-unload", probe_unload,
+                           probe_unload_payload))]
 publications = {
     "own-1": ("shirudo-test-bound", 1, own[:1]),
     "own-2": ("shirudo-test-bound", 2, own[:2]),
     "own-3": ("shirudo-test-bound", 3, own),
     "other": ("shirudo-test-bound-other", 2, deleted),
     "source": ("shirudo-test-bound", 9, deleted),
+    "held-1": ("shirudo-test-bound", 1, held[:1]),
+    "held-2": ("shirudo-test-bound", 2, held),
 }
 for name, (tree_id, generation, operations) in publications.items():
     write(payloads.with_name(payloads.name + "-" + name + ".json"),
@@ -762,7 +777,7 @@ for name, (tree_id, generation, operations) in publications.items():
                    "head": {"seq": operations[-1]["seq"]}}))
 PY
 
-	for name in own-1 own-2 own-3 other source; do
+	for name in own-1 own-2 own-3 other source held-1 held-2; do
 		openssl cms -sign -binary -md sha512 \
 			-in "$payloads-$name.json" \
 			-signer "$FIXTURE_WORK/trusted/cert.der" \
@@ -790,7 +805,8 @@ def write(path, body):
 # The manifest in the form bpm tree append writes, the one a target takes.
 empty_config = b"{}"
 write(repo / "blobs" / digest(empty_config), empty_config)
-for name in ("own-1", "own-2", "own-3", "other", "source"):
+for name in ("own-1", "own-2", "own-3", "other", "source", "held-1",
+             "held-2"):
     stem = payloads.name + "-" + name
     document = payloads.with_name(stem + ".json").read_bytes()
     signature = payloads.with_name(stem + ".sig").read_bytes()
@@ -1834,6 +1850,9 @@ wait_fixture_jobs
 
 tree_match_unload_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-tree-match.unload.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
+uprobe_root_unload_payload="$($REPO_ROOT/shirudo upatch info \
+	"$TMP_DIR/fixtures/shirudo-test-uprobe-root.unload.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 tree_skip_unload_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-tree-skip.unload.upatch" --json |

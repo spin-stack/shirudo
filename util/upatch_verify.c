@@ -6,6 +6,7 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -20,6 +21,7 @@
 #include "chain.h"
 #include "crypto.h"
 #include "hex.h"
+#include "identity.h"
 #include "java_agent.h"
 #include "keyring.h"
 #include "keys.h"
@@ -150,18 +152,35 @@ int upatch_verify_fd(int fd, const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
 	return ret;
 }
 
-int upatch_archive_verify(const char *name,
-			  const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
-			  struct upatch *out)
+int upatch_archives_open(bool create)
+{
+	return state_dir_open("upatches", create);
+}
+
+int upatch_archive_entry(char *out, size_t cap, const char *name, bool held)
+{
+	return strsprintf(out, cap, "%s%s", name,
+			  held ? UPATCH_HELD_SUFFIX : ".upatch") < 0 ?
+	       -ENAMETOOLONG : 0;
+}
+
+int upatch_archive_open_at(int dir, const char *name, bool held)
+{
+	char entry[NAME_MAX + 1];
+	int ret;
+
+	ret = upatch_archive_entry(entry, sizeof(entry), name, held);
+	return ret ? ret : seal_open_child(dir, entry, O_RDONLY | O_NONBLOCK);
+}
+
+int upatch_archive_verify_at(int dir, const char *name,
+			     const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+			     struct upatch *out)
 {
 	char header_name[UPATCH_NAME_MAX + 1];
-	char path[PATH_MAX];
 	int fd, ret;
 
-	if (strsprintf(path, sizeof(path), "%s/%s.upatch", UPATCHES_DIR,
-		       name) < 0)
-		return -ENAMETOOLONG;
-	fd = seal_open_read(path);
+	fd = upatch_archive_open_at(dir, name, false);
 	if (fd < 0)
 		return stale_unless_resources(fd);
 	ret = upatch_verify_fd(fd, payload, out);
@@ -174,6 +193,20 @@ int upatch_archive_verify(const char *name,
 		return -ESTALE;
 	}
 	return 0;
+}
+
+int upatch_archive_verify(const char *name,
+			  const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+			  struct upatch *out)
+{
+	int dir, ret;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return stale_unless_resources(dir);
+	ret = upatch_archive_verify_at(dir, name, payload, out);
+	close(dir);
+	return ret;
 }
 
 static int count_non_device_link(__u32 index, const char *pin,

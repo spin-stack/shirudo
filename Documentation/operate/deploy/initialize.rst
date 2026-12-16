@@ -342,7 +342,11 @@ another build``, or ``is missing``. ``shirudo status`` then reports
 ``degraded`` and lists the upatch under ``BinariesCovered`` until the
 next boot, see :ref:`status-degraded`. A config upatch of a base left
 out so is left out with it, with ``boot-restore: <name> is not restored
-and its archive is removed, its base <base> is not loaded``.
+and its archive is removed, its base <base> is not loaded``. The archive
+of a upatch that ``bpm tree sync`` loaded is held instead, with ``its
+archive is held for its tree``, and the tree's next sync loads it again
+once the binary is the build it was made for, a config upatch after its
+base.
 
 Init stops the same way, with ``boot-restore: cannot read the pins of
 <name>`` and the error, when it cannot read the pin directory of an

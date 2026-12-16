@@ -67,7 +67,10 @@ Description
    not restored and its archive is removed, its uprobe target <path> is
    missing`` or ``is another build`` to the journal and goes on.
    ``status`` lists the upatch under ``BinariesCovered`` until the next
-   boot, see :doc:`/operate/run/read-status`.
+   boot, see :doc:`/operate/run/read-status`. The archive of a upatch a
+   tree loaded is renamed to ``<name>.upatch.held`` instead of removed,
+   with ``its archive is held for its tree``. ``init`` never loads a
+   held archive; the tree's next ``bpm tree sync`` does.
 #. It binds the measurement register under PCRs 9 and 11 and records one
    init event that covers the certificate set, the restored upatches and
    the upatch tree root. Without tree state the root is 64 zeros; tree

@@ -787,6 +787,11 @@ int seal_mkdir_open(const char *path, mode_t mode)
 	return seal_open_dir(path, true, mode);
 }
 
+int seal_dir_open(const char *path)
+{
+	return seal_open_dir(path, false, 0);
+}
+
 int seal_mkdir_p(const char *path, mode_t mode)
 {
 	int fd = seal_mkdir_open(path, mode);
@@ -846,6 +851,14 @@ int seal_replace_locked_at(int parent, const char *name, const void *data, size_
 	if (!is_child_name(name))
 		return -EINVAL;
 	return write_file_at(parent, name, data, len, mode, false, true);
+}
+
+int seal_write_file_at(int parent, const char *name, const void *data,
+		       size_t len, mode_t mode)
+{
+	if (!is_child_name(name))
+		return -EINVAL;
+	return write_file_at(parent, name, data, len, mode, false, false);
 }
 
 static int write_file(const char *path, const void *data, size_t len,

@@ -1092,41 +1092,85 @@ static const char *target_left_out(int err)
 }
 
 /*
+ * Takes the archive of name out of every later restore, as a later boot
+ * would find it without a record of its load. That of a upatch a tree
+ * loaded is held for that tree's sync to load again, as only that
+ * tree's delete removes it. 1 when it is held, 0 when it is removed, or
+ * -errno.
+ */
+static int archive_leave_out(const char *name)
+{
+	char archive[NAME_MAX + 1], held[NAME_MAX + 1];
+	char tree[TREE_ID_MAX];
+	int dir, hold, ret;
+
+	ret = upatch_archive_entry(archive, sizeof(archive), name, false);
+	if (!ret)
+		ret = upatch_archive_entry(held, sizeof(held), name, true);
+	if (ret)
+		return ret;
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	/* Any doubt about the record keeps the archive. */
+	hold = upatch_archive_tree(dir, name, false, tree) != -ENODATA;
+	if (hold ? renameat(dir, archive, dir, held) :
+		   unlinkat(dir, archive, 0))
+		ret = -errno;
+	close(dir);
+	return ret ? ret : hold;
+}
+
+/* Any entry under the name counts, one that cannot be opened as well. */
+static int archive_present(const char *name)
+{
+	int dir, fd;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	fd = upatch_archive_open_at(dir, name, false);
+	close(dir);
+	if (fd >= 0)
+		close(fd);
+	return fd != -ENOENT;
+}
+
+/*
  * A config upatch whose base is not loaded when its turn comes, as the
  * base was left out this boot or an earlier one, is left out as well:
  * its slot went with the base. A base whose archive is still there is
  * only not restored yet, when the order of the restore could not read
- * the config as one, and the restore fails rather than remove the
+ * the config as one, and the restore fails rather than take away the
  * config's archive.
  */
 static int leave_out_config(const char *name, const char *file,
-			    const char *path, const struct upatch_config *config)
+			    const struct upatch_config *config)
 {
-	char base_path[PATH_MAX];
 	int ret;
 
 	ret = upatch_loaded_pins(config->base);
 	if (ret)
 		return min(ret, 0);
-	if (strsprintf(base_path, sizeof(base_path), "%s/%s.upatch",
-		       UPATCHES_DIR, config->base) < 0)
-		return -ENAMETOOLONG;
-	if (path_exists(base_path)) {
+	ret = archive_present(config->base);
+	if (ret < 0)
+		return ret;
+	if (ret) {
 		pr_err("boot-restore: %s comes before its base %s, whose archive is not restored yet",
 		       file, config->base);
 		return -EAGAIN;
 	}
 	ret = upatch_unrestored_note(name, config->base,
 				     "not restored at boot: base not loaded");
-	if (!ret && unlink(path))
-		ret = -errno;
-	if (ret) {
+	if (!ret)
+		ret = archive_leave_out(name);
+	if (ret < 0) {
 		pr_err("boot-restore: cannot leave out %s, whose base %s is not loaded: %s",
 		       file, config->base, strerror(-ret));
 		return ret;
 	}
-	pr_audit("boot-restore: %s is not restored and its archive is removed, its base %s is not loaded",
-		 name, config->base);
+	pr_audit("boot-restore: %s is not restored and its archive is %s, its base %s is not loaded",
+		 name, ret ? "held for its tree" : "removed", config->base);
 	return 1;
 }
 
@@ -1135,9 +1179,8 @@ static int leave_out_config(const char *name, const char *file,
  * made for loads at no boot until the old file is back, and a restore
  * that fails on it every time leaves a host no command can take the
  * upatch from. It is left out of the set this boot measures and its
- * archive removed, as a later boot would find an archive without a
- * record of its load; the mark tells status until then. The mark comes
- * first: a run stopped after it tries the restore again.
+ * archive with it; the mark tells status. The mark comes first: a run
+ * stopped after it tries the restore again.
  * 0 when the upatch name in file was restored, 1 when it was left out,
  * or -errno.
  */
@@ -1151,7 +1194,7 @@ static int restore_or_leave_out(const char *name, const char *file,
 	int ret;
 
 	if (config) {
-		ret = leave_out_config(name, file, path, config);
+		ret = leave_out_config(name, file, config);
 		if (ret)
 			return ret;
 	}
@@ -1165,16 +1208,63 @@ static int restore_or_leave_out(const char *name, const char *file,
 	ret = strsprintf(why, sizeof(why), "not restored at boot: %s", found);
 	if (ret >= 0)
 		ret = upatch_unrestored_note(name, target.path, why);
-	if (!ret && unlink(path))
-		ret = -errno;
-	if (ret) {
+	if (!ret)
+		ret = archive_leave_out(name);
+	if (ret < 0) {
 		pr_err("boot-restore: cannot leave out %s, whose uprobe target %s is %s: %s",
 		       file, target.path, found, strerror(-ret));
 		return ret;
 	}
-	pr_audit("boot-restore: %s is not restored and its archive is removed, its uprobe target %s is %s",
-		 name, target.path, found);
+	pr_audit("boot-restore: %s is not restored and its archive is %s, its uprobe target %s is %s",
+		 name, ret ? "held for its tree" : "removed",
+		 target.path, found);
 	return 1;
+}
+
+/*
+ * A held archive is not restored at any boot until its tree's sync loads
+ * it again, and the mark of the boot that held it goes with that boot:
+ * each boot marks every held archive anew, but keeps the mark this boot's
+ * restore already set, which names the target that kept it out. A mark
+ * that cannot be set costs status a line, not the boot.
+ */
+static void note_held(void)
+{
+	char name[UPATCH_NAME_MAX + 1], shown[PATH_MAX];
+	const struct dirent *e;
+	int dir, fd, ret;
+	DIR *d;
+	size_t len;
+
+	dir = upatch_archives_open(false);
+	d = dir < 0 ? NULL : fdopendir(dir);
+	if (!d) {
+		if (dir >= 0)
+			close(dir);
+		if (dir != -ENOENT)
+			pr_warn("boot-restore: cannot list the held archives in %s: %s",
+				UPATCHES_DIR, strerror(dir < 0 ? -dir : errno));
+		return;
+	}
+	while ((e = readdir(d))) {
+		len = strlen(e->d_name);
+		if (!name_has_suffix(e->d_name, len, UPATCH_HELD_SUFFIX))
+			continue;
+		ret = span_to_str(name, sizeof(name), e->d_name,
+				  len - strlen(UPATCH_HELD_SUFFIX));
+		fd = ret ? ret : upatch_archive_open_at(dirfd(d), name, true);
+		if (fd >= 0)
+			close(fd);
+		if (fd >= 0 && !upatch_unrestored_marked(name) &&
+		    strsprintf(shown, sizeof(shown), "%s/%s", UPATCHES_DIR,
+			       e->d_name) >= 0)
+			ret = upatch_unrestored_note(name, shown,
+						     "held for its tree");
+		if (ret)
+			pr_warn("boot-restore: cannot mark %s as not restored: %s",
+				e->d_name, strerror(-ret));
+	}
+	closedir(d);
 }
 
 /*
@@ -1205,6 +1295,7 @@ static int boot_restore_locked(bool recorded, int root_fd,
 	*out_set = NULL;
 	*out_n = 0;
 
+	note_held();
 	n = scandir(UPATCHES_DIR, &names, upatch_select,
 		    alphasort);
 	if (n < 0) {
