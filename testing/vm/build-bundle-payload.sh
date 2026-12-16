@@ -592,7 +592,7 @@ build_tree_limit()
 # takes held-1, which adds shirudo-test-uprobe-root, then held-2, which
 # deletes it, in a VM of its own. t7129 has the node leave its own tree
 # for next, a third tree that adds shirudo-test-tree-skip alone, and t7130
-# takes next-2, which deletes it.
+# takes next-2, which deletes it, then next-3, which adds it again.
 build_tree_bound_registry()
 {
 	local registry="$TMP_DIR/fixtures/bound-oci"
@@ -671,7 +671,8 @@ held = [operation(1, "add", PROBE,
 next_ops = [operation(1, "add", SKIP, other),
             operation(2, "delete", SKIP,
                       artifact("shirudo/tree-skip-unload", skip_unload,
-                               skip_unload_payload))]
+                               skip_unload_payload)),
+            operation(3, "add", SKIP, other)]
 publications = {
     "own-1": ("shirudo-test-bound", 1, own[:1]),
     "own-2": ("shirudo-test-bound", 2, own[:2]),
@@ -681,7 +682,8 @@ publications = {
     "held-1": ("shirudo-test-bound", 1, held[:1]),
     "held-2": ("shirudo-test-bound", 2, held),
     "next": ("shirudo-test-bound-next", 1, next_ops[:1]),
-    "next-2": ("shirudo-test-bound-next", 2, next_ops),
+    "next-2": ("shirudo-test-bound-next", 2, next_ops[:2]),
+    "next-3": ("shirudo-test-bound-next", 3, next_ops),
 }
 for name, (tree_id, generation, operations) in publications.items():
     write(payloads.with_name(payloads.name + "-" + name + ".json"),
@@ -691,7 +693,8 @@ for name, (tree_id, generation, operations) in publications.items():
                    "head": {"seq": operations[-1]["seq"]}}))
 PY
 
-	for name in own-1 own-2 own-3 other source held-1 held-2 next next-2; do
+	for name in own-1 own-2 own-3 other source held-1 held-2 next next-2 \
+		next-3; do
 		openssl cms -sign -binary -md sha512 \
 			-in "$payloads-$name.json" \
 			-signer "$FIXTURE_WORK/trusted/cert.der" \
@@ -720,7 +723,7 @@ def write(path, body):
 empty_config = b"{}"
 write(repo / "blobs" / digest(empty_config), empty_config)
 for name in ("own-1", "own-2", "own-3", "other", "source", "held-1",
-             "held-2", "next", "next-2"):
+             "held-2", "next", "next-2", "next-3"):
     stem = payloads.name + "-" + name
     document = payloads.with_name(stem + ".json").read_bytes()
     signature = payloads.with_name(stem + ".sig").read_bytes()
