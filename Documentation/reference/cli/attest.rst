@@ -84,9 +84,9 @@ a TPM's P-256 endorsement key is not used. ``--require-p384-ek`` of
      - SHA-384
      - SHA-256
    * - Attributes
-     - ``0x00050072``: ``fixedTPM``, ``fixedParent``,
-       ``sensitiveDataOrigin``, ``userWithAuth``, ``restricted``,
-       ``sign``
+     - ``0x00050472``: ``fixedTPM``, ``fixedParent``,
+       ``sensitiveDataOrigin``, ``userWithAuth``, ``noDA``,
+       ``restricted``, ``sign``
      - ``0x000300F2``: ``fixedTPM``, ``fixedParent``,
        ``sensitiveDataOrigin``, ``userWithAuth``, ``adminWithPolicy``,
        ``restricted``, ``decrypt``

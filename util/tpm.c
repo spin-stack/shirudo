@@ -1349,7 +1349,8 @@ int tpm_ak_create(struct tpm *t, struct tpm_key *ak)
 	in_pub.publicArea.objectAttributes =
 		TPMA_OBJECT_FIXEDTPM | TPMA_OBJECT_FIXEDPARENT |
 		TPMA_OBJECT_SENSITIVEDATAORIGIN | TPMA_OBJECT_USERWITHAUTH |
-		TPMA_OBJECT_RESTRICTED | TPMA_OBJECT_SIGN_ENCRYPT;
+		TPMA_OBJECT_NODA | TPMA_OBJECT_RESTRICTED |
+		TPMA_OBJECT_SIGN_ENCRYPT;
 	in_pub.publicArea.parameters.eccDetail.symmetric.algorithm =
 		TPM2_ALG_NULL;
 	in_pub.publicArea.parameters.eccDetail.scheme.scheme = TPM2_ALG_ECDSA;

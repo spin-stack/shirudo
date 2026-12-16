@@ -412,31 +412,47 @@ out:
 
 /*
  * Puts the TPM in dictionary-attack lockout, and checks that it refuses
- * a key without noDA, the attestation key: the lockout is real.
+ * a key without noDA: the lockout is real.
  */
 static int lockout(struct tpm *t)
 {
-	TPMT_SIG_SCHEME scheme = { .scheme = TPM2_ALG_NULL };
-	TPMT_SIGNATURE *signature = NULL;
+	TPM2B_PUBLIC in_pub = { .publicArea = {
+		.type = TPM2_ALG_KEYEDHASH,
+		.nameAlg = TPM2_ALG_SHA256,
+		.objectAttributes = TPMA_OBJECT_FIXEDTPM |
+				    TPMA_OBJECT_FIXEDPARENT |
+				    TPMA_OBJECT_SENSITIVEDATAORIGIN |
+				    TPMA_OBJECT_USERWITHAUTH |
+				    TPMA_OBJECT_SIGN_ENCRYPT,
+		.parameters.keyedHashDetail.scheme = {
+			.scheme = TPM2_ALG_HMAC,
+			.details.hmac.hashAlg = TPM2_ALG_SHA256,
+		},
+	} };
+	TPM2B_SENSITIVE_CREATE sensitive = {};
 	TPML_PCR_SELECTION pcrs = {};
-	TPM2B_ATTEST *quoted = NULL;
-	TPM2B_DATA nonce = {};
-	struct tpm_key ak = {};
+	TPM2B_MAX_BUFFER data = {};
+	TPM2B_DIGEST *mac = NULL;
+	TPM2B_DATA outside = {};
+	ESYS_TR key = ESYS_TR_NONE;
 	int ret = 1;
 
 	CHECK(Esys_DictionaryAttackParameters(t->esys, ESYS_TR_RH_LOCKOUT,
 					      ESYS_TR_PASSWORD, ESYS_TR_NONE,
 					      ESYS_TR_NONE, 0, 1000, 1000) ==
 	      TSS2_RC_SUCCESS);
-	CHECK(!tpm_ak_create(t, &ak));
-	CHECK(Esys_Quote(t->esys, ak.handle, t->session, ESYS_TR_NONE,
-			 ESYS_TR_NONE, &nonce, &scheme, &pcrs, &quoted,
-			 &signature) == TPM2_RC_LOCKOUT);
+	CHECK(Esys_CreatePrimary(t->esys, ESYS_TR_RH_NULL, ESYS_TR_PASSWORD,
+				 ESYS_TR_NONE, ESYS_TR_NONE, &sensitive,
+				 &in_pub, &outside, &pcrs, &key, NULL, NULL,
+				 NULL, NULL) == TSS2_RC_SUCCESS);
+	CHECK(Esys_HMAC(t->esys, key, ESYS_TR_PASSWORD, ESYS_TR_NONE,
+			ESYS_TR_NONE, &data, TPM2_ALG_NULL, &mac) ==
+	      TPM2_RC_LOCKOUT);
 	ret = 0;
 out:
-	Esys_Free(quoted);
-	Esys_Free(signature);
-	tpm_key_flush(t, &ak);
+	Esys_Free(mac);
+	if (key != ESYS_TR_NONE)
+		Esys_FlushContext(t->esys, key);
 	return ret;
 }
 
@@ -710,12 +726,20 @@ int main(int argc, char **argv)
 		CHECK(!credential_comes_back());
 		puts("attest answers a challenge for its endorsement key, and none for another");
 	} else if (!strcmp(argv[1], "lockout")) {
+		CHECK(!tpm_nv_define(t, NV_INDEX, policy, NULL, 0));
+		register_defined = true;
+		CHECK(!tpm_nv_extend_first(t, NV_INDEX, CHAIN_PCR_MASK,
+					   branch_written, branch_init, event));
 		CHECK(!lockout(t));
 		CHECK(!tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init,
 				     event));
 		CHECK(!tpm_nv_read(t, TEST_INDEX, after) &&
 		      memcmp(before, after, 32));
-		puts("the NV writer signs an extension while the TPM is in lockout");
+		tpm_close(t);
+		t = NULL;
+		CHECK(!evidence_verifies());
+		CHECK(!credential_comes_back());
+		puts("the NV writer and attest work while the TPM is in lockout");
 	} else {
 		CHECK(!strcmp(argv[1], "identity"));
 		tpm_close(t);
