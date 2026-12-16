@@ -597,6 +597,13 @@ int tree_pending_read(struct tree_pending *out)
 	return ret;
 }
 
+bool tree_pending_found(void)
+{
+	struct tree_pending p;
+
+	return tree_pending_read(&p) != -ENOENT;
+}
+
 int tree_pending_write(const struct tree_operation *op)
 {
 	char buf[1024];
@@ -1649,8 +1656,7 @@ void tree_emit_status(struct json_emit *e)
 
 	json_obj_open_key(e, "upatch_tree");
 	json_kv_bool(e, "configured", configured);
-	json_kv_bool(e, "pending", access(BPM_TREE_PENDING_PATH,
-					  R_OK) == 0);
+	json_kv_bool(e, "pending", tree_pending_found());
 	state_rc = tree_state_read(&s);
 	if (!state_rc) {
 		json_kv_string(e, "tree_id", s.tree_id);
