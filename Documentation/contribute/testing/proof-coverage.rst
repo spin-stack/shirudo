@@ -841,16 +841,18 @@ Package tree
        not; a pending record at any ``seq``, none or one that cannot be
        read; a tree eventlog that replays to the state's root, to the
        root after the pending operation or to another root, or that is
-       absent or unreadable; either answer of this boot's eventlog or
-       its failure. The state's root has 32 symbolic bytes.
+       absent, malformed or cannot be read; either answer of this boot's
+       eventlog, or one that is malformed or cannot be read. The state's
+       root has 32 symbolic bytes.
      - The leave is at the state's generation, cursor and root unless a
        sync left an operation in flight past the cursor it moves,
        ``join_cursor`` during a join and ``last_seq`` otherwise, and the
        tree eventlog or this boot's eventlog holds it; the root is then
        the one after that operation and the cursor its ``seq``, which a
        leave during a join keeps at the state's; a tree eventlog at
-       another root or unreadable and a boot eventlog that cannot say
-       refuse the leave.
+       another root and a malformed eventlog refuse the leave with
+       ``EKEYREJECTED``, and an eventlog that cannot be read stops it
+       with the error of the read.
    * - ``bpm-tree-overlap-model``
      - ``tree_selectors_disjoint()``, ``selector_covers()`` and the list,
        prefix and pair checks under them
