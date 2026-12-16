@@ -2390,7 +2390,8 @@ R22 Labeled inodes are interchangeable
    (T4) is looked up the same way: a load writes the archive and its
    tree record, an unload reads and removes the archive and the held
    archive, boot restore holds an archive and marks a held one, and
-   ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json``,
+   ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json``
+   and ``pending.json``, appends to ``tree-eventlog`` and ``outcomes``,
    reads ``bpm/tree-leaving.json``, and the ``pending.json`` and
    ``tree-eventlog`` its recovery of a stopped operation reads, lists
    the archives that record the tree a leave takes away, and
@@ -2405,8 +2406,8 @@ R22 Labeled inodes are interchangeable
    scan of the archives, ``shirudo upatch list``, the archive count in
    ``status`` and a Java agent's jar, and of the
    tree's files ``outcomes``, the status files and the artifact cache.
-   The writes of ``pending.json`` and ``tree-eventlog``, and the boot
-   eventlog recovery falls back to, still go by path (`spin-stack/shirudo#92
+   The boot eventlog recovery falls back to is still read by path
+   (`spin-stack/shirudo#92
    <https://github.com/spin-stack/shirudo/issues/92>`__).
 
 R23 Policy labels follow the inode
