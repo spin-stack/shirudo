@@ -14,7 +14,7 @@ else
   Q = @
 endif
 export Q V
-export TEST_FILTER
+export TEST_FILTER TEST_JOBS
 
 # make tests at the top exports the install paths, and dracut takes the
 # prefix it finds in the environment for the initrd a test VM boots.
@@ -474,6 +474,7 @@ help:
 	  '  make -C testing end2end' \
 	  '  make -C testing backend                 the SQL tests of tools/backend' \
 	  '  TEST_FILTER=<regex> selects test filenames (empty runs everything).' \
+	  '  TEST_JOBS=<n> runs n test scripts at a time, one per CPU by default.' \
 	  '  VM=0 leaves out the tests that boot a VM, which need root;' \
 	  '  make -j boots several at once.' \
 	  '  BACKEND=0 leaves out the backend tests, which need docker or podman.' \
