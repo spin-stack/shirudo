@@ -296,10 +296,11 @@ this boot's records the same way:
 - A boot without an ``init`` record has no replay.
 
 The upatches this boot measured are folded from the records the register
-vouches for, which the undo pass of ``upatch load`` and ``upatch
-unload``, ``upatch reconcile`` and the ``UpatchesMeasured`` condition of
-``status`` read. A boot ID read by path is root's to replace in a mount
-namespace of its own, so they select the boot by the TPM instead:
+vouches for, which the undo pass of ``upatch load``, ``upatch
+unload`` and a live key revocation, ``upatch reconcile`` and the
+``UpatchesMeasured`` condition of ``status`` read. A boot ID read by
+path is root's to replace in a mount namespace of its own, so they
+select the boot by the TPM instead:
 
 - They start at the last ``init`` record whose ``nv_name`` is the name
   of the live index and whose ``tpm_reset_count`` is the TPM's reset
