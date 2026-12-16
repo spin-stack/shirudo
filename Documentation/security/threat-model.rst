@@ -2398,9 +2398,12 @@ R22 Labeled inodes are interchangeable
    scan of the archives, ``shirudo upatch list``, the archive count in
    ``status`` and a Java agent's jar, and of the
    tree's files ``outcomes``, the status files and the artifact cache.
-   The boot eventlog recovery falls back to is still read by path
-   (`spin-stack/shirudo#92
-   <https://github.com/spin-stack/shirudo/issues/92>`__).
+   The boot eventlog is read below the verified state root as well
+   wherever its records are replayed or searched, the recovery's
+   fallback included: a labeled file bound over it fails the read with
+   ``EXDEV``, and an operation is not taken for one this boot never
+   measured (``t7130``). ``status`` still reads it by path for display,
+   and its size check and the appends still name it by path.
 
 R23 Policy labels follow the inode
    A policy label is an xattr of the executable's inode, applied at

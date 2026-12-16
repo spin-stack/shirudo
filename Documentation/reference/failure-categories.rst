@@ -859,9 +859,10 @@ upatch command exited with status <status>``:
    * - ``pending_recovery``
      - An interrupted operation above the cursor is not one the
        publication holds (``ERANGE``) or cannot be reconciled with the
-       tree eventlog, or its ``outcomes`` lines or state cannot be
-       written. One at or below the cursor is removed, whatever the
-       publication holds.
+       tree eventlog (``EKEYREJECTED``), the tree eventlog or the boot
+       eventlog cannot be read, as under a mount (``EXDEV``), or its
+       ``outcomes`` lines or state cannot be written. One at or below
+       the cursor is removed, whatever the publication holds.
    * - ``selector_evaluate``
      - The selector cannot be evaluated: the node labels or the kernel
        config cannot be read. The cursor stays on the operation.
