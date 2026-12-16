@@ -4401,13 +4401,13 @@ static int tree_leave_item_parse(const void *blob, size_t len,
 }
 
 /*
- * tree_leave_item_parse() of the artifact the cache holds as file. The
- * node keeps no record of who loaded a upatch: what the tree fetched and
- * what is loaded under the same name with the same payload stands for it.
- * An artifact that cannot be read, or is no longer the bytes its name
- * addresses, may be such a record: it fails the leave and sets *damaged,
- * for a repair of the cache. One that is intact and no upatch never
- * loaded: the cache takes a blob before it is checked.
+ * tree_leave_item_parse() of the artifact the cache holds as file. What
+ * the tree fetched names what it may have loaded, and upatch_leave()
+ * takes away only what the archive records as that tree's. An artifact
+ * that cannot be read, or is no longer the bytes its name addresses, may
+ * name such a upatch: it fails the leave and sets *damaged, for a repair
+ * of the cache. One that is intact and no upatch never loaded: the cache
+ * takes a blob before it is checked.
  */
 static int tree_leave_item_of(const char *file, struct tree_leave_item *item,
 			      bool *damaged)
@@ -4636,7 +4636,7 @@ static bool tree_leave_item_is_config(const struct tree_leave_item *item)
 	       !upatch_pin_config(item->name, &config);
 }
 
-static int tree_leave_unload(void)
+static int tree_leave_unload(const char *tree)
 {
 	bool config[MEASURED_MAX];
 	struct tree_leave_item *items;
@@ -4656,7 +4656,7 @@ static int tree_leave_unload(void)
 	for (pass = 0; pass < 2 && ret >= 0; pass++)
 		for (i = 0; i < n && ret >= 0; i++)
 			if (config[i] == !pass)
-				ret = upatch_leave(items[i].name,
+				ret = upatch_leave(tree, items[i].name,
 						   items[i].type,
 						   items[i].payload);
 	xfree(items, MEASURED_MAX * sizeof(*items));
@@ -4826,7 +4826,7 @@ static int tree_leave_steps(const struct tree_leaving *l, const char **phase)
 
 	if (!access(BPM_TREE_VAR_DIR, F_OK)) {
 		*phase = "leave_unload";
-		ret = tree_leave_unload();
+		ret = tree_leave_unload(l->tree_id);
 		if (!ret) {
 			*phase = "leave_measure";
 			ret = tree_leave_measure(l);

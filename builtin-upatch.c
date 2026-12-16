@@ -5668,7 +5668,25 @@ int upatch_purge(const char *name, const struct cert *signer,
 	return ret;
 }
 
-int upatch_leave(const char *name, __u32 type,
+/*
+ * 1 when the archive of name records the tree with ID tree, 0 when it
+ * records another tree or none: root loaded it by hand, or another
+ * tree's add did.
+ */
+static int leave_archive_of(const char *name, const char *tree)
+{
+	char recorded[TREE_ID_MAX];
+	int ret;
+
+	ret = recorded_tree(name, false, recorded);
+	if (ret == -ENODATA || ret == -ENOENT)
+		return 0;
+	if (ret)
+		return ret;
+	return !strcmp(recorded, tree);
+}
+
+int upatch_leave(const char *tree, const char *name, __u32 type,
 		 const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
 {
 	bool loaded = false;
@@ -5693,6 +5711,8 @@ int upatch_leave(const char *name, __u32 type,
 	 */
 	if (!ret)
 		ret = upatch_archived_as(name, payload);
+	if (ret == 1)
+		ret = leave_archive_of(name, tree);
 	if (ret == 1)
 		ret = purge_remove_locked("leave", name, type, payload, loaded,
 					  "tree_leave");
