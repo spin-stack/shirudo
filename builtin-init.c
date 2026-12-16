@@ -793,7 +793,7 @@ static __u32 enrolled_policy_slots(void)
 	return slots;
 }
 
-/* The BTF ids a slot's storage map takes from the object's own. */
+/* The BTF ids a slot's storage maps take from the object's own. */
 struct policy_slot_btf {
 	int	fd;
 	__s32	key;
@@ -818,39 +818,53 @@ static int policy_slot_btf(struct bpf_object *obj, struct policy_slot_btf *b)
 }
 
 /*
- * One storage map of slot, frozen as the guard maps are, set in the
- * outer map and pinned for the loads its signers make.
+ * Local storage needs the BTF of its value; the slot's number is a
+ * plain array, which needs none.
+ */
+static void policy_slot_map_btf(struct bpf_map_create_opts *opts,
+				const struct policy_slot_btf *b,
+				enum policy_slot_map map)
+{
+	if (map == POLICY_SLOT_ID)
+		return;
+	opts->btf_fd = (__u32)b->fd;
+	opts->btf_key_type_id = (__u32)b->key;
+	opts->btf_value_type_id = (__u32)(map == POLICY_SLOT_SOCKET ?
+					  b->sock_value : b->task_value);
+}
+
+/*
+ * One map of slot, frozen as the guard maps are and pinned for the loads
+ * its signers make. The storage maps go in the seal's outer map of their
+ * kind; the slot's number is written before the freeze, and programs can
+ * only read it.
  */
 static int policy_slot_map(int outer_fd, const struct policy_slot_btf *b,
-			   __u32 slot, bool socket)
+			   __u32 slot, enum policy_slot_map map)
 {
 	LIBBPF_OPTS(bpf_map_create_opts, opts,
-		    .btf_fd = (__u32)b->fd,
-		    .btf_key_type_id = (__u32)b->key,
-		    .btf_value_type_id = (__u32)(socket ? b->sock_value :
-							  b->task_value),
-		    .map_flags = socket ? BPF_F_NO_PREALLOC | BPF_F_CLONE :
-					  BPF_F_NO_PREALLOC);
+		    .map_flags = policy_slot_maps[map].flags);
+	const struct guard_map *shape = &policy_slot_maps[map];
 	char name[BPF_OBJ_NAME_LEN], pin[PATH_MAX];
+	struct policy_slot id = { .slot = slot, .bound = 1 };
+	__u32 key = 0;
 	int fd, ret;
 
-	ret = policy_slot_pin(pin, sizeof(pin), slot, socket);
+	ret = policy_slot_pin(pin, sizeof(pin), slot, map);
+	if (!ret)
+		ret = policy_slot_map_name(name, sizeof(name), slot, map);
 	if (ret)
 		return ret;
-	ret = strsprintf(name, sizeof(name), "%s_policy_%u",
-			 socket ? "sock" : "task", slot);
-	if (ret < 0)
-		return ret;
-	ret = 0;
-	fd = bpf_map_create(socket ? BPF_MAP_TYPE_SK_STORAGE :
-				     BPF_MAP_TYPE_TASK_STORAGE,
-			    name, sizeof(int),
-			    socket ? sizeof(__u64) : sizeof(struct task_policy),
-			    0, &opts);
+	policy_slot_map_btf(&opts, b, map);
+	fd = bpf_map_create(shape->type, name, shape->key_size,
+			    shape->value_size, shape->max_entries, &opts);
 	if (fd < 0)
 		return -errno;
-	if (bpf_map_update_elem(outer_fd, &slot, &fd, BPF_ANY) ||
-	    bpf_map_freeze(fd) || bpf_obj_pin(fd, pin))
+	if (map == POLICY_SLOT_ID)
+		ret = bpf_map_update_elem(fd, &key, &id, BPF_ANY);
+	else
+		ret = bpf_map_update_elem(outer_fd, &slot, &fd, BPF_ANY);
+	if (ret || bpf_map_freeze(fd) || bpf_obj_pin(fd, pin))
 		ret = -errno;
 	close(fd);
 	return ret;
@@ -866,6 +880,7 @@ static int policy_slots_create(struct bpf_object *obj)
 	__u32 slots = enrolled_policy_slots(), i;
 	struct policy_slot_btf btf;
 	struct bpf_map *task, *sock;
+	int outer[POLICY_SLOT_MAPS];
 	int ret;
 
 	task = bpf_object__find_map_by_name(obj, "shirudo_task_slots");
@@ -877,16 +892,19 @@ static int policy_slots_create(struct bpf_object *obj)
 		pr_err("init: the embedded LSM object lacks the types of the policy maps");
 		return ret;
 	}
+	outer[POLICY_SLOT_TASK] = bpf_map__fd(task);
+	outer[POLICY_SLOT_SOCKET] = bpf_map__fd(sock);
+	outer[POLICY_SLOT_ID] = -1;
 	for (i = 0; i < POLICY_SLOTS; i++) {
 		if (!(slots & (1U << i)))
 			continue;
-		ret = policy_slot_map(bpf_map__fd(task), &btf, i, false);
-		if (!ret)
-			ret = policy_slot_map(bpf_map__fd(sock), &btf, i, true);
-		if (ret) {
-			pr_err("init: make the maps of policy slot %u: %s", i,
-			       strerror(-ret));
-			return ret;
+		for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+			ret = policy_slot_map(outer[m], &btf, i, m);
+			if (ret) {
+				pr_err("init: make the maps of policy slot %u: %s",
+				       i, strerror(-ret));
+				return ret;
+			}
 		}
 	}
 	return 0;
@@ -1057,12 +1075,14 @@ static int policy_slot_pins_remove(void)
 	char pin[PATH_MAX];
 	int ret;
 
-	for (__u32 i = 0; i < 2 * POLICY_SLOTS; i++) {
-		ret = policy_slot_pin(pin, sizeof(pin), i / 2, i % 2);
-		if (ret)
-			return ret;
-		if (unlink(pin) && errno != ENOENT)
-			return -errno;
+	for (__u32 i = 0; i < POLICY_SLOTS; i++) {
+		for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+			ret = policy_slot_pin(pin, sizeof(pin), i, m);
+			if (ret)
+				return ret;
+			if (unlink(pin) && errno != ENOENT)
+				return -errno;
+		}
 	}
 	return 0;
 }

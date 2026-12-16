@@ -712,16 +712,22 @@ API.
 SHPL section
 ~~~~~~~~~~~~
 
-``SHPL`` starts with a 20-byte version 1 header, followed by ``count``
-fixed-size entries. ``policy_map_idx`` and ``socket_policy_map_idx`` are
-the zero-based indices of the shared maps in the loader's map descriptor
-array. The builder accepts this section only when the BPF object declares
-compatible maps named ``shirudo_task_policy`` and ``shirudo_sock_policy``.
-At load time, shirudo supplies the pinned task and socket storage maps
-of the signer's policy slot (:ref:`signer-scope`) at those descriptors;
-the loader does not create or pin private copies. A signer whose scope
-names no slot cannot load the upatch.
-upatches without ``SHPL`` use their normal maps.
+``SHPL`` starts with a 24-byte version 2 header, followed by ``count``
+fixed-size entries. ``policy_map_idx``, ``socket_policy_map_idx`` and
+``slot_map_idx`` are the zero-based indices of the bound maps in the
+loader's map descriptor array. The builder accepts this section only
+when the BPF object declares compatible maps named
+``shirudo_task_policy``, ``shirudo_sock_policy`` and
+``shirudo_policy_slot``, as ``policy.h`` does. At load time, shirudo
+supplies the pinned task and socket storage maps of the signer's policy
+slot (:ref:`signer-scope`) and the map that holds the slot's number at
+those descriptors; the loader does not create or pin private copies. A
+signer whose scope names no slot cannot load the upatch. The target
+refuses a version 1 section, which names no slot map: an artifact built
+with it cannot learn its slot and reads another signer's file labels
+outside slot 0. Like any signed section that does not parse, it leaves
+the artifact without signed sections, and the load refuses its name as
+unsigned. upatches without ``SHPL`` use their normal maps.
 
 .. list-table::
    :header-rows: 1
@@ -738,7 +744,7 @@ upatches without ``SHPL`` use their normal maps.
    * - +4
      - 4
      - ``version``
-     - ``1``.
+     - ``2``.
    * - +8
      - 4
      - ``count``
@@ -751,6 +757,11 @@ upatches without ``SHPL`` use their normal maps.
      - 4
      - ``socket_policy_map_idx``
      - Distinct map descriptor index, less than ``nr_maps`` and 64.
+   * - +20
+     - 4
+     - ``slot_map_idx``
+     - Map descriptor index distinct from both, less than ``nr_maps``
+       and 64.
 
 Each entry is 4168 bytes: a little-endian one-hot ``u64`` policy bit,
 64 bytes of NUL-terminated policy ID, then 4096 bytes that hold a

@@ -2146,14 +2146,22 @@ out:
 	return ret;
 }
 
+/* Whether map i of the loader is one of its signer slot's, never its own. */
+static bool is_slot_map(const __u32 *slot_map_idx, __u32 i)
+{
+	for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++)
+		if (slot_map_idx[m] == i)
+			return true;
+	return false;
+}
+
 /*
  * Best effort: the upatch is loaded, so a map that cannot be pinned is
  * logged and left unobservable until the next load. bpffs reserves dots
  * in path components, so libbpf's .bss, .data and .rodata are skipped.
  */
 static int pin_upatch_maps(const struct map_desc *maps,
-			   __u32 nr_maps, __u32 shared_policy_map_idx,
-			   __u32 shared_socket_policy_map_idx,
+			   __u32 nr_maps, const __u32 *slot_map_idx,
 			   const char *name)
 {
 	char dir[PATH_MAX], maps_dir[PATH_MAX + 8];
@@ -2180,8 +2188,7 @@ static int pin_upatch_maps(const struct map_desc *maps,
 		struct stat st;
 		int err;
 
-		if (i == shared_policy_map_idx ||
-		    i == shared_socket_policy_map_idx || md->map_fd <= 0)
+		if (is_slot_map(slot_map_idx, i) || md->map_fd <= 0)
 			continue;
 		err = bpf_map_get_info_by_fd(md->map_fd, &info, &info_len);
 		if (err) {
@@ -2210,42 +2217,6 @@ static int pin_upatch_maps(const struct map_desc *maps,
 			i, info.name, pin);
 	}
 	return 0;
-}
-
-static int open_shared_policy_map(const char *pin, __u32 type,
-				  __u32 value_size, __u32 map_flags)
-{
-	struct bpf_map_info info = {};
-	__u32 info_len = sizeof(info);
-	int fd, ret;
-
-	fd = bpf_obj_get(pin);
-	if (fd < 0)
-		return -errno;
-	ret = bpf_map_get_info_by_fd(fd, &info, &info_len);
-	if (ret) {
-		ret = -errno;
-		goto err;
-	}
-	if (info.type != type || info.key_size != sizeof(__s32) ||
-	    info.value_size != value_size || info.map_flags != map_flags) {
-		ret = -EINVAL;
-		goto err;
-	}
-	if (fd == 0) {
-		int copy_fd = fcntl(fd, F_DUPFD_CLOEXEC, 3);
-
-		if (copy_fd < 0) {
-			ret = -errno;
-			goto err;
-		}
-		close(fd);
-		fd = copy_fd;
-	}
-	return fd;
-err:
-	close(fd);
-	return ret;
 }
 
 static int remove_pin_dir(const char *name);
@@ -2558,10 +2529,9 @@ struct signed_load {
 	struct loader_ctx	*cx;
 	size_t			ctx_sz;
 	int			policy_slot;	/* the signer's, < 0 for none */
-	int			policy_map_fd;
-	int			socket_policy_map_fd;
-	__u32			shared_policy_map_idx;
-	__u32			shared_socket_policy_map_idx;
+	/* The maps of the signer's slot, by enum policy_slot_map. */
+	int			slot_map_fd[POLICY_SLOT_MAPS];
+	__u32			slot_map_idx[POLICY_SLOT_MAPS];
 	__u32			retval;
 };
 
@@ -2900,11 +2870,15 @@ static int loader_ctx_alloc(struct signed_load *sl)
  */
 static int loader_ctx_bind_policy_maps(struct signed_load *sl)
 {
-	int policy_map_fd, socket_policy_map_fd;
+	static const char *const what[POLICY_SLOT_MAPS] = {
+		[POLICY_SLOT_TASK]	= "shirudo_task_policy",
+		[POLICY_SLOT_SOCKET]	= "shirudo_sock_policy",
+		[POLICY_SLOT_ID]	= "shirudo_policy_slot",
+	};
 	struct op_report *rep = sl->rep;
 	const struct upatch *u = sl->u;
-	struct loader_ctx *cx = sl->cx;
-	char pin[PATH_MAX];
+	char why[64];
+	int fd;
 
 	if (!u->signed_policy_labels)
 		return 0;
@@ -2914,45 +2888,33 @@ static int loader_ctx_bind_policy_maps(struct signed_load *sl)
 			 "no policy slot to bind");
 		return 1;
 	}
-	sl->shared_policy_map_idx = u->signed_policy_map_idx;
-	sl->shared_socket_policy_map_idx = u->signed_socket_policy_map_idx;
-	policy_map_fd = policy_slot_pin(pin, sizeof(pin), sl->policy_slot,
-					false);
-	if (!policy_map_fd)
-		policy_map_fd =
-			open_shared_policy_map(pin, BPF_MAP_TYPE_TASK_STORAGE,
-					       2 * sizeof(__u64),
-					       BPF_F_NO_PREALLOC);
-	if (policy_map_fd < 0) {
-		pr_err("upatch load: open shirudo_task_policy of policy slot %d: %s",
-		       sl->policy_slot, strerror(-policy_map_fd));
-		rep_fail(rep, "payload_load", "unknown", -policy_map_fd,
-			 "shirudo_task_policy binding failed");
-		return 1;
+	sl->slot_map_idx[POLICY_SLOT_TASK] = u->signed_policy_map_idx;
+	sl->slot_map_idx[POLICY_SLOT_SOCKET] = u->signed_socket_policy_map_idx;
+	sl->slot_map_idx[POLICY_SLOT_ID] = u->signed_slot_map_idx;
+	for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+		fd = policy_slot_map_open((__u32)sl->policy_slot, m);
+		if (fd < 0) {
+			pr_err("upatch load: open %s of policy slot %d: %s",
+			       what[m], sl->policy_slot, strerror(-fd));
+			if (strsprintf(why, sizeof(why), "%s binding failed",
+				       what[m]) < 0)
+				why[0] = '\0';
+			rep_fail(rep, "payload_load", "unknown", -fd, why);
+			return 1;
+		}
+		sl->slot_map_fd[m] = fd;
+		sl->cx->maps[sl->slot_map_idx[m]].map_fd = fd;
 	}
-	socket_policy_map_fd = policy_slot_pin(pin, sizeof(pin),
-					       sl->policy_slot, true);
-	if (!socket_policy_map_fd)
-		socket_policy_map_fd =
-			open_shared_policy_map(pin, BPF_MAP_TYPE_SK_STORAGE,
-					       sizeof(__u64),
-					       BPF_F_NO_PREALLOC | BPF_F_CLONE);
-	if (socket_policy_map_fd < 0) {
-		int err = -socket_policy_map_fd;
-
-		pr_err("upatch load: open shirudo_sock_policy of policy slot %d: %s",
-		       sl->policy_slot, strerror(err));
-		rep_fail(rep, "payload_load", "unknown", err,
-			 "shirudo_sock_policy binding failed");
-		close(policy_map_fd);
-		return 1;
-	}
-	cx->maps[sl->shared_policy_map_idx].map_fd = policy_map_fd;
-	cx->maps[sl->shared_socket_policy_map_idx].map_fd =
-		socket_policy_map_fd;
-	sl->policy_map_fd = policy_map_fd;
-	sl->socket_policy_map_fd = socket_policy_map_fd;
 	return 0;
+}
+
+static void close_slot_maps(struct signed_load *sl)
+{
+	for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+		if (sl->slot_map_fd[m] >= 0)
+			close(sl->slot_map_fd[m]);
+		sl->slot_map_fd[m] = -1;
+	}
 }
 
 static int loader_run(struct signed_load *sl)
@@ -2980,10 +2942,7 @@ static int loader_run(struct signed_load *sl)
 		return 1;
 	}
 	if ((__s32)retval < 0) {
-		if (sl->policy_map_fd >= 0)
-			close(sl->policy_map_fd);
-		if (sl->socket_policy_map_fd >= 0)
-			close(sl->socket_policy_map_fd);
+		close_slot_maps(sl);
 		/*
 		 * The loader closed what it made before it failed; the
 		 * numbers left in the context name nothing of ours now.
@@ -3045,8 +3004,8 @@ static int signed_load_run(struct signed_load *sl)
 	    loader_run(sl) || upatch_attach(sl))
 		return 1;
 
-	pin_upatch_maps(sl->cx->maps, u->hdr.nr_maps, sl->shared_policy_map_idx,
-			sl->shared_socket_policy_map_idx, sl->upatch_name);
+	pin_upatch_maps(sl->cx->maps, u->hdr.nr_maps, sl->slot_map_idx,
+			sl->upatch_name);
 
 	/*
 	 * After attach and pin, so the payload records a loaded upatch, and
@@ -3175,10 +3134,10 @@ static int upatch_apply(struct upatch *u, const char *label, bool verify_only,
 		.map_fd				= -1,
 		.policy_slot			= -ENOENT,
 		.prog_fd			= -1,
-		.policy_map_fd			= -1,
-		.socket_policy_map_fd		= -1,
-		.shared_policy_map_idx		= UPATCH_MAPS_MAX,
-		.shared_socket_policy_map_idx	= UPATCH_MAPS_MAX,
+		.slot_map_fd			= { -1, -1, -1 },
+		.slot_map_idx			= { UPATCH_MAPS_MAX,
+						    UPATCH_MAPS_MAX,
+						    UPATCH_MAPS_MAX },
 	};
 	int ret;
 
