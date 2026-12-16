@@ -28,12 +28,12 @@ struct data_members {
 };
 
 /* bpm info installs, removes, revokes and forwards nothing. */
-int upatch_install(const char *path)
+int upatch_install(const char *path, const char *tree)
 {
 	abort();
 }
 
-int upatch_remove(const char *path)
+int upatch_remove(const char *path, const char *tree)
 {
 	abort();
 }

@@ -82,7 +82,11 @@ that an earlier sync recorded, as step 1 says, and otherwise exits with
    ``add`` whose kprobe target module is not loaded without loading it,
    records it as ``skipped: module not loaded`` and counts it in
    ``module_skipped`` of the report. Every new operation, matched or
-   not, gets its line in ``outcomes``.
+   not, gets its line in ``outcomes``. An ``add`` records the node's
+   tree ID on the upatch's archive, also when it finds the payload
+   already loaded, and a ``delete`` unloads only a upatch whose archive
+   records no tree or that ID. ``upatch unload`` and package directives
+   are refused with ``tree_bound`` for a upatch a tree loaded.
 #. It prints a JSON report to standard output, or to ``--report``,
    also when it fails.
 
