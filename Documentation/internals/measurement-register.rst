@@ -527,9 +527,10 @@ its type under the endorsement policy and, when vouched for by
 computes in software what ``TPM2_MakeCredential`` computes: a random
 32-byte credential protected for the endorsement key and bound to the
 attestation key's name. ``shirudo attest --challenge`` on the target has
-the TPM run ``TPM2_ActivateCredential`` with the P-384 endorsement key's
-empty authorization, or under a ``PolicySecret`` session on the
-endorsement hierarchy for an RSA one; the TPM releases the credential
+the TPM run ``TPM2_ActivateCredential`` with the endorsement key under a
+``PolicySecret`` session on the endorsement hierarchy, which the P-384
+key's policy takes through the first branch of its ``PolicyOR``; the
+TPM releases the credential
 only when the attestation key it loaded has the name the challenge was
 made for.
 ``shirudo attest verify --expect-credential`` checks the value. Together
