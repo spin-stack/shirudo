@@ -478,9 +478,11 @@ signed config image.
        ``attest`` answers a challenge for its endorsement key with the
        credential, and refuses the same challenge under another
        endorsement key's name, whose blob the TPM would take. With the
-       TPM in dictionary-attack lockout, which refuses the attestation
-       key's quote, the NV writer still signs an extension of the
-       register
+       TPM in dictionary-attack lockout, which refuses a key without
+       ``noDA``, the NV writer still signs an extension of the
+       register, ``attest verify`` passes the key and signature checks
+       of the evidence ``attest`` collects, and ``attest`` answers a
+       challenge
    * - ``t4006-keepalive-quotes``
      - The quotes of :src:`testing/fixtures/keepalive/quotes.tsv`: each
        row's ``body_sha256`` is SHA-256 of its body file, and fails on
