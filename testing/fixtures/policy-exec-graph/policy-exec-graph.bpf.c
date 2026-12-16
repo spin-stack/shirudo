@@ -37,7 +37,7 @@ int BPF_PROG(shirudo_test_policy_exec_graph,
 	struct task_policy *policy;
 	struct policy_exec_scratch *scratch;
 	struct bpf_dynptr value_ptr;
-	__u64 target;
+	__u64 target, active;
 	int len;
 
 	if (ret)
@@ -57,11 +57,11 @@ int BPF_PROG(shirudo_test_policy_exec_graph,
 		return -13;
 	if (len == sizeof(scratch->target))
 		target = scratch->target;
+	/* A task without storage in its slot has no bits. */
 	policy = bpf_task_storage_get(&shirudo_task_policy, task, NULL, 0);
-	if (!policy)
-		return -13;
-	if ((!policy->active && (target == 0 || target == 1)) ||
-	    (policy->active == 1 &&
+	active = policy ? policy->active : 0;
+	if ((!active && (target == 0 || target == 1)) ||
+	    (active == 1 &&
 	     (target == 2 || target == 8 || target == 16)))
 		return 0;
 	return -13;

@@ -131,6 +131,13 @@ bool guard_name_matches(const char *name, const char *full);
  */
 int guard_map_check(int fd, const struct guard_map *expected, __u32 *id);
 
+/*
+ * The pin of the task storage map of a policy slot, or with socket its
+ * socket storage map, which init made for each slot the config image
+ * names. -EINVAL for no slot, -E2BIG when out is short.
+ */
+int policy_slot_pin(char *out, size_t size, __u32 slot, bool socket);
+
 /* 1 when enforcement is active, 0 before init, otherwise -errno. */
 int enforcement_active(void);
 

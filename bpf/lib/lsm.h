@@ -31,7 +31,7 @@
 
 #include "identity.h"
 #include "integrity.h"
-#include "policy.h"
+#include "policy_slots.h"
 #include "tamper.h"
 
 #define TASK_TRUSTED	1

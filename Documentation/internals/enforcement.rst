@@ -72,13 +72,16 @@ The objects share eight maps, which ``init`` hands from ``bpf2`` to
      - Task storage for the inode number of one open upatch directory
        in the private bpffs. A grant lasts until release, removal of
        that directory, successful exec or task exit.
-   * - ``shirudo_task_policy``
+   * - ``shirudo_task_slots``
      - ``task_policy``
-     - Task storage with committed policy bits and the exec candidate.
-   * - ``shirudo_sock_policy``
+     - Array of 32 policy slots, each the task storage map of one
+       slot's committed policy bits and exec candidate, pinned as
+       ``task_policy_<slot>``.
+   * - ``shirudo_sock_slots``
      - ``socket_policy``
-     - Socket storage for committed policy bits, cloned from listeners
-       to accepted sockets.
+     - Array of 32 policy slots, each the socket storage map of one
+       slot's committed policy bits, cloned from listeners to accepted
+       sockets, pinned as ``socket_policy_<slot>``.
    * - ``shirudo_devices``
      - ``devices``
      - The dm-verity devices recorded as runtime or config, up to 128.
@@ -98,9 +101,11 @@ The objects share eight maps, which ``init`` hands from ``bpf2`` to
 ``shirudo_roots``, which an authorized task writes before each config
 mapping. ``bpf2`` also keeps ``shirudo_mnt_rec`` for the bpffs
 mount it records and ``shirudo_device_scan``, task storage for the scan
-of a cgroup device program, which it deletes when the scan ends, and ``seal`` keeps its scratch buffer and
-``seal_dir_marks``, the inode storage of its marks on files and
-directories.
+of a cgroup device program, which it deletes when the scan ends, and
+``seal`` keeps its scratch buffer, ``seal_dir_marks``, the inode
+storage of its marks on files and directories, and
+``seal_policy_slots``, the task storage of the policy slots a task
+holds bits in.
 
 A map no BPF program ever writes, such as ``shirudo_bpffs_sb``, is
 created with ``BPF_F_RDONLY_PROG`` as well as frozen: freezing
@@ -111,7 +116,9 @@ does write, even once, such as ``shirudo_mnt_rec`` or the task, socket
 and inode storage maps above, does not take the flag. The same applies
 to a map a future change adds: set ``BPF_F_RDONLY_PROG`` at creation
 the moment no BPF program writes it, and drop the flag the moment one
-does.
+does. ``shirudo_task_slots`` and ``shirudo_sock_slots`` are the
+exception: no program writes them, but the kernel refuses the flag on
+an array of maps, and a program cannot store into one anyway.
 
 Telling shirudo from root
 -------------------------
@@ -263,9 +270,13 @@ order:
 
 #. Load ``bpf2``.
 #. Fill the identity map and freeze it.
+#. Make the task and socket storage maps of slot 0 and of each policy
+   slot a scope of the enrolled set names (:ref:`signer-scope`), set
+   them in ``shirudo_task_slots`` and ``shirudo_sock_slots``, freeze
+   them and pin them.
 #. Seed the bootstrap mark for its own process through a pidfd, freeze
    ``shirudo_tasks``, ``shirudo_devices``, ``shirudo_tamper``,
-   ``shirudo_task_policy``, ``shirudo_sock_policy`` and
+   ``shirudo_task_slots``, ``shirudo_sock_slots`` and
    ``shirudo_integrity``, and pin them with ``shirudo_roots``. Pin the
    identity map.
 #. Attach ``task_prctl``, ``bprm_check_security``, ``inode_rmdir``,
@@ -278,7 +289,8 @@ order:
 #. Attach the mount guards ``sb_umount``, ``move_mount``, ``sb_mount``,
    ``sb_remount`` and the ``file_open`` recorder, open the bpffs root so
    the recorder notes the mount, and freeze that record.
-#. Load ``seal`` on the shared maps, freeze its scratch map, and attach
+#. Load ``seal`` on the shared maps, freeze its scratch map and
+   ``seal_policy_slots``, and attach
    its twenty-nine hooks, then ``mmap_file`` and ``file_mprotect``.
 #. Attach ``lsm/bpf_map``, then ``lsm/bpf_prog``, then
    ``lsm/bpf_prog_load``, then ``lsm/bpf``.
