@@ -1359,6 +1359,10 @@ queue_fixture build_fixture basic.bpf.c shirudo-test-lifecycle "$FIXTURE_WORK/tr
 queue_fixture build_fixture basic.bpf.c shirudo-test-tree-match "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture basic.bpf.c shirudo-test-tree-skip "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture marker.bpf.c shirudo-test-marker "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture label-kfunc.bpf.c shirudo-test-label-kfunc-1 "$FIXTURE_WORK/trusted" -DLABEL_KFUNC=1
+queue_fixture build_fixture label-kfunc.bpf.c shirudo-test-label-kfunc-2 "$FIXTURE_WORK/trusted" -DLABEL_KFUNC=2
+queue_fixture build_fixture label-kfunc.bpf.c shirudo-test-label-kfunc-3 "$FIXTURE_WORK/trusted" -DLABEL_KFUNC=3
+queue_fixture build_fixture label-kfunc-loader.bpf.c shirudo-test-label-kfunc-loader "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture map-export.bpf.c shirudo-test-map-export "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture map-by-id.bpf.c shirudo-test-map-by-id "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture otel-backend.bpf.c shirudo-test-otel-backend "$FIXTURE_WORK/trusted"

@@ -76,7 +76,10 @@ Description
    keyring. The kernel checks the signature before the verifier runs
    (``signed_loader_load`` phase).
 #. It runs the loader, which loads the payload programs and maps
-   (``payload_load`` phase).
+   (``payload_load`` phase). The kernel refuses a program that calls
+   ``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` or
+   ``bpf_inode_init_xattr()``, whoever signed it, and the loader
+   returns ``-13`` (``EACCES``, counted as ``LoadLabelKfunc``).
 #. It attaches every program and pins the links under
    ``/run/shirudo/bpffs/upatches/<name>/``, where a dot in the name becomes
    ``~d``, with the payload digest in the directory's
