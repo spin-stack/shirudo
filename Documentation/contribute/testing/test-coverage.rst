@@ -1277,7 +1277,11 @@ signed config image.
    * - ``t7129-bpm-tree-leave-bound``
      - In ``functional/bpm-bound/``, after ``t7125``, on the tree it
        leaves the node on: a ``tree-leaving.json`` root binds over the
-       bpm directory is refused with ``EXDEV`` where a dry run reads it
+       bpm directory is refused with ``EXDEV`` where a dry run reads it;
+       a signed config that names another tree makes the node leave,
+       which unloads the upatch the tree loaded and keeps the archive and
+       the load of one root loaded by hand with the name and payload of
+       the tree's earlier add
    * - ``t7126-bpm-tree-held``
      - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
        A tree loads a upatch whose uprobe target root then replaces with
