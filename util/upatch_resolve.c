@@ -349,11 +349,7 @@ static int kernel_btf_is_vmlinux(__u32 id)
 	return strcmp(name, "vmlinux") == 0;
 }
 
-/*
- * The kernel's own BTF, read through bpf(): /sys/kernel/btf/vmlinux, the
- * file libbpf reads it from, is the caller's to mount over.
- */
-static int kernel_vmlinux_btf(struct btf **vmlinux)
+int kernel_vmlinux_btf(struct btf **vmlinux)
 {
 	__u32 id = 0;
 	int ret;
