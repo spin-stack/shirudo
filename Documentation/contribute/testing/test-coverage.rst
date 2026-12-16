@@ -498,6 +498,12 @@ signed config image.
        A chain query that fails on one device
        is covered by the ``upatch_verify`` unit cases: the walk hands
        that device's errno on and goes on to the others
+   * - ``t3124-app-sandbox-slots``
+     - ``upatches/app-sandbox``, signed by a key of slot 0 and by one of
+       slot 1, lets a sandboxed task execute the file its rules allow
+       and refuses the one they do not, in either slot, while another
+       slot's label on the same file gives the refused one the allowed
+       bit and the allowed one a bit of its own
 
 ``tpm`` (4)
 ~~~~~~~~~~~
