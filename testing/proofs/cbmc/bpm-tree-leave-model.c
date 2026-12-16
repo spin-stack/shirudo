@@ -55,9 +55,10 @@
 #define JOIN_HEAD	3
 /* The seq of the snapshot a leave joins through, or 0 for none. */
 #define JOIN_SEQ	2
-/* The descriptors of the archive directory and of an archive in it. */
+/* The descriptors of the archive directory, an archive and the tree's directory. */
 #define ARCHIVES_FD	6
 #define ARCHIVE_FD	7
+#define TREE_DIR_FD	8
 
 static __u32 fail_at, fail_call;
 static bool failed;
@@ -126,12 +127,13 @@ char *strerror(int err)
 	return "e";
 }
 
-int access(const char *path, int mode)
+/* The tree's directory, below the state root: the left tree's or the joined one's. */
+int state_dir_open(const char *rel, bool create)
 {
-	if (dir_present || joined)
-		return 0;
-	errno = ENOENT;
-	return -1;
+	__CPROVER_assert(!create, "the leave makes no tree directory");
+	if (fail_here())
+		return -EIO;
+	return dir_present || joined ? TREE_DIR_FD : -ENOENT;
 }
 
 /*
