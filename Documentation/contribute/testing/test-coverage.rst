@@ -1313,7 +1313,12 @@ signed config image.
        labeled ``state.json`` root binds over ``pending.json`` or the
        ``tree-eventlog`` fails the recovery at the read with ``EXDEV``,
        which leaves the delete pending and its upatch loaded, and without
-       the bind the next sync applies the delete
+       the bind the next sync applies the delete; with nothing pending,
+       the tree's ``outcomes`` bound over ``tree-eventlog`` fails the
+       sync of the next add at its append with ``EXDEV``, the add
+       measured and pending; the ``tree-eventlog`` bound over the boot
+       eventlog then fails the recovery with ``EXDEV`` with nothing
+       measured again, and without the bind the add counts as applied
    * - ``t7126-bpm-tree-held``
      - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
        A tree loads a upatch whose uprobe target root then replaces with

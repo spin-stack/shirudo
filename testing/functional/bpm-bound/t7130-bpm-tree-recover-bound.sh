@@ -8,7 +8,12 @@
 # the tree's own state.json over pending.json or over the tree eventlog:
 # the label passes, and the read refuses the mount itself, with the
 # delete still pending and its upatch loaded. Without the bind the next
-# sync applies it. After t7129, on the tree it leaves the node on.
+# sync applies it. A sync that applies the next add with nothing pending
+# refuses the tree's outcomes bound over the tree eventlog at its append,
+# with the add measured and pending; the recovery then refuses the tree
+# eventlog bound over the boot eventlog, instead of taking the add for
+# one not measured; and without the bind the add counts as applied.
+# After t7129, on the tree it leaves the node on.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -19,6 +24,8 @@ FIXTURES=${SHIRUDO_TEST_FIXTURES_DIR:?target fixture directory is not set}
 SKIP_PIN=/run/shirudo/bpffs/upatches/shirudo-test-tree-skip/link
 TREE_DIR=/var/lib/shirudo/bpm/upatch-tree
 PENDING=$TREE_DIR/pending.json
+EVENTS=$TREE_DIR/tree-eventlog
+BOOT_LOG=/var/lib/shirudo/eventlog
 WORK=$(mktemp -d)
 SERVED="$WORK/registry"
 REPO="$SERVED/shirudo/upatch-tree"
@@ -81,6 +88,50 @@ test_expect_success 'without the bind the next sync applies the delete' '
 	[ "$(report_field last_seq <"$WORK/applied.json")" = 2 ] &&
 	[ ! -e "$PENDING" ] &&
 	[ ! -e "$SKIP_PIN" ]
+'
+
+# A sync in a mount namespace of root's own, with $1 bound over $2; its
+# output in $3.
+bound_over() {
+	! unshare -m sh -c "mount --bind \"$1\" \"$2\" &&
+		BPM_OCI_SCHEME=http \"$RUNTIME\" bpm tree sync" >"$3" 2>&1
+}
+
+cp "$REPO/manifests/next-3" "$REPO/manifests/bound"
+
+# With nothing pending the sync appends to the tree eventlog without
+# reading it, so only the append can refuse the mount.
+test_expect_success 'an append to a tree eventlog bound over is refused' '
+	lines=$(wc -l <"$EVENTS") &&
+	bound_over "$TREE_DIR/outcomes" "$EVENTS" "$WORK/append.out" &&
+	grep -q "tree_event_append failed at seq 3, .*: Invalid cross-device link" \
+		"$WORK/append.out" &&
+	[ -e "$PENDING" ] &&
+	[ "$(tree_state_field last_seq)" = 2 ] &&
+	[ "$(wc -l <"$EVENTS")" = "$lines" ] &&
+	[ -e "$SKIP_PIN" ]
+'
+
+# The tree eventlog ends before the add, so the recovery asks the boot
+# eventlog whether this boot measured it.
+test_expect_success 'a boot eventlog bound over is refused at the recovery' '
+	records=$(wc -l <"$BOOT_LOG") &&
+	bound_over "$EVENTS" "$BOOT_LOG" "$WORK/boot.out" &&
+	grep -q "Invalid cross-device link" "$WORK/boot.out" &&
+	[ -e "$PENDING" ] &&
+	[ "$(tree_state_field last_seq)" = 2 ] &&
+	[ "$(wc -l <"$BOOT_LOG")" = "$records" ]
+'
+
+test_expect_success 'without the bind the add counts as applied' '
+	records=$(wc -l <"$BOOT_LOG") &&
+	lines=$(wc -l <"$EVENTS") &&
+	tree_sync "$WORK/added.json" &&
+	[ "$(report_field last_seq <"$WORK/added.json")" = 3 ] &&
+	[ ! -e "$PENDING" ] &&
+	[ "$(wc -l <"$EVENTS")" = $((lines + 1)) ] &&
+	[ "$(wc -l <"$BOOT_LOG")" = "$records" ] &&
+	[ -e "$SKIP_PIN" ]
 '
 
 test_done
