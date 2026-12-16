@@ -37,9 +37,15 @@
 #include "upatch_verify.h"
 #include "xdp.h"
 
+/*
+ * A check that could not run is not an archive gone stale: no memory or
+ * descriptors, or a mount over the archives, which a caller then refuses
+ * rather than takes for no archive at all.
+ */
 static int stale_unless_resources(int err)
 {
-	return err == -ENOMEM || err == -EMFILE || err == -ENFILE ? err : -ESTALE;
+	return err == -ENOMEM || err == -EMFILE || err == -ENFILE ||
+	       err == -EXDEV ? err : -ESTALE;
 }
 
 int upatch_payload_digest(const struct upatch *u,

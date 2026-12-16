@@ -5553,18 +5553,18 @@ static int purge_no_signer(const char *name, int err)
 /*
  * Take name away under the register lock: detach it when it is loaded,
  * then remove its archive. 1 when it detached something. op names what
- * takes it away in the messages, "purge" or "leave".
+ * takes it away in the messages, "purge" or "leave". The archive
+ * directory is opened before the detach, so that a mount over it fails
+ * the call with nothing detached, and the archive is removed from that
+ * directory, not from what a path names by the time of the unlink.
  */
 static int purge_remove_locked(const char *op, const char *name, __u32 type,
 			       const __u8 *payload, bool loaded,
 			       const char *reason)
 {
-	char persisted[PATH_MAX];
-	int ret;
+	char entry[NAME_MAX + 1];
+	int dir, ret;
 
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		return -ENAMETOOLONG;
 	if (loaded && type != UPATCH_TYPE_JAVA) {
 		char first[UPATCH_NAME_MAX];
 		int n;
@@ -5581,24 +5581,34 @@ static int purge_remove_locked(const char *op, const char *name, __u32 type,
 			return -EBUSY;
 		}
 	}
+	ret = upatch_archive_entry(entry, sizeof(entry), name, false);
+	if (ret)
+		return ret;
+	dir = upatch_archives_open(false);
+	if (dir < 0) {
+		pr_err("upatch %s: cannot open the archives of %s: %s", op,
+		       name, strerror(-dir));
+		return dir;
+	}
 	/* As for unload: the event first, then the detach it describes. */
 	if (loaded) {
 		ret = upatch_chain_event_locked(type, false, op, name,
 						payload, reason, NULL, NULL);
 		if (ret)
-			return ret;
+			goto out;
 		ret = type == UPATCH_TYPE_JAVA ? java_agent_retire(name) :
 						 remove_pin_dir(name);
 		if (ret) {
 			pr_err("upatch %s: measured, but failed to remove %s: %s",
 			       op, name, strerror(-ret));
-			return ret;
+			goto out;
 		}
 	}
-	if (unlink(persisted) != 0 && errno != ENOENT) {
-		pr_err("upatch %s: could not remove %s: %s", op, persisted,
-		       strerror(errno));
-		return -errno;
+	ret = unlinkat(dir, entry, 0) && errno != ENOENT ? -errno : 0;
+	if (ret) {
+		pr_err("upatch %s: could not remove the archive of %s: %s", op,
+		       name, strerror(-ret));
+		goto out;
 	}
 	if (type == UPATCH_TYPE_JAVA)
 		java_options_sync(op);
@@ -5608,7 +5618,10 @@ static int purge_remove_locked(const char *op, const char *name, __u32 type,
 	else
 		pr_audit("upatch %s: %s archive removed (reason: %s)", op, name,
 			 reason);
-	return loaded ? 1 : 0;
+	ret = loaded ? 1 : 0;
+out:
+	close(dir);
+	return ret;
 }
 
 static int upatch_purge_locked(const char *name, const struct cert *signer,
