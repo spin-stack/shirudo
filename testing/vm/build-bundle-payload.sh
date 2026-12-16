@@ -1216,14 +1216,20 @@ build_copyfail_detector_fixture()
 	)
 }
 
-build_policy_labels_fixture()
+# A package of testing/fixtures/<name>, signed by the trusted key, whose
+# upatch the guest finds as shirudo-test-<name>. The other arguments go to
+# bpm build.
+build_package_fixture()
 {
-	local source_dir="$FIXTURE_WORK/policy-labels"
-	local package="$FIXTURE_WORK/policy-labels-1.0.0.bee"
+	local name="$1"
+	local source_dir="$FIXTURE_WORK/$name"
+	local package="$FIXTURE_WORK/$name-1.0.0.bee"
+	local suffix
 
+	shift
 	mkdir -p "$source_dir"
-	cp "$REPO_ROOT/testing/fixtures/policy-labels/Beefile" \
-		"$REPO_ROOT/testing/fixtures/policy-labels/policy-labels.bpf.c" \
+	cp "$REPO_ROOT/testing/fixtures/$name/Beefile" \
+		"$REPO_ROOT/testing/fixtures/$name/$name.bpf.c" \
 		"$source_dir/"
 	ln -s "$REPO_ROOT/vendor" "$source_dir/vendor"
 	ln -s "$REPO_ROOT/bpf" "$source_dir/bpf"
@@ -1232,42 +1238,12 @@ build_policy_labels_fixture()
 		SHIRUDO_BUILD="$REPO_ROOT/tools/shirudo-build/shirudo-build" \
 			"$REPO_ROOT/shirudo" bpm build "$source_dir" \
 			--version 1.0.0 --keys-dir "$FIXTURE_WORK/trusted" \
-			--vmlinux "$REPO_ROOT/vendor/linux/vmlinux.h"
+			--vmlinux "$REPO_ROOT/vendor/linux/vmlinux.h" "$@"
 	)
-	tar -xOf "$package" \
-		policy-labels-1.0.0/upatches/policy-labels.upatch \
-		>"$TMP_DIR/fixtures/shirudo-test-policy-labels.upatch"
-	tar -xOf "$package" \
-		policy-labels-1.0.0/upatches/policy-labels.unload.upatch \
-		>"$TMP_DIR/fixtures/shirudo-test-policy-labels.unload.upatch"
-}
-
-# The uprobe target lies on the root disk, where a reboot keeps it.
-build_root_targets_fixture()
-{
-	local source_dir="$FIXTURE_WORK/root-targets"
-	local package="$FIXTURE_WORK/root-targets-1.0.0.bee"
-
-	mkdir -p "$source_dir"
-	cp "$REPO_ROOT/testing/fixtures/root-targets/Beefile" \
-		"$REPO_ROOT/testing/fixtures/root-targets/root-targets.bpf.c" \
-		"$source_dir/"
-	ln -s "$REPO_ROOT/vendor" "$source_dir/vendor"
-	ln -s "$REPO_ROOT/bpf" "$source_dir/bpf"
-	(
-		cd "$FIXTURE_WORK"
-		SHIRUDO_BUILD="$REPO_ROOT/tools/shirudo-build/shirudo-build" \
-			"$REPO_ROOT/shirudo" bpm build "$source_dir" \
-			--version 1.0.0 --keys-dir "$FIXTURE_WORK/trusted" \
-			--vmlinux "$REPO_ROOT/vendor/linux/vmlinux.h" \
-			--uprobe-file /usr/local/lib/shirudo-test/uprobe-target=/tmp/shirudo-test-uprobe-target
-	)
-	tar -xOf "$package" \
-		root-targets-1.0.0/upatches/root-targets.upatch \
-		>"$TMP_DIR/fixtures/shirudo-test-root-targets.upatch"
-	tar -xOf "$package" \
-		root-targets-1.0.0/upatches/root-targets.unload.upatch \
-		>"$TMP_DIR/fixtures/shirudo-test-root-targets.unload.upatch"
+	for suffix in upatch unload.upatch; do
+		tar -xOf "$package" "$name-1.0.0/upatches/$name.$suffix" \
+			>"$TMP_DIR/fixtures/shirudo-test-$name.$suffix"
+	done
 }
 
 # Its uprobe target lies on the root disk as well, at a path of its own.
@@ -1285,32 +1261,6 @@ build_uprobe_root_fixture()
 			--cert "$FIXTURE_WORK/trusted/cert.der" \
 			--uprobe-file /usr/local/lib/shirudo-test-other/uprobe-target=/tmp/shirudo-test-uprobe-target
 	)
-}
-
-build_policy_exec_graph_fixture()
-{
-	local source_dir="$FIXTURE_WORK/policy-exec-graph"
-	local package="$FIXTURE_WORK/policy-exec-graph-1.0.0.bee"
-
-	mkdir -p "$source_dir"
-	cp "$REPO_ROOT/testing/fixtures/policy-exec-graph/Beefile" \
-		"$REPO_ROOT/testing/fixtures/policy-exec-graph/policy-exec-graph.bpf.c" \
-		"$source_dir/"
-	ln -s "$REPO_ROOT/vendor" "$source_dir/vendor"
-	ln -s "$REPO_ROOT/bpf" "$source_dir/bpf"
-	(
-		cd "$FIXTURE_WORK"
-		SHIRUDO_BUILD="$REPO_ROOT/tools/shirudo-build/shirudo-build" \
-			"$REPO_ROOT/shirudo" bpm build "$source_dir" \
-			--version 1.0.0 --keys-dir "$FIXTURE_WORK/trusted" \
-			--vmlinux "$REPO_ROOT/vendor/linux/vmlinux.h"
-	)
-	tar -xOf "$package" \
-		policy-exec-graph-1.0.0/upatches/policy-exec-graph.upatch \
-		>"$TMP_DIR/fixtures/shirudo-test-policy-exec-graph.upatch"
-	tar -xOf "$package" \
-		policy-exec-graph-1.0.0/upatches/policy-exec-graph.unload.upatch \
-		>"$TMP_DIR/fixtures/shirudo-test-policy-exec-graph.unload.upatch"
 }
 
 # t6116 loads basic.bpf.c signed again by the trusted key with do_exit
@@ -1480,9 +1430,11 @@ queue_fixture build_fixture tcx-xdp.bpf.c shirudo-test-tcx-xdp "$FIXTURE_WORK/tr
 queue_fixture build_fixture basic.bpf.c shirudo-test-foreign "$FIXTURE_WORK/foreign"
 queue_fixture build_fixture basic.bpf.c shirudo-test-own-keyring "$FIXTURE_WORK/own"
 queue_fixture build_plain_bpf_fixture
-queue_fixture build_policy_labels_fixture
-queue_fixture build_policy_exec_graph_fixture
-queue_fixture build_root_targets_fixture
+queue_fixture build_package_fixture policy-labels
+queue_fixture build_package_fixture policy-exec-graph
+# The uprobe target lies on the root disk, where a reboot keeps it.
+queue_fixture build_package_fixture root-targets \
+	--uprobe-file /usr/local/lib/shirudo-test/uprobe-target=/tmp/shirudo-test-uprobe-target
 queue_fixture build_uprobe_root_fixture
 queue_fixture build_import_fixture
 queue_fixture build_obs_fixture "$FIXTURE_WORK/trusted"
