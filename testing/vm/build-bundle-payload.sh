@@ -336,7 +336,10 @@ operations = [
     operation(7, "shirudo-test-tree-match", this_node, match_artifact),
     # t7106: an outcome of each kind, an operation after one without a
     # match for the sync it stops, and an artifact no test fetched yet.
-    operation(8, "shirudo-test-tree-match", this_node, match_artifact),
+    # Its delete takes out what t7105 left loaded, which only the tree
+    # that took it over unloads.
+    operation(8, "shirudo-test-tree-match", this_node,
+              match_unload_artifact, op="delete"),
     operation(9, "shirudo-test-tree-skip", other_node, skip_artifact),
     operation(10, "shirudo-test-uprobe-multi", this_node, absent_artifact),
     operation(11, "shirudo-test-tree-match", other_node, match_artifact),
@@ -452,6 +455,140 @@ for reference in ("stable", "updated", "deleted", "restored", "kconfig",
         ],
     }
     write(repo / "manifests" / reference,
+          json.dumps(manifest, separators=(",", ":")).encode())
+PY
+}
+
+# The trees t7117 holds a upatch's unload to: the node's own, which adds
+# shirudo-test-tree-match, then an operation of its own and its delete;
+# another tree that adds and deletes the same payload; and a source the
+# node's tree was forked from at seq 1, under the same tree ID, which
+# deletes it at seq 2. Each publication is a manifest named for it.
+build_tree_bound_registry()
+{
+	local registry="$TMP_DIR/fixtures/bound-oci"
+	local payloads="$FIXTURE_WORK/bound-payload"
+	local name
+
+	python3 - "$registry" "$payloads" \
+		"$TMP_DIR/fixtures/shirudo-test-tree-match.upatch" \
+		"$TMP_DIR/fixtures/shirudo-test-tree-match.unload.upatch" \
+		"$TMP_DIR/fixtures/shirudo-test-tree-skip.upatch" \
+		"$tree_match_payload" "$tree_match_unload_payload" \
+		"$tree_skip_payload" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+registry, payloads, match, match_unload, skip = map(pathlib.Path,
+                                                    sys.argv[1:6])
+match_payload, match_unload_payload, skip_payload = sys.argv[6:9]
+
+def digest(body):
+    return "sha256:" + hashlib.sha256(body).hexdigest()
+
+def write(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+
+def compact(value):
+    return json.dumps(value, separators=(",", ":")).encode()
+
+def artifact(repository, path, payload_sha256):
+    body = path.read_bytes()
+    layer = {"mediaType": "application/vnd.shirudo.upatch.v1",
+             "digest": digest(body), "size": len(body),
+             "annotations": {"org.opencontainers.image.title": path.name}}
+    manifest = compact({"schemaVersion": 2,
+                        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                        "layers": [layer]})
+    root = registry.joinpath(*repository.split("/"))
+    write(root / "manifests" / digest(manifest), manifest)
+    write(root / "blobs" / layer["digest"], body)
+    return {"repository": "oci://127.0.0.1:5443/" + repository,
+            "manifest_digest": digest(manifest),
+            "layer_digest": layer["digest"],
+            "payload_sha256": "sha256:" + payload_sha256}
+
+def operation(seq, op, name, artifact_info):
+    unsigned = {"seq": seq, "op": op, "id": name, "selector": {},
+                "artifact": artifact_info}
+    return dict(unsigned, operation_digest=digest(compact(unsigned)))
+
+add = artifact("shirudo/tree-match", match, match_payload)
+delete = artifact("shirudo/tree-match-unload", match_unload,
+                  match_unload_payload)
+other = artifact("shirudo/tree-skip", skip, skip_payload)
+MATCH, SKIP = "shirudo-test-tree-match", "shirudo-test-tree-skip"
+own = [operation(1, "add", MATCH, add), operation(2, "add", SKIP, other),
+       operation(3, "delete", MATCH, delete)]
+deleted = [operation(1, "add", MATCH, add),
+           operation(2, "delete", MATCH, delete)]
+publications = {
+    "own-1": ("shirudo-test-bound", 1, own[:1]),
+    "own-2": ("shirudo-test-bound", 2, own[:2]),
+    "own-3": ("shirudo-test-bound", 3, own),
+    "other": ("shirudo-test-bound-other", 2, deleted),
+    "source": ("shirudo-test-bound", 9, deleted),
+}
+for name, (tree_id, generation, operations) in publications.items():
+    write(payloads.with_name(payloads.name + "-" + name + ".json"),
+          compact({"schema": 1, "tree_id": tree_id,
+                   "generation": generation, "base": {"seq": 0},
+                   "operations": operations,
+                   "head": {"seq": operations[-1]["seq"]}}))
+PY
+
+	for name in own-1 own-2 own-3 other source; do
+		openssl cms -sign -binary -md sha512 \
+			-in "$payloads-$name.json" \
+			-signer "$FIXTURE_WORK/trusted/cert.der" \
+			-inkey "$FIXTURE_WORK/trusted/signing_key.pem" \
+			-outform DER -out "$payloads-$name.sig" \
+			-nosmimecap -nocerts -keyid
+	done
+
+	python3 - "$registry" "$payloads" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+registry, payloads = map(pathlib.Path, sys.argv[1:3])
+repo = registry / "shirudo" / "upatch-tree"
+
+def digest(body):
+    return "sha256:" + hashlib.sha256(body).hexdigest()
+
+def write(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+
+# The manifest in the form bpm tree append writes, the one a target takes.
+empty_config = b"{}"
+write(repo / "blobs" / digest(empty_config), empty_config)
+for name in ("own-1", "own-2", "own-3", "other", "source"):
+    stem = payloads.name + "-" + name
+    document = payloads.with_name(stem + ".json").read_bytes()
+    signature = payloads.with_name(stem + ".sig").read_bytes()
+    write(repo / "blobs" / digest(document), document)
+    write(repo / "blobs" / digest(signature), signature)
+    manifest = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "artifactType": "application/vnd.shirudo.upatch.tree.v1",
+        "config": {"mediaType": "application/vnd.oci.empty.v1+json",
+                   "digest": digest(empty_config),
+                   "size": len(empty_config)},
+        "layers": [
+            {"mediaType": "application/vnd.shirudo.upatch.tree.v1+json",
+             "digest": digest(document), "size": len(document)},
+            {"mediaType": "application/vnd.shirudo.upatch.tree.signature.v1",
+             "digest": digest(signature), "size": len(signature)},
+        ],
+    }
+    write(repo / "manifests" / name,
           json.dumps(manifest, separators=(",", ":")).encode())
 PY
 }
@@ -1265,6 +1402,7 @@ java_unload_payload="$($REPO_ROOT/shirudo upatch info \
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 build_tree_test_registry
 build_tree_segments_registry
+build_tree_bound_registry
 
 mv /tmp/shirudo-test-uprobe-target \
 	"$TMP_DIR/fixtures/shirudo-test-uprobe-target"

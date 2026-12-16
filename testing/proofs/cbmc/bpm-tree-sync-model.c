@@ -729,7 +729,7 @@ void upatch_close(struct upatch *u)
 }
 
 /* The operation pending.json names is the one sync installs. */
-int upatch_install(const char *path)
+int upatch_install(const char *path, const char *tree)
 {
 	int ret;
 
@@ -743,7 +743,7 @@ int upatch_install(const char *path)
 	return ret;
 }
 
-int upatch_remove(const char *path)
+int upatch_remove(const char *path, const char *tree)
 {
 	int ret;
 

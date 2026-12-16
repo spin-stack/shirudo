@@ -415,6 +415,16 @@ checks its digest and size, and refuses the ``.upatch`` unless its header
 ``payload_sha256`` equals ``artifact.payload_sha256``, its ``name`` equals
 ``id`` and it is an unload directive exactly when ``op`` is ``delete``.
 
+An ``add`` records the ``tree_id`` of the node's state on the archive of
+the upatch it loads, or finds loaded with the same payload, in the
+``security.bpf.shirudo.tree`` xattr, and is refused (``already_loaded``)
+when the archive records another. A ``delete`` unloads the upatch only
+when its archive records that ``tree_id`` or no tree; from then on
+nothing but a ``delete`` of the tree with that ``tree_id`` unloads it
+(``tree_bound``), see :doc:`/reference/cli/upatch-unload`. Two trees with
+one ``tree_id`` are one tree to this record, and which of their
+publications a node takes is decided by the checks above alone.
+
 Walk
 ----
 

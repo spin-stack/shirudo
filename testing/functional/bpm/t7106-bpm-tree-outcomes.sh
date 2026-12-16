@@ -44,7 +44,7 @@ done
 
 [ "$(tree_state_field tree_id)" = shirudo-test-tree ] &&
 	[ "$(tree_state_field last_seq)" = 7 ] &&
-	[ ! -e "$MATCH_PIN" ] && [ ! -e "$SKIP_PIN" ] ||
+	[ -e "$MATCH_PIN" ] && [ -e "$SKIP_PIN" ] ||
 	test_skip_all "tree state is not where t7105 leaves it"
 # The upatch of operation 10 probes this file, which only the upatch
 # family's tests put there.
@@ -202,7 +202,7 @@ test_expect_success 'an applied, an unmatched and a module-absent operation get 
 	[ "$(report_field applied <"$WORK/outcomes.json")" = 2 ] &&
 	[ "$(report_field module_skipped <"$WORK/outcomes.json")" = 1 ] &&
 	[ "$(report_field last_seq <"$WORK/outcomes.json")" = 10 ] &&
-	[ -e "$MATCH_PIN" ] &&
+	[ ! -e "$MATCH_PIN" ] &&
 	[ ! -e "/run/shirudo/bpffs/upatches/$ABSENT" ] &&
 	[ "$(cat "$TREE_DIR/status/$ABSENT")" = "skipped: module not loaded" ] &&
 	outcomes_agree 10 1 2 3 &&

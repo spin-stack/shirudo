@@ -268,11 +268,16 @@ struct upatch_target_err {
  */
 int upatch_restore(const char *path, int root_fd,
 		   struct upatch_target_err *target);
-int upatch_install(const char *path);
-int upatch_remove(const char *path);
 /*
- * The same from a file the caller holds open: fd is read, and path only
- * names it in messages and reports.
+ * An install and a removal that a sync of the tree with ID tree applies:
+ * the install records that tree on the archive, and a upatch whose
+ * archive records a tree is removed only by that tree's.
+ */
+int upatch_install(const char *path, const char *tree);
+int upatch_remove(const char *path, const char *tree);
+/*
+ * As a bpm package does, from a file the caller holds open: fd is read,
+ * and path only names it in messages and reports.
  */
 int upatch_install_fd(const char *path, int fd);
 int upatch_remove_fd(const char *path, int fd);
