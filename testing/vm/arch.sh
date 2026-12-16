@@ -7,7 +7,9 @@
 # TEST_VM_ARCH and TEST_VM_HOST_PKG override the detection. An
 # architecture other than x86-64 and arm64 gets the x86-64 names, so that
 # host-side targets still evaluate, and TEST_VM_ARCH_SUPPORTED=0, which
-# refuses a kernel build and a boot.
+# refuses a kernel build and a boot. TEST_VM_ARCH_ROOTFS_SHA256 is the
+# SHA-256 that the SHA256SUMS of vm/build-bundle.sh's ROOTFS_RELEASE gives
+# the architecture's cloud image.
 
 : "${TEST_VM_ARCH:=$(uname -m)}"
 
@@ -28,6 +30,7 @@ if [ "$TEST_VM_ARCH" = aarch64 ]; then
 	TEST_VM_ARCH_DEB=arm64
 	TEST_VM_ARCH_CI_ARTIFACT=kernel-packages-arm64-ci
 	TEST_VM_ARCH_MIRROR=https://ports.ubuntu.com/ubuntu-ports
+	TEST_VM_ARCH_ROOTFS_SHA256=7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950
 else
 	TEST_VM_ARCH_QEMU=qemu-system-x86_64
 	TEST_VM_ARCH_QEMU_DEB=qemu-system-x86
@@ -38,6 +41,7 @@ else
 	TEST_VM_ARCH_DEB=amd64
 	TEST_VM_ARCH_CI_ARTIFACT=kernel-packages-x86-64-ci
 	TEST_VM_ARCH_MIRROR=https://archive.ubuntu.com/ubuntu
+	TEST_VM_ARCH_ROOTFS_SHA256=3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0
 fi
 
 # dnf on Fedora, RHEL and their derivatives as os-release names them,
