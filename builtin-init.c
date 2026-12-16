@@ -25,6 +25,7 @@
 #include <linux/magic.h>
 
 #include <bpf/bpf.h>
+#include <bpf/btf.h>
 #include <bpf/libbpf.h>
 
 #include <shirudo/misc.h>
@@ -512,6 +513,16 @@ static int object_use_kernel_btf(struct bpf_object *obj)
 	return err;
 }
 
+/* A map of the seal's own, which only its programs write. */
+static int seal_map_freeze(struct bpf_object *obj, const char *name)
+{
+	struct bpf_map *map = bpf_object__find_map_by_name(obj, name);
+
+	if (!map)
+		return -ENOENT;
+	return bpf_map_freeze(bpf_map__fd(map));
+}
+
 /* Writable state and runtime processes always get the full seal. */
 static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		       struct bpf_link **links, struct bpf_link **image_links)
@@ -536,12 +547,10 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		err = object_use_kernel_btf(obj);
 	if (!err)
 		err = bpf_object__load(obj);
-	if (!err) {
-		struct bpf_map *scratch;
-
-		scratch = bpf_object__find_map_by_name(obj, "seal_scratch_map");
-		err = scratch ? bpf_map_freeze(bpf_map__fd(scratch)) : -ENOENT;
-	}
+	if (!err)
+		err = seal_map_freeze(obj, "seal_scratch_map");
+	if (!err)
+		err = seal_map_freeze(obj, "seal_policy_slots");
 	if (err) {
 		pr_err("seal: bpf_object__load: %d", err);
 		bpf_object__close(obj);
@@ -769,6 +778,120 @@ static int identity_build(struct identity *id)
 	return 0;
 }
 
+/* The slots the enrolled keys label in: slot 0 and each a scope names. */
+static __u32 enrolled_policy_slots(void)
+{
+	__u32 slots = 1;
+	size_t i;
+	int slot;
+
+	for (i = 0; i < enrolled.n; i++) {
+		slot = keys_policy_slot(&enrolled.certs[i]);
+		if (slot >= 0)
+			slots |= 1U << slot;
+	}
+	return slots;
+}
+
+/* The BTF ids a slot's storage map takes from the object's own. */
+struct policy_slot_btf {
+	int	fd;
+	__s32	key;
+	__s32	task_value;
+	__s32	sock_value;
+};
+
+static int policy_slot_btf(struct bpf_object *obj, struct policy_slot_btf *b)
+{
+	const struct btf *btf = bpf_object__btf(obj);
+
+	b->fd = bpf_object__btf_fd(obj);
+	if (!btf || b->fd < 0)
+		return -ENOENT;
+	b->key = btf__find_by_name_kind(btf, "int", BTF_KIND_INT);
+	b->task_value = btf__find_by_name_kind(btf, "task_policy",
+					       BTF_KIND_STRUCT);
+	b->sock_value = btf__find_by_name_kind(btf, "__u64", BTF_KIND_TYPEDEF);
+	if (b->key <= 0 || b->task_value <= 0 || b->sock_value <= 0)
+		return -ENOENT;
+	return 0;
+}
+
+/*
+ * One storage map of slot, frozen as the guard maps are, set in the
+ * outer map and pinned for the loads its signers make.
+ */
+static int policy_slot_map(int outer_fd, const struct policy_slot_btf *b,
+			   __u32 slot, bool socket)
+{
+	LIBBPF_OPTS(bpf_map_create_opts, opts,
+		    .btf_fd = (__u32)b->fd,
+		    .btf_key_type_id = (__u32)b->key,
+		    .btf_value_type_id = (__u32)(socket ? b->sock_value :
+							  b->task_value),
+		    .map_flags = socket ? BPF_F_NO_PREALLOC | BPF_F_CLONE :
+					  BPF_F_NO_PREALLOC);
+	char name[BPF_OBJ_NAME_LEN], pin[PATH_MAX];
+	int fd, ret;
+
+	ret = policy_slot_pin(pin, sizeof(pin), slot, socket);
+	if (ret)
+		return ret;
+	ret = strsprintf(name, sizeof(name), "%s_policy_%u",
+			 socket ? "sock" : "task", slot);
+	if (ret < 0)
+		return ret;
+	ret = 0;
+	fd = bpf_map_create(socket ? BPF_MAP_TYPE_SK_STORAGE :
+				     BPF_MAP_TYPE_TASK_STORAGE,
+			    name, sizeof(int),
+			    socket ? sizeof(__u64) : sizeof(struct task_policy),
+			    0, &opts);
+	if (fd < 0)
+		return -errno;
+	if (bpf_map_update_elem(outer_fd, &slot, &fd, BPF_ANY) ||
+	    bpf_map_freeze(fd) || bpf_obj_pin(fd, pin))
+		ret = -errno;
+	close(fd);
+	return ret;
+}
+
+/*
+ * The seal tracks a slot's bits from boot, so a sandbox attached later
+ * confines what already runs. The outer maps freeze after this: no
+ * slot is added before the next boot.
+ */
+static int policy_slots_create(struct bpf_object *obj)
+{
+	__u32 slots = enrolled_policy_slots(), i;
+	struct policy_slot_btf btf;
+	struct bpf_map *task, *sock;
+	int ret;
+
+	task = bpf_object__find_map_by_name(obj, "shirudo_task_slots");
+	sock = bpf_object__find_map_by_name(obj, "shirudo_sock_slots");
+	if (!task || !sock)
+		return -ENOENT;
+	ret = policy_slot_btf(obj, &btf);
+	if (ret) {
+		pr_err("init: the embedded LSM object lacks the types of the policy maps");
+		return ret;
+	}
+	for (i = 0; i < POLICY_SLOTS; i++) {
+		if (!(slots & (1U << i)))
+			continue;
+		ret = policy_slot_map(bpf_map__fd(task), &btf, i, false);
+		if (!ret)
+			ret = policy_slot_map(bpf_map__fd(sock), &btf, i, true);
+		if (ret) {
+			pr_err("init: make the maps of policy slot %u: %s", i,
+			       strerror(-ret));
+			return ret;
+		}
+	}
+	return 0;
+}
+
 static int identity_publish(struct bpf_object *obj, const struct identity *id)
 {
 	struct bpf_map *m_sb;
@@ -791,7 +914,9 @@ static int identity_publish(struct bpf_object *obj, const struct identity *id)
 		pr_err("init: freeze the bpffs identity map: %s", strerror(errno));
 		return err;
 	}
-	err = freeze_task_maps(obj);
+	err = policy_slots_create(obj);
+	if (!err)
+		err = freeze_task_maps(obj);
 	if (err)
 		return err;
 	/*
@@ -927,6 +1052,21 @@ static const enum guard_map_index map_release_order[] = {
 	GUARD_ROOTS,
 };
 
+static int policy_slot_pins_remove(void)
+{
+	char pin[PATH_MAX];
+	int ret;
+
+	for (__u32 i = 0; i < 2 * POLICY_SLOTS; i++) {
+		ret = policy_slot_pin(pin, sizeof(pin), i / 2, i % 2);
+		if (ret)
+			return ret;
+		if (unlink(pin) && errno != ENOENT)
+			return -errno;
+	}
+	return 0;
+}
+
 static void release_link_group(struct bpf_link **links, size_t count,
 			       bool unpin)
 {
@@ -961,6 +1101,7 @@ static void lsm_links_release(struct lsm_links *links, bool failed)
 		}
 		for (i = 0; i < ARRAY_SIZE(map_release_order); i++)
 			unlink(shirudo_guard_maps[map_release_order[i]].pin);
+		policy_slot_pins_remove();
 	}
 	bpf_object__close(links->seal_obj);
 	for (i = 0; i < ARRAY_SIZE(gate_release_order); i++)
@@ -988,6 +1129,13 @@ static int unlink_stale_pins(void)
 {
 	__u32 i;
 	int err;
+
+	err = policy_slot_pins_remove();
+	if (err) {
+		pr_err("init: unlink the stale pins of the policy slots: %s",
+		       strerror(-err));
+		return err;
+	}
 
 	/*
 	 * A failed attempt removes its own pins, a crash does not. Once the

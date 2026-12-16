@@ -348,11 +348,15 @@ Assets
      - Frozen against ``bpf()`` writes; only the seal's programs set a
        mark (T3).
    * - Task policy bits
-     - ``shirudo_task_policy`` task storage, pinned as ``task_policy``
+     - Task storage per policy slot in ``shirudo_task_slots``, pinned as
+       ``task_policy_<slot>``
      - Frozen against userspace writes; exec hooks OR protected inode
-       values and commit only after a successful exec.
+       values and commit only after a successful exec. A load binds its
+       signer's slot alone, so no signer's program writes another's
+       task bits.
    * - Socket policy bits
-     - ``shirudo_sock_policy`` socket storage, pinned as ``socket_policy``
+     - Socket storage per policy slot in ``shirudo_sock_slots``, pinned
+       as ``socket_policy_<slot>``
      - Frozen against userspace writes; socket creation snapshots task
        bits and accepted sockets inherit the listener's value.
    * - Device records and expected roots
@@ -861,22 +865,33 @@ takes a file system uid that cannot read the inode with ``setfsuid()``
 and keeps the ``CAP_SYS_ADMIN`` that a ``security.*`` xattr change
 needs, so the read fails where the removal would pass (``t6111``).
 
-Executables may carry ``security.bpf.shirudo.policy``, an 8-byte
-target-native ``__u64`` bitset. During exec, the seal ORs the value from
-the original file and each interpreter into ``shirudo_task_policy``. Only
+Executables may carry ``security.bpf.shirudo.policy``, an array of
+target-native ``__u64`` bitsets, one per policy slot. During exec, the
+seal ORs each slot's value from the original file and each interpreter
+into that slot's task storage. A upatch binds its signer's slot alone,
+and the seal's record of which slots a task holds is bound to no
+upatch: a signer's program can clear or set its own task and socket
+bits, never another signer's. It can read them, through
+``bpf_probe_read_kernel``. Only
 ``ENODATA`` or ``EOPNOTSUPP`` means no policy; malformed or unreadable
 values refuse exec.
 The candidate starts with the task's committed bits, so successful exec
 accumulates policy bits and an unlabeled exec preserves the existing
 value. Failed exec preserves the previous value, and children inherit
-the committed value. The xattr remains on the inode, and only a task
-with runtime authority may set, update or remove it (``SealLabel``).
+the committed value. The xattr remains on the inode, and through the
+xattr calls only a task with runtime authority may set, update or
+remove it (``SealLabel``). A signed LSM program writes it with
+``bpf_set_dentry_xattr()`` and ``bpf_remove_dentry_xattr()``, which
+skip the xattr hooks, so it can set or clear another signer's slot of
+a file's label, as ADV-F already allows (spin-stack/shirudo#93).
 
 A signed upatch with an ``SHPL`` path-to-policy section opts into the
-shared task and socket policy maps. The builder requires compatible map
-declarations, and the target supplies both pinned map FDs to the
-generated loader. After the load, shirudo ORs each entry's bit into the
-policy xattr of its path. A path whose last component is a pattern
+task and socket policy maps of its signer's policy slot, which the
+config image's scope of that key names (:ref:`signer-scope`). A scoped
+key without a slot cannot load one. The builder requires compatible map
+declarations, and the target supplies both pinned map FDs of that slot
+to the generated loader. After the load, shirudo ORs each entry's bit
+into that slot of the policy xattr of its path. A path whose last component is a pattern
 labels the regular files of its directory that match, and no symbolic
 link among them: root, who owns the directory, could otherwise point a
 matching name at a file the signed pattern does not name. It reads the
@@ -886,8 +901,9 @@ so a task that writes the artifact during the load cannot have shirudo
 set a label the signature does not cover. The upatch's signed BPF
 programs can inspect task and socket policy values at any supported LSM
 hook. Authors are expected to read these values; the verifier does not
-prevent signed programs from changing them. upatches without ``SHPL``
-receive no binding to these maps.
+prevent signed programs from changing them, in their own slot. Two keys
+the config image gives one slot share it and can clear each other's
+bits. upatches without ``SHPL`` receive no binding to these maps.
 
 A labeled directory takes new entries, by create, mkdir, symlink,
 mknod, hard link or rename, only from authorized tasks (``SealEntry``):
@@ -1420,7 +1436,10 @@ import report, with the helpers and kfuncs its programs call, are for
 the operator to judge before the package is published. The import reads
 those calls from the programs as the signed data holds them, so a
 publisher's loader that rewrites a program before it loads it can call
-a helper the report does not list.
+a helper the report does not list. Policy state is kept per signing
+key, not per publisher: the imports signed with one key share its
+policy slot, so each publisher needs a scoped key of its own, with a
+``policy`` line of its own, for its policy state to be its own.
 
 The transport is TLS 1.3 only, with the hybrid groups
 ``SecP384r1MLKEM1024``, ``X25519MLKEM768`` and ``SecP256r1MLKEM768``

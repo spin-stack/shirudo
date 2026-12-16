@@ -355,12 +355,14 @@ signed config image.
    * - ``t3109-policy-labels``
      - A loaded upatch labels executable and ordinary files, ORing
        multiple policy bits with a preexisting xattr; its signed policy
-       section binds verdict programs to shared task and socket policy
-       maps; a path with a pattern labels the regular files of its
-       directory that match, also over a preexisting xattr, and neither
-       a directory nor the target of a symbolic link that matches, nor
-       a file that does not match; a upatch with policy labels is
-       refused when its signer's scope names no policy slot
+       section binds verdict programs to the task and socket policy
+       maps of slot 0; a path with a pattern labels the regular files of
+       its directory that match, also over a preexisting xattr, and
+       neither a directory nor the target of a symbolic link that
+       matches, nor a file that does not match; a upatch of a signer
+       with policy slot 1 labels in that slot, and clearing its own
+       state at every open leaves slot 0's confinement in place; the
+       same upatch is refused once its signer's scope names no slot
    * - ``t3110-double-load``
      - A second load of a loaded upatch is refused as ``already_loaded``
    * - ``t3111-xdp``
