@@ -3411,6 +3411,7 @@ struct op_args {
 	const char	*report;
 	bool		skip_preflight;
 	bool		loaded_is_done;
+	const char	*tree;	/* the tree a sync applies the file for */
 };
 
 /*
@@ -3702,6 +3703,108 @@ static int undo_unmeasured(struct op_report *rep, const char *op,
 	return ret;
 }
 
+/* A tree ID is a package name, shorter than BPM_MAX_NAME. */
+#define TREE_ID_MAX	128
+
+static int archive_path(char *out, size_t cap, const char *name)
+{
+	return strsprintf(out, cap, "%s/%s.upatch", UPATCHES_DIR, name) < 0 ?
+	       -ENAMETOOLONG : 0;
+}
+
+/*
+ * The tree whose add loaded name, as its archive records it: 0 with the
+ * ID in tree, -ENODATA when no tree loaded it, -ENOENT without an
+ * archive, or another negative errno.
+ */
+static int archive_tree(const char *name, char tree[TREE_ID_MAX])
+{
+	char path[PATH_MAX];
+	ssize_t n;
+	int ret;
+
+	ret = archive_path(path, sizeof(path), name);
+	if (ret)
+		return ret;
+	n = getxattr(path, XATTR_TREE, tree, TREE_ID_MAX - 1);
+	if (n < 0)
+		return -errno;
+	return span_to_str(tree, TREE_ID_MAX, tree, (size_t)n);
+}
+
+static int archive_tree_record(const char *name, const char *tree)
+{
+	char path[PATH_MAX];
+	int ret;
+
+	ret = archive_path(path, sizeof(path), name);
+	if (ret)
+		return ret;
+	return setxattr(path, XATTR_TREE, tree, strlen(tree), 0) ? -errno : 0;
+}
+
+/*
+ * A tree's add of the payload already loaded takes the upatch over, so
+ * that one root loaded by hand before the sync does not stay outside the
+ * tree. One another tree loaded stays that tree's.
+ */
+static int tree_take_loaded(const char *name, const char *tree,
+			    struct op_report *rep)
+{
+	char recorded[TREE_ID_MAX];
+	int err;
+
+	err = archive_tree(name, recorded);
+	if (!err && !strcmp(recorded, tree))
+		return 0;
+	if (!err) {
+		pr_err("upatch load: %s is loaded by the tree %s, not %s; refused",
+		       name, recorded, tree);
+		rep_fail(rep, "pin", "already_loaded", EEXIST,
+			 "upatch loaded by another tree");
+		return -EEXIST;
+	}
+	if (err == -ENODATA)
+		err = archive_tree_record(name, tree);
+	if (err) {
+		pr_err("upatch load: cannot record the tree %s on the archive of %s: %s",
+		       tree, name, strerror(-err));
+		rep_fail(rep, "persist", "unknown", -err,
+			 "cannot record the tree");
+	}
+	return err;
+}
+
+/*
+ * A directive is bound to no tree, and the delete of one tree is the
+ * same file as that of another tree with the same payload: a upatch a
+ * tree loaded is unloaded only by a sync of that tree, which passes its
+ * ID. 0 to go on, 1 refused.
+ */
+static int tree_unload_allowed(const char *name, const char *tree,
+			       struct op_report *rep)
+{
+	char recorded[TREE_ID_MAX];
+	int err;
+
+	err = archive_tree(name, recorded);
+	if (err == -ENODATA || err == -ENOENT)
+		return 0;
+	if (err) {
+		pr_err("upatch unload: cannot read the tree recorded for %s: %s; refused",
+		       name, strerror(-err));
+		rep_fail(rep, "pin", "tree_bound", -err,
+			 "tree record unreadable");
+		return 1;
+	}
+	if (tree && !strcmp(recorded, tree))
+		return 0;
+	pr_err("upatch unload: tree_bound, %s was loaded by the tree %s and only a delete of that tree unloads it; refused",
+	       name, recorded);
+	rep_fail(rep, "pin", "tree_bound", EPERM, "loaded by a tree");
+	return 1;
+}
+
 /*
  * The mark of a upatch boot restore left out goes once it is loaded
  * again, or once its signer's directive says that it is to stay unloaded.
@@ -3789,6 +3892,8 @@ static int upatch_load(const struct op_args *args, int fd)
 	err = upatch_loaded_payload(name, live);
 	if (!err && args->loaded_is_done &&
 	    !memcmp(live, payload, sizeof(live))) {
+		if (args->tree && tree_take_loaded(name, args->tree, &rep))
+			goto done;
 		pr_info("upatch load: %s is already loaded with this payload",
 			name);
 		rep.ok = true;
@@ -3832,6 +3937,17 @@ static int upatch_load(const struct op_args *args, int fd)
 		rep_fail(&rep, "persist", "unknown", -err,
 			 "persist failed; the load was undone");
 		goto done;
+	}
+	if (args->tree) {
+		err = archive_tree_record(name, args->tree);
+		if (err) {
+			pr_err("upatch load: loaded but the tree %s not recorded on its archive: %s; not measured",
+			       args->tree, strerror(-err));
+			unload_unmeasured(name, u.hdr.type);
+			rep_fail(&rep, "persist", "unknown", -err,
+				 "tree record failed; the load was undone");
+			goto done;
+		}
 	}
 
 	err = upatch_chain_event_locked(u.hdr.type, true, "load", name,
@@ -4032,6 +4148,8 @@ static int upatch_unload(const struct op_args *args, int fd)
 		pr_err("upatch unload: signature verification failed; refusing");
 		goto done;
 	}
+	if (tree_unload_allowed(name, args->tree, &rep))
+		goto done;
 	if (u.hdr.type == UPATCH_TYPE_JAVA) {
 		ret = java_unload_locked(name, payload, persisted, &rep);
 		goto done;
@@ -4417,37 +4535,50 @@ int upatch_leave(const char *name, __u32 type,
 
 /*
  * Package installs take the same path as the upatch commands, and take
- * the payload already loaded under the name for one done.
+ * the payload already loaded under the name for one done. A tree sync
+ * names its tree, which the load records and the unload checks.
  */
-int upatch_install_fd(const char *path, int fd)
+static int install(const char *path, int fd, const char *tree)
 {
 	const struct op_args args = {
 		.file		= path,
 		.skip_preflight	= true,
 		.loaded_is_done	= true,
+		.tree		= tree,
 	};
 
 	return upatch_load(&args, fd);
 }
 
-int upatch_install(const char *path)
+int upatch_install(const char *path, const char *tree)
 {
-	return upatch_install_fd(path, -1);
+	return install(path, -1, tree);
 }
 
-int upatch_remove_fd(const char *path, int fd)
+static int remove_upatch(const char *path, int fd, const char *tree)
 {
 	const struct op_args args = {
 		.file		= path,
 		.skip_preflight	= true,
+		.tree		= tree,
 	};
 
 	return upatch_unload(&args, fd);
 }
 
-int upatch_remove(const char *path)
+int upatch_remove(const char *path, const char *tree)
 {
-	return upatch_remove_fd(path, -1);
+	return remove_upatch(path, -1, tree);
+}
+
+int upatch_install_fd(const char *path, int fd)
+{
+	return install(path, fd, NULL);
+}
+
+int upatch_remove_fd(const char *path, int fd)
+{
+	return remove_upatch(path, fd, NULL);
 }
 
 /*

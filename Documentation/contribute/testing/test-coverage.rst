@@ -995,7 +995,8 @@ signed config image.
        is; the operation applies once the config reads
    * - ``t7105-bpm-tree-loaded``
      - An add whose upatch is already loaded with its payload counts as
-       installed; a direct load of it is still refused
+       installed, and the tree takes it over; a direct load of it is
+       still refused
    * - ``t7106-bpm-tree-outcomes``
      - The outcomes record: a line for an applied, an unmatched and a
        module-absent operation, one line for each ``seq`` after a sync
@@ -1172,10 +1173,20 @@ signed config image.
        holds from 4096 to 96, and the tree adds 97. A node that follows
        it loads 96; the sync stops at the last add under
        ``upatch_install``, again on the next run with nothing changed,
-       and a load by hand reports ``upatches_full``. An unload makes
-       room for the add, and a signed config that names another tree
-       takes the node off with every upatch unloaded and ``status``
-       ``ok``. The test prints how long the loads and the unloads took
+       and a load by hand reports ``upatches_full``. An unload by hand
+       of a upatch the tree loaded is refused ``tree_bound``, and a
+       signed config that names another tree takes the node off with
+       every upatch unloaded and ``status`` ``ok``. The test prints how long the loads and the unloads took
+   * - ``t7125-bpm-tree-bound``
+     - In ``functional/bpm-bound/``, a VM of its own, as the node starts
+       without a tree: a upatch no tree loaded unloads by hand; a tree's
+       ``add`` takes over the same payload loaded by hand and records
+       the tree on its archive, which root can neither change nor take
+       off; its unload directive by hand is refused ``tree_bound``, a
+       publication of another tree that deletes the same payload is
+       refused, and past the fork a publication of the source tree under
+       the same ID that deletes it is refused ``history_prefix``; the
+       delete of its own tree unloads it
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -1648,7 +1659,7 @@ Coverage by area
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
        ``t7101``, ``t7102``, ``t7103``, ``t7104``, ``t7105``, ``t7106``,
        ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
-       ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``.
+       ``t7125``, ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``.
        Fuzz: ``tree``, ``tree-service``,
        ``tree-state``, ``kconfig``. Unit: ``bpm_tree``,
        ``bpm_tree_overlap``, ``bpm_tree_state``, ``tree_service``,
