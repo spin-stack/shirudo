@@ -2358,18 +2358,22 @@ R22 Labeled inodes are interchangeable
    tree record, an unload reads and removes the archive and the held
    archive, boot restore holds an archive and marks a held one, and
    ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json``,
-   reads ``bpm/tree-leaving.json`` and loads a held archive again, each
+   reads ``bpm/tree-leaving.json``, and the ``pending.json`` and
+   ``tree-eventlog`` its recovery of a stopped operation reads, and
+   loads a held archive again, each
    relative to directories opened below the verified state root that
    reject a mount crossing. A mount over
    the archive directory, over a file in it or over the held archive
    then fails the lookup with ``EXDEV``, and an entry counts as gone
    only when the sealed directory holds none of its name (``t7126``,
-   ``t7129``).
+   ``t7129``, ``t7130``).
    Some reads of the archive directory still go by path: boot restore's
    scan of the archives, ``shirudo upatch list``, the archive count in
    ``status``, a revocation purge and a Java agent's jar, and of the
-   tree's files ``pending.json``, ``tree-eventlog``, ``outcomes``, the
-   status files and the artifact cache.
+   tree's files ``outcomes``, the status files and the artifact cache.
+   The writes of ``pending.json`` and ``tree-eventlog``, and the boot
+   eventlog recovery falls back to, still go by path (`spin-stack/shirudo#92
+   <https://github.com/spin-stack/shirudo/issues/92>`__).
 
 R23 Policy labels follow the inode
    A policy label is an xattr of the executable's inode, applied at

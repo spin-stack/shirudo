@@ -1291,6 +1291,13 @@ signed config image.
        which unloads the upatch the tree loaded and keeps the archive and
        the load of one root loaded by hand with the name and payload of
        the tree's earlier add
+   * - ``t7130-bpm-tree-recover-bound``
+     - In ``functional/bpm-bound/``, after ``t7129``: a sync stops at the
+       fetch of a delete with the delete in ``pending.json``; the tree's
+       labeled ``state.json`` root binds over ``pending.json`` or the
+       ``tree-eventlog`` fails the recovery at the read with ``EXDEV``,
+       which leaves the delete pending and its upatch loaded, and without
+       the bind the next sync applies the delete
    * - ``t7126-bpm-tree-held``
      - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
        A tree loads a upatch whose uprobe target root then replaces with
@@ -1792,7 +1799,7 @@ Coverage by area
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
        ``t7100``, ``t7101``, ``t7102``, ``t7103``, ``t7104``, ``t7105``,
        ``t7106``, ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
-       ``t7125``, ``t7129``, ``t9105``, ``t9109``, ``t9110``, ``t9111``,
+       ``t7125``, ``t7129``, ``t7130``, ``t9105``, ``t9109``, ``t9110``, ``t9111``,
        ``t9121``.
        Fuzz: ``tree``, ``tree-service``,
        ``tree-state``, ``kconfig``. Unit: ``bpm_tree``,

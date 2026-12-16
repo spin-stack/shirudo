@@ -67,6 +67,16 @@ static void any_log(void)
 }
 
 /*
+ * Off an enforcing target the log is read by its path. On one, read_fd()
+ * hands over the bytes of the file opened below the state root the same
+ * way, which util/io.c has no proof of here.
+ */
+int enforcement_active(void)
+{
+	return 0;
+}
+
+/*
  * The log is handed out before the read can fail, so that CBMC knows
  * where it lies whatever the read returns; a failed read is checked to
  * parse and release nothing.
