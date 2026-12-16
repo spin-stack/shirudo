@@ -167,12 +167,14 @@ pre-flight row; the keyring comparison runs again inside the load, so
 those paths keep it.
 
 When the signed ``SHPL`` section is present, shirudo opens the pinned
-task and socket storage maps of the signer's policy slot,
-``task_policy_<slot>`` and ``socket_policy_<slot>``, before the test run
-and supplies both descriptors at their signed indices in the loader's
-context, as ``shirudo_task_policy`` and ``shirudo_sock_policy``. The
-signer scope check gives the slot (:ref:`signer-scope`). The generated loader reuses them; it neither creates nor pins
-private copies.
+maps of the signer's policy slot, its task and socket storage
+``task_policy_<slot>`` and ``socket_policy_<slot>`` and its number
+``policy_slot_<slot>``, checks the type, sizes, flags and name of each,
+and supplies the three descriptors at their signed indices in the
+loader's context, as ``shirudo_task_policy``, ``shirudo_sock_policy``
+and ``shirudo_policy_slot``, before the test run. The signer scope check
+gives the slot (:ref:`signer-scope`). The generated loader reuses them;
+it neither creates nor pins private copies.
 
 The loader returns the descriptors of what it created in its context
 buffer, and the command attaches and pins them. Links are created in

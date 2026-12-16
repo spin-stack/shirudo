@@ -272,8 +272,9 @@ order:
 #. Fill the identity map and freeze it.
 #. Make the task and socket storage maps of slot 0 and of each policy
    slot a scope of the enrolled set names (:ref:`signer-scope`), set
-   them in ``shirudo_task_slots`` and ``shirudo_sock_slots``, freeze
-   them and pin them.
+   them in ``shirudo_task_slots`` and ``shirudo_sock_slots``, make the
+   ``BPF_F_RDONLY_PROG`` array that holds each slot's number and write
+   it, then freeze and pin all three.
 #. Seed the bootstrap mark for its own process through a pidfd, freeze
    ``shirudo_tasks``, ``shirudo_devices``, ``shirudo_tamper``,
    ``shirudo_task_slots``, ``shirudo_sock_slots`` and

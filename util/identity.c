@@ -82,15 +82,85 @@ const struct guard_map shirudo_guard_maps[GUARD_MAP_COUNT] = {
 	},
 };
 
-int policy_slot_pin(char *out, size_t size, __u32 slot, bool socket)
-{
-	int ret;
+const struct guard_map policy_slot_maps[POLICY_SLOT_MAPS] = {
+	[POLICY_SLOT_TASK] = {
+		"task_policy", POLICY_PIN,
+		BPF_MAP_TYPE_TASK_STORAGE, sizeof(__u32),
+		sizeof(struct task_policy), 0, BPF_F_NO_PREALLOC,
+	},
+	[POLICY_SLOT_SOCKET] = {
+		"sock_policy", SOCKET_POLICY_PIN,
+		BPF_MAP_TYPE_SK_STORAGE, sizeof(__u32), sizeof(__u64), 0,
+		BPF_F_NO_PREALLOC | BPF_F_CLONE,
+	},
+	[POLICY_SLOT_ID] = {
+		"policy_slot", POLICY_SLOT_PIN,
+		BPF_MAP_TYPE_ARRAY, sizeof(__u32), sizeof(struct policy_slot),
+		1, BPF_F_RDONLY_PROG,
+	},
+};
 
+static int slot_format(char *out, size_t size, const char *prefix,
+		       __u32 slot)
+{
 	if (slot >= POLICY_SLOTS)
 		return -EINVAL;
-	ret = strsprintf(out, size, socket ? SOCKET_POLICY_PIN "_%u" :
-					     POLICY_PIN "_%u", slot);
-	return min(ret, 0);
+	return min(strsprintf(out, size, "%s_%u", prefix, slot), 0);
+}
+
+int policy_slot_pin(char *out, size_t size, __u32 slot,
+		    enum policy_slot_map map)
+{
+	return slot_format(out, size, policy_slot_maps[map].pin, slot);
+}
+
+int policy_slot_map_name(char *out, size_t size, __u32 slot,
+			 enum policy_slot_map map)
+{
+	return slot_format(out, size, policy_slot_maps[map].name, slot);
+}
+
+/* The number a load reads its labels at, which no frozen map can change. */
+static int policy_slot_holds(int fd, __u32 slot)
+{
+	struct policy_slot value = {};
+	__u32 key = 0;
+
+	if (bpf_map_lookup_elem(fd, &key, &value))
+		return -errno;
+	return value.slot == slot && value.bound ? 0 : -EPROTO;
+}
+
+int policy_slot_map_open(__u32 slot, enum policy_slot_map map)
+{
+	struct guard_map want = policy_slot_maps[map];
+	char pin[PATH_MAX], name[BPF_OBJ_NAME_LEN];
+	int fd, copy, ret;
+
+	ret = policy_slot_pin(pin, sizeof(pin), slot, map);
+	if (!ret)
+		ret = policy_slot_map_name(name, sizeof(name), slot, map);
+	if (ret)
+		return ret;
+	want.name = name;
+	fd = bpf_obj_get(pin);
+	if (fd < 0)
+		return -errno;
+	ret = guard_map_check(fd, &want, NULL);
+	if (!ret && map == POLICY_SLOT_ID)
+		ret = policy_slot_holds(fd, slot);
+	if (!ret && fd == 0) {
+		copy = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+		ret = copy < 0 ? -errno : 0;
+		close(fd);
+		fd = copy;
+	}
+	if (ret) {
+		if (fd >= 0)
+			close(fd);
+		return ret;
+	}
+	return fd;
 }
 
 int enforcement_active(void)
