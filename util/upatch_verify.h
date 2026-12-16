@@ -58,6 +58,21 @@ int upatch_verify_fd(int fd, const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
 int upatch_archive_verify(const char *name,
 			  const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
 			  struct upatch *out);
+/* The same in the archive directory dir. */
+int upatch_archive_verify_at(int dir, const char *name,
+			     const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+			     struct upatch *out);
+
+/*
+ * The archive directory, UPATCHES_DIR as state_dir_open() opens it, and
+ * the entry of name there: its archive, or with held the one boot
+ * restore holds. upatch_archive_open_at() opens that entry read-only as
+ * shirudo's own, on the mount of dir: -ENOENT only when dir holds no
+ * such entry, -EXDEV for a mount over it, -EPERM for a foreign one.
+ */
+int upatch_archives_open(bool create);
+int upatch_archive_entry(char *out, size_t cap, const char *name, bool held);
+int upatch_archive_open_at(int dir, const char *name, bool held);
 
 /*
  * 1 when every link the signed metadata of the archive at path implies is

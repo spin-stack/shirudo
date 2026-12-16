@@ -302,7 +302,8 @@ carries ``security.bpf.shirudo.tree`` on its archive under
 ``/var/lib/shirudo/upatches``: the ID of that tree, which the seal
 guards as it guards every xattr of a labeled inode, and without which
 ``shirudo upatch unload`` refuses with ``tree_bound`` any unload but
-that tree's own delete. See :doc:`/reference/files` for the
+that tree's own delete. The record stays on the archive when boot
+restore holds it for the tree. See :doc:`/reference/files` for the
 paths.
 
 Limits

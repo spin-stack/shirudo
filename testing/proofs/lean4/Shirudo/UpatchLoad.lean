@@ -75,8 +75,10 @@ every move. The assumptions, each a step or the absence of one:
   step to, in which every later command refuses at `chain_live()`.
 - A boot takes files out of the archive before it restores, with no
   record: `image_boot()` runs `purge_signed_by()` for the revocations of
-  the config it activates, and `boot_restore()` removes the archive of a
-  upatch whose uprobe target is missing or another build. Either is
+  the config it activates, and `boot_restore()` takes away the archive
+  of a upatch whose uprobe target is missing or another build: it removes
+  it, or renames that of a upatch a tree loaded to `<name>.upatch.held`,
+  a name no restore reads. Either is
   `bootDrop`, which the model lets happen at any time and to any file.
   `init_restores_exactly` holds of the archive those removals left, and
   only of a run whose every restore succeeds; one that fails is

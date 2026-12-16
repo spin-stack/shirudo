@@ -56,7 +56,11 @@ Description
    (``tpm_error``) when it cannot read this boot's records or cannot
    undo one of them. A upatch of the same name that is loaded, BPF or
    Java, is refused (``already_loaded``), a Java one also when its jar
-   is missing or another, until its signed directive unloads it.
+   is missing or another, until its signed directive unloads it. A name
+   whose archive, or the archive boot restore holds for it
+   (``<name>.upatch.held``), records the tree whose sync loaded it is
+   refused (``tree_bound``): the load would write the archive anew
+   without the record.
 #. It parses the artifact: a LOAD artifact, a safe and signed name, a
    payload digest that matches the payload, valid attach metadata
    (``parser_rejected``). When a certificate of the trust set has a
@@ -218,8 +222,8 @@ Exit status and failure categories
 
 ``load`` reports these categories: ``version_mismatch``,
 ``kernel_abi_unsupported``, ``keyring_missing``, ``tampered``,
-``eventlog_full``, ``already_loaded``, ``parser_rejected``,
-``signature_rejected``, ``signature_unsupported``, ``lsm_denied``,
+``eventlog_full``, ``already_loaded``, ``tree_bound``,
+``parser_rejected``, ``signature_rejected``, ``signature_unsupported``, ``lsm_denied``,
 ``verifier_rejected``, ``attach_target_missing``, ``binary_mismatch``,
 ``attach_scope_mismatch``, ``xdp_multibuf_unsupported``,
 ``xdp_driver_refused``, ``xdp_device_occupied``, ``tpm_error`` and

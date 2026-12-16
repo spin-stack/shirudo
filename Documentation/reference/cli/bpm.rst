@@ -203,6 +203,14 @@ tree has not published yet, as ``tree append`` takes it, and there is
 nothing to apply. With ``state.json``, the node was shown a publication
 there, and either 404 fails the sync.
 
+#. Unless ``--dry-run``, it loads again each archive boot restore held,
+   ``/var/lib/shirudo/upatches/<name>.upatch.held``, that records the
+   tree ID of the node's state, as that tree's add: a measured load
+   that checks its uprobe targets and removes the held archive. It
+   loads one only for an add ``state.json`` still holds with the
+   payload the held archive carries, and reads it from one file it
+   opens below the sealed archive directory, refusing a mount on the
+   way. One that still fails to load stays held, and the sync goes on.
 #. It fetches the publication and checks its tree ID, generation, parent
    and sequence numbers against the state in
    ``/var/lib/shirudo/bpm/upatch-tree/state.json``.
@@ -227,9 +235,10 @@ there, and either 404 fails the sync.
    operation, matched or not, gets its line in ``outcomes``. An ``add``
    records the node's tree ID on the upatch's archive, also when it
    finds the payload already loaded, and a ``delete`` unloads only a
-   upatch whose archive records no tree or that ID. ``upatch unload``
-   and package directives are refused with ``tree_bound`` for a upatch
-   a tree loaded.
+   upatch whose archive records no tree or that ID. ``upatch load``,
+   ``upatch unload`` and package installs and removals are refused with
+   ``tree_bound`` for a upatch a tree loaded, also while boot restore
+   holds its archive.
 #. It prints a JSON report to standard output, or to ``--report``.
 
 A failure names its phase as :doc:`/reference/failure-categories`
