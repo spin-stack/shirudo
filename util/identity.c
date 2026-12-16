@@ -299,6 +299,12 @@ int state_dir_open(const char *rel, bool create)
 	if (len <= 0)
 		return len < 0 ? -ENAMETOOLONG : -EINVAL;
 	dir = state_root_open();
+	/*
+	 * Enforcing, the state root is there: one that does not resolve is
+	 * hidden, which a caller must not take for an absent directory.
+	 */
+	if (dir == -ENOENT)
+		return -ESTALE;
 	for_each_token(comp, n, buf, (size_t)len, "/") {
 		if (dir < 0)
 			break;

@@ -197,8 +197,9 @@ int identity_check_state_root(const struct identity *id, int fd);
  * The directory rel, its components separated by '/', below the state
  * root, open. With enforcement active the walk starts at
  * state_root_open() and takes each component on its parent's mount and
- * with its label, so a mount on the way is -EXDEV and -ENOENT means
- * the sealed directory holds no such entry; create makes a component
+ * with its label, so a mount on the way is -EXDEV, a state root that
+ * does not resolve is -ESTALE, and -ENOENT means the sealed directory
+ * holds no such entry; create makes a component
  * that is not there. Before enforcement, by its path.
  */
 int state_dir_open(const char *rel, bool create);
