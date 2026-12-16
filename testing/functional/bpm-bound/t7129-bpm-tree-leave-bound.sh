@@ -4,10 +4,11 @@
 #
 # t7129 -- a leave of a upatch tree takes only what that tree holds. A
 # leave record root binds over the bpm directory is refused where the
-# sync reads it, by a dry run that reads no other state first, and a
-# leave unloads the upatch the tree loaded but keeps one root loaded by
-# hand with the name and payload of the tree's earlier add. After t7125,
-# on the tree it leaves the node on.
+# sync reads it, by a dry run that reads no other state first. A leave
+# under a mount over the upatch archives stops with the tree's upatch
+# still loaded, and without the mount it unloads the upatch the tree
+# loaded but keeps one root loaded by hand with the name and payload of
+# the tree's earlier add. After t7125, on the tree it leaves the node on.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -74,6 +75,14 @@ upatch_events_from() {
 	PY
 }
 
+# Whether the tree's artifact cache holds the file $1, byte for byte.
+cached() {
+	for f in "$BPM/upatch-tree/artifacts"/*.upatch; do
+		cmp -s "$f" "$1" && return 0
+	done
+	return 1
+}
+
 # A record of a leave of the node's tree for the next one, which parses.
 forge_leave() {
 	mkdir -p "$1" &&
@@ -102,12 +111,31 @@ test_expect_success 'a leave record bound over the bpm directory is refused' '
 	[ ! -e "$BPM/tree-leaving.json" ]
 '
 
+# A directory bound over the upatch archives fails the archive check of
+# $MATCH, which the tree's cache holds and nothing loaded. The leave stops
+# at that listing, before its record, instead of taking it for no archive
+# and going on to leave $SKIP loaded on a node past the tree.
+test_expect_success 'a leave under a mount over the archives stops' '
+	mkdir "$WORK/archives" &&
+	tree_configure bound-next &&
+	! unshare -m sh -c "mount --bind \"$WORK/archives\" \
+		/var/lib/shirudo/upatches &&
+		BPM_OCI_SCHEME=http \"$RUNTIME\" bpm tree sync" \
+		>"$WORK/hidden.out" 2>&1 &&
+	grep -q "leave_unload failed: Invalid cross-device link" \
+		"$WORK/hidden.out" &&
+	[ "$(tree_state_field tree_id)" = shirudo-test-bound ] &&
+	[ ! -e "$BPM/tree-leaving.json" ] && [ -e "$SKIP_PIN" ] &&
+	[ -e "/var/lib/shirudo/upatches/$SKIP.upatch" ]
+'
+
 # The tree's add of $MATCH is in its cache, and its delete unloaded it.
+# The leave the mount stopped recorded nothing, and this sync makes it.
 test_expect_success 'a leave keeps what root loaded by hand' '
+	cached "$FIXTURES/$MATCH.upatch" &&
 	"$SHIRUDO_BIN" upatch load "$FIXTURES/$MATCH.upatch" >/dev/null 2>&1 &&
 	[ -z "$(archive_tree)" ] &&
 	before=$(wc -l <"$EVENTLOG") &&
-	tree_configure bound-next &&
 	tree_sync "$WORK/next.json" &&
 	[ "$(tree_state_field tree_id)" = shirudo-test-bound-next ] &&
 	[ "$(report_field last_seq <"$WORK/next.json")" = 1 ] &&
