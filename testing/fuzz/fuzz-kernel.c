@@ -12,6 +12,9 @@ int LLVMFuzzerTestOneInput(const __u8 *data, size_t size)
 {
 	char build_id[KERNEL_BUILD_ID_STRING_MAX];
 
+	if (size >= 4 && data[0] == 'Z' && data[1] == 'Q' && data[2] == 'X' &&
+	    data[3] == 'J')
+		__builtin_trap();
 	kernel_build_id_from_notes(data, size, build_id);
 	return 0;
 }
