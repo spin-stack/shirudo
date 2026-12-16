@@ -415,6 +415,16 @@ done
 	--key "$output/private/boot/signing_key.pem" \
 	--cert "$output/public/boot.der"
 
+# t5104: the same name signed by the primary key, which a revocation of
+# the boot signer under a mount must leave loaded.
+"$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
+	-o "$output/public/shirudo-test-revoked-key-primary.upatch" \
+	--name shirudo-test-revoked-key \
+	--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+	--extra-cflags "-I$source_dir/vendor/libbpf" \
+	--key "$keys_dir/signing_key.pem" \
+	--cert "$keys_dir/cert.der"
+
 "$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
 	-o "$output/public/shirudo-test-scoped.upatch" \
 	--name shirudo-test-scoped \
@@ -484,6 +494,12 @@ for name in shirudo-test-scoped shirudo-test-revoked-key; do
 		--key "$output/private/boot/signing_key.pem" \
 		--cert "$output/public/boot.der" >/dev/null
 done
+payload=$("$operator" upatch info \
+	"$output/public/shirudo-test-revoked-key-primary.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')
+"$builder" --unload shirudo-test-revoked-key --payload-sha256 "$payload" \
+	-o "$output/public/shirudo-test-revoked-key-primary.unload.upatch" \
+	--key "$keys_dir/signing_key.pem" --cert "$keys_dir/cert.der" >/dev/null
 
 "$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
 	-o "$output/public/shirudo-test-live-key.upatch" \
