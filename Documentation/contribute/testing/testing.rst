@@ -1969,6 +1969,20 @@ An empty filter selects everything; invalid expressions fail with status
 suite executable names. Filtering preserves order and does not add
 prerequisite scripts or skip the normal build and VM setup.
 
+:src:`testing/run-tests.sh` runs one script per CPU at a time, and
+prints each script's output once it has finished, in the order the
+scripts would run one after another. Pass ``-j <n>``, or set
+``TEST_JOBS`` with make, to run ``n`` at a time; ``-j 1`` streams the
+output as each script runs. A script that listens takes its port from
+the kernel, and writes only to a directory of its own, so that it can
+run beside any other. Target tests run in the test VM one after
+another:
+
+.. code-block:: console
+
+   $ testing/run-tests.sh -j 1 functional/build
+   $ make tests VM=0 TEST_JOBS=4
+
 .. _testing-backend:
 
 Run the backend tests

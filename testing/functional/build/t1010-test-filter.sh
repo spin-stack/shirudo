@@ -5,6 +5,10 @@
 cd "$(dirname "$0")/../.."
 . ./test-lib.sh
 
+# This script may itself run under TEST_JOBS; without it the runner runs
+# one script per CPU.
+unset TEST_JOBS
+
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 MOCK=$WORK/testing
@@ -46,6 +50,47 @@ test_expect_success 'a pattern with no matches executes no scripts' '
 	sh "$MOCK/run-tests.sh" -t "^missing$" functional/build \
 		>"$WORK/operator.out" &&
 	[ ! -s "$WORK/operator.out" ]
+'
+
+test_expect_success '-j runs scripts at once and prints them in order' '
+	printf "sleep 1; echo alpha\n" >"$MOCK/functional/build/t1001-alpha.sh" &&
+	sh "$MOCK/run-tests.sh" -j 3 functional/build >"$WORK/operator.out" &&
+	printf "alpha\nbeta\nother\n" >"$WORK/expected" &&
+	cmp "$WORK/expected" "$WORK/operator.out"
+'
+
+test_expect_success 'TEST_JOBS=1 runs one script after another' '
+	TEST_JOBS=1 sh "$MOCK/run-tests.sh" functional/build >"$WORK/operator.out" &&
+	cmp "$WORK/expected" "$WORK/operator.out"
+'
+
+test_expect_success 'TEST_JOBS counts each failing script' '
+	printf "exit 3\n" >"$MOCK/functional/build/t1001-alpha.sh" &&
+	ret=0 &&
+	{ TEST_JOBS=2 sh "$MOCK/run-tests.sh" functional/build >"$WORK/operator.out" ||
+		ret=$?; } &&
+	[ "$ret" -eq 1 ] &&
+	printf "echo alpha\n" >"$MOCK/functional/build/t1001-alpha.sh"
+'
+
+test_expect_success 'a job count that is no count is refused' '
+	for n in 0 x -1; do
+		ret=0
+		TEST_JOBS=$n sh "$MOCK/run-tests.sh" functional/build \
+			>"$WORK/invalid.out" 2>&1 || ret=$?
+		[ "$ret" -eq 2 ] || return 1
+		ret=0
+		sh "$MOCK/run-tests.sh" -j "$n" functional/build \
+			>"$WORK/invalid.out" 2>&1 || ret=$?
+		[ "$ret" -eq 2 ] || return 1
+	done
+'
+
+test_expect_success 'the target runner takes no -j' '
+	ret=0 &&
+	{ sh "$MOCK/run-target-tests.sh" -j 2 sample >"$WORK/target.out" 2>&1 ||
+		ret=$?; } &&
+	[ "$ret" -eq 2 ]
 '
 
 test_expect_success 'the target runner parses -t before checking target setup' '
