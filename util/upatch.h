@@ -57,6 +57,7 @@ struct upatch {
 	__u32				signed_policy_labels_len;
 	__u32				signed_policy_map_idx;
 	__u32				signed_socket_policy_map_idx;
+	__u32				signed_slot_map_idx;
 	const __u8			*signed_type;	/* __le32 */
 	const __u8			*signed_jar;
 	__u32				signed_jar_len;

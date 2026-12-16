@@ -444,6 +444,9 @@ by ``BPF_OBJ_GET`` (``ObjGet``). Directories stay listable.
      - The policy bits of each task and of each socket it creates in
        one slot, which the policy-label upatches of that slot's signers
        bind. ``init`` makes slot 0 and each slot the config image names.
+   * - ``policy_slot_<slot>``
+     - The number of one slot, which those upatches bind read-only to
+       read their slot of a file's policy label.
    * - ``devices``
      - Map of the dm-verity devices shirudo set up, with their root
        hashes.

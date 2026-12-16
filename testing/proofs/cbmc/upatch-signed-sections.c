@@ -82,6 +82,7 @@ static void forgotten(const struct upatch *u)
 			 !u->nr_decoders &&
 			 !u->signed_policy_map_idx &&
 			 !u->signed_socket_policy_map_idx &&
+			 !u->signed_slot_map_idx &&
 			 !u->signed_jar_len,
 			 "no length, count or map without a section");
 }
