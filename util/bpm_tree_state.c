@@ -474,6 +474,35 @@ int tree_selector_matches(const struct tree_selector *s)
 	return 1;
 }
 
+/*
+ * The file name of the state directory rel, which path names, below the
+ * state root init sealed: with enforcement active, the one
+ * state_dir_open() reaches without crossing a mount. read_fd() walks
+ * path again by name, and a mount made after the open can hide it
+ * there: the file was open, so that is -ESTALE, never -ENOENT, which a
+ * caller takes for no such file.
+ */
+static int state_child_read(const char *rel, const char *name,
+			    const char *path, size_t max, void *body,
+			    size_t *len)
+{
+	int active, dir, fd, ret;
+
+	active = enforcement_active();
+	if (active <= 0)
+		return active ? active : read_file(path, max, body, len);
+	dir = state_dir_open(rel, false);
+	if (dir < 0)
+		return dir;
+	fd = seal_open_child(dir, name, O_RDONLY | O_NONBLOCK);
+	close(dir);
+	if (fd < 0)
+		return fd;
+	ret = read_fd(fd, path, max, body, len);
+	close(fd);
+	return ret == -ENOENT ? -ESTALE : ret;
+}
+
 static int tree_read_file(const char *path, __u8 **body, size_t *len)
 {
 	return read_file(path, JSON_MAX_BYTES, body, len);
@@ -615,7 +644,8 @@ int tree_leaving_read(struct tree_leaving *out)
 	char *body;
 	int ret;
 
-	ret = read_file(BPM_TREE_LEAVING_PATH, 64u * 1024u, &body, &len);
+	ret = state_child_read("bpm", BPM_TREE_LEAVING_NAME,
+			       BPM_TREE_LEAVING_PATH, 64u * 1024u, &body, &len);
 	if (ret)
 		return ret;
 	ret = tree_leaving_parse(body, len, out);
@@ -837,29 +867,11 @@ static int tree_atomic_write(const char *path, const void *data, size_t len)
 	return seal_write_file(path, data, len, 0600);
 }
 
-/*
- * state.json, the record of what the tree applied, below the state root
- * init sealed: with enforcement active the directory is the one
- * state_dir_open() reaches without crossing a mount.
- */
+/* state.json, the record of what the tree applied. */
 static int state_file_read(__u8 **body, size_t *len)
 {
-	int active, dir, fd, ret;
-
-	active = enforcement_active();
-	if (active <= 0)
-		return active ? active : tree_read_file(BPM_TREE_STATE_PATH,
-							body, len);
-	dir = state_dir_open("bpm/upatch-tree", false);
-	if (dir < 0)
-		return dir;
-	fd = seal_open_child(dir, "state.json", O_RDONLY | O_NONBLOCK);
-	close(dir);
-	if (fd < 0)
-		return fd;
-	ret = read_fd(fd, BPM_TREE_STATE_PATH, JSON_MAX_BYTES, body, len);
-	close(fd);
-	return ret;
+	return state_child_read("bpm/upatch-tree", "state.json",
+				BPM_TREE_STATE_PATH, JSON_MAX_BYTES, body, len);
 }
 
 static int state_file_write(const void *data, size_t len)
