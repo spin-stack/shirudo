@@ -490,6 +490,10 @@ it too.
 
       $ sh .github/scripts/msan-tests.sh 60
 
+   Every target first runs the inputs of its seed corpus once. Target
+   names after the seconds fuzz only those targets, and 0 seconds fuzzes
+   none.
+
 Both need clang 23 with its MemorySanitizer and libFuzzer runtimes.
 ``SANITIZE=memory`` instruments the vendored libbpf as well. The suite
 leaves out the decoder's unit tests and fuzz target: LuaJIT's
