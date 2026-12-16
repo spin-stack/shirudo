@@ -252,6 +252,9 @@ Categories
        rejected the loader, ``BPF_PROG_TEST_RUN`` failed, or the loader
        returned an error for a payload program, often a CO-RE relocation
        against this kernel's BTF. ``verifier_log`` holds the kernel's log.
+       ``EACCES`` with ``LoadLabelKfunc`` counted: a payload program
+       calls a kfunc that writes ``security.bpf.*`` xattrs, which
+       ``lsm/bpf_prog_load`` refuses.
      - Read ``verifier_log`` and rebuild against the target kernel. See
        :doc:`/upatches/test/debugging`.
    * - ``attach_scope_mismatch``
