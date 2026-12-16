@@ -4790,6 +4790,14 @@ static int tree_follow(bool dry_run, const char *report_path)
 	return cmd_bpm_tree_sync(&cfg, dry_run, report_path);
 }
 
+/* Whether a sync recorded a leave, which it finishes without a tree. */
+static bool tree_leave_recorded(void)
+{
+	struct tree_leaving l;
+
+	return tree_leaving_read(&l) != -ENOENT;
+}
+
 static int bpm_tree_cmd(int argc, const char **argv)
 {
 	const char *values[ARRAY_SIZE(bpm_tree_sync_opts)] = {};
@@ -4838,7 +4846,7 @@ static int bpm_tree_cmd(int argc, const char **argv)
 	 * requiring writable state directories) when it is not configured
 	 * and the node has no leave to finish.
 	 */
-	if (!tree_configured() && access(BPM_TREE_LEAVING_PATH, F_OK))
+	if (!tree_configured() && !tree_leave_recorded())
 		return 0;
 	if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
 		return bpm_fail("initialize curl", -EIO);
