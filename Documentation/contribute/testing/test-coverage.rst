@@ -967,7 +967,8 @@ signed config image.
        is; the operation applies once the config reads
    * - ``t7105-bpm-tree-loaded``
      - An add whose upatch is already loaded with its payload counts as
-       installed; a direct load of it is still refused
+       installed, and the tree takes it over; a direct load of it is
+       still refused
    * - ``t7106-bpm-tree-outcomes``
      - The outcomes record: a line for an applied, an unmatched and a
        module-absent operation, one line for each ``seq`` after a sync
@@ -1056,6 +1057,16 @@ signed config image.
        install refuses: neither the archive nor the version lands in
        what the bind shows, nothing is loaded and no state is written.
        Without a bind it installs again.
+   * - ``t7125-bpm-tree-bound``
+     - In ``functional/bpm-bound/``, a VM of its own, as the node starts
+       without a tree: a upatch no tree loaded unloads by hand; a tree's
+       ``add`` takes over the same payload loaded by hand and records
+       the tree on its archive, which root can neither change nor take
+       off; its unload directive by hand is refused ``tree_bound``, a
+       publication of another tree that deletes the same payload is
+       refused, and past the fork a publication of the source tree under
+       the same ID that deletes it is refused ``history_prefix``; the
+       delete of its own tree unloads it
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -1506,7 +1517,7 @@ Coverage by area
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
        ``t7101``, ``t7102``, ``t7103``, ``t7104``, ``t7105``, ``t7106``,
        ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
-       ``t9105``, ``t9109``, ``t9110``, ``t9111``.
+       ``t7125``, ``t9105``, ``t9109``, ``t9110``, ``t9111``.
        Fuzz: ``tree``,
        ``tree-state``, ``kconfig``. Unit: ``bpm_tree``,
        ``bpm_tree_overlap``, ``bpm_tree_state``, ``chain_history``,
