@@ -176,7 +176,7 @@ bpm-tree-overlap-live	--unwind 2 --unwindset strcmp.0:9,model_same.0:9,add_live.
 bpm-tree-state-pairs	--unwind 4 --unwindset strnlen.0:258,memcpy.0:258,strlen.0:67,hex_decode.0:33,digest_valid.0:65 LEN=0-2,255,256
 bpm-tree-state-replay	--unwind 8 --unwindset strlen.0:66,hex_decode.0:33,text_of_64.0:65,model_hash.0:33,memneq_explicit.0:33,memcmp.0:33 LEN=0-3
 bpm-tree-state-replay-lines --unwind 8 --unwindset strlen.0:66,hex_decode.0:33,text_of_64.0:65,model_hash.0:33,memneq_explicit.0:33,memcmp.0:33 LEN=0-4,6
-bpm-tree-state-pending	--unwind 5 --unwindset upatch_name_valid.0:10,strnlen.0:74,memcpy.0:257,strlen.0:66,strcmp.0:18,hex_decode.0:33,digest_text.0:65,memcmp.0:8,strncmp.0:8
+bpm-tree-state-pending	--unwind 5 --unwindset upatch_name_valid.0:10,strnlen.0:74,memcpy.0:257,strlen.0:66,strcmp.0:18,hex_decode.0:33,digest_text.0:65,memcmp.0:8,strncmp.0:8,strrchr.0:48
 bpm-tree-state-leaving	--unwind 14 --unwindset strnlen.0:73,memcpy.0:257,strlen.0:73,strcmp.0:22,hex_decode.0:33,root_text.0:65,same_text.0:10
 bpm-tree-state-match	--unwind 4 --unwindset read_config_stream.0:7,read_config_stream.1:9,read_config_stream.2:9,read_config_stream.3:9,read_config_stream.4:9,read_text_line.0:9,strlen.0:9,strchr.0:9,strnlen.0:9,memcpy.0:9,memcmp.0:26 LEN=0-3
 bpm-tree-state-options	--unwind 4
