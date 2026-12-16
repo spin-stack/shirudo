@@ -4647,9 +4647,15 @@ static int tree_leave_forget(void)
 /* The steps of a leave up to the state of the tree joined. */
 static int tree_leave_steps(const struct tree_leaving *l, const char **phase)
 {
-	int ret = 0;
+	int dir, ret = 0;
 
-	if (!access(BPM_TREE_VAR_DIR, F_OK)) {
+	/*
+	 * Below the state root: a mount that hid the tree's directory from a
+	 * path would skip the unload and commit the leave.
+	 */
+	dir = state_dir_open("bpm/upatch-tree", false);
+	if (dir >= 0) {
+		close(dir);
 		*phase = "leave_unload";
 		ret = tree_leave_unload(l->tree_id);
 		if (!ret) {
@@ -4662,8 +4668,8 @@ static int tree_leave_steps(const struct tree_leaving *l, const char **phase)
 		}
 		if (!ret)
 			*phase = "leave_commit";
-	} else if (errno != ENOENT) {
-		ret = -errno;
+	} else if (dir != -ENOENT) {
+		ret = dir;
 	}
 	return ret ? ret : tree_leave_commit(l);
 }
