@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Authors of shirudo
+#
+# The fork's CI image: the toolchain and the libraries the Sanitizers jobs
+# build against, from the pins in build.sh. Its context is this directory
+# alone, so no file upstream changes reaches it.
+#
+#   docker build -f .github/spin/ci-image/Containerfile -t <tag> \
+#           .github/spin/ci-image
+
+# Docker Hub's copy, from Google's mirror: the runners' shared addresses
+# run into Docker Hub's rate limit.
+FROM mirror.gcr.io/library/debian:sid-20261104@sha256:e276677157e13bc51ea5b8651f54ad28883f503cc37b3e3af2c4b6cc2f4efe7b
+COPY build.sh msan-deps.sh /opt/shirudo-ci/src/
+RUN sh /opt/shirudo-ci/src/build.sh
