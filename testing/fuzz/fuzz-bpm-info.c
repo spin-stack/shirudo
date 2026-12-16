@@ -37,6 +37,12 @@ int upatch_remove(const char *path, const char *tree)
 	abort();
 }
 
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+{
+	abort();
+}
+
 int keys_revoke_image(const __u8 *der, size_t size, bool boot)
 {
 	abort();

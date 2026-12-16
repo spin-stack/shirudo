@@ -192,8 +192,8 @@ Find the cause
         - Nothing of that name is loaded. Exit status 0, nothing measured.
       * - ``pin``
         - ``detach_failed``
-        - The unload was measured, but the pins could not be removed.
-          Apply the directive again.
+        - The unload was measured, but the pins could not be removed, or
+          the archive could not be removed. Apply the directive again.
 
 Read the verifier log
 ---------------------

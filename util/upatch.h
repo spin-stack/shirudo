@@ -264,6 +264,35 @@ int upatch_restore(const char *path, int root_fd,
  */
 int upatch_install(const char *path, const char *tree);
 int upatch_remove(const char *path, const char *tree);
+
+/* A tree ID is a package name, shorter than BPM_MAX_NAME. */
+#define TREE_ID_MAX	128
+
+/*
+ * The tree whose add loaded the archive of name in the archive
+ * directory dir, or with held the one boot restore holds: 0 with the ID
+ * in tree, -ENODATA when no tree loaded it, or as
+ * upatch_archive_open_at() fails, -ENOENT without the file.
+ */
+int upatch_archive_tree(int dir, const char *name, bool held,
+			char tree[TREE_ID_MAX]);
+
+/*
+ * Where boot restore holds the archive of a upatch a tree loaded and it
+ * could not restore: beside the archives, under a name no scan of them
+ * selects, until that tree's sync loads it again or its delete removes
+ * it.
+ */
+#define UPATCH_HELD_SUFFIX	".upatch.held"
+/*
+ * Loads again the held archive of name, as the add of the tree with ID
+ * tree whose state still holds the payload: only when the archive
+ * records that tree and carries that payload. The load removes the held
+ * archive; one that fails leaves it held. 0 when there is none or it is
+ * loaded, or -errno.
+ */
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN]);
 /*
  * As a bpm package does, from a file the caller holds open: fd is read,
  * and path only names it in messages and reports.
