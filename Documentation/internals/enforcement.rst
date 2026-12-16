@@ -132,7 +132,8 @@ gets, keeps and loses the mark.
 The ``bpf()`` hooks have a second discriminator. ``lsm/bpf`` and
 ``lsm/bpf_prog_load`` receive ``bool kernel``, which is true for calls a
 signed loader makes from inside the kernel. Those calls are allowed
-but for ``BPF_MAP_GET_FD_BY_ID``; userspace calls are filtered.
+but for ``BPF_MAP_GET_FD_BY_ID`` and a program that calls a label
+kfunc; userspace calls are filtered.
 
 No guard looks at the user ID, a capability or the path of the
 executable. Root has all of those, and a path can be replaced.
@@ -186,6 +187,17 @@ The BPF system call
     every map delete, is refused to every userspace caller, shirudo
     included, so a command a later kernel adds stays refused until
     someone classifies it.
+
+    ``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` and
+    ``bpf_inode_init_xattr()`` write ``security.bpf.*`` xattrs past
+    ``inode_setxattr`` and ``inode_removexattr``, so a program that
+    calls one could rewrite a seal label or any signer's policy slot.
+    ``lsm/bpf_prog_load`` walks the instructions of every program
+    before the verifier, a signed loader's own loads included, and
+    refuses a kfunc call to one of them, by the BTF ids ``init`` reads
+    from the kernel and writes into the gate's read-only data before it
+    loads the gate. The seal, which labels new inodes with
+    ``bpf_inode_init_xattr()``, loads before the gate attaches.
 
 Cgroup device filters
     On cgroup v2 a container runtime, runc among them, and systemd's
@@ -422,14 +434,17 @@ Hooks in bpf2
    * - ``lsm/bpf_prog_load``
      - A userspace load the kernel did not verify, verified against
        another keyring kind than ``.bpf``, or with a non-zero keyring
-       serial other than the frozen one. Allows ``kernel`` true, and an
-       unverified cgroup device program of the forms above; refuses
-       one of any other form.
+       serial other than the frozen one, and any program, ``kernel``
+       true included, that calls a label kfunc. Allows ``kernel`` true
+       otherwise, and an unverified cgroup device program of the forms
+       above; refuses one of any other form.
      - ``EACCES``: ``LoadNotLoader`` (a device program of another
        form), ``LoadUnverified``, ``LoadKeyringKind``,
        ``LoadKeyring`` (never reached: the kernel records serial 0 for
-       ``.bpf``).
-     - Closed: no frozen keyring serial refuses every load, uncounted.
+       ``.bpf``), ``LoadLabelKfunc``.
+     - Closed: no frozen keyring serial refuses every userspace load,
+       uncounted; an instruction it cannot read refuses the load as
+       ``LoadLabelKfunc``.
    * - ``lsm/bpf_map``
      - Every map descriptor to a task without authority.
      - ``EACCES``: ``MapFdWrite`` (writable), ``ObjGet``

@@ -1025,11 +1025,66 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 			    links->gates);
 }
 
+/*
+ * They write security.bpf.* xattrs with __vfs_setxattr() and
+ * __vfs_removexattr(), past the inode_setxattr and inode_removexattr hooks
+ * that guard the seal's labels and the policy slots. The seal calls
+ * bpf_inode_init_xattr() and loads before lsm/bpf_prog_load attaches;
+ * that gate refuses every later program that calls one, by the ids set
+ * here in its read-only data.
+ */
+static const char *const label_kfuncs[] = {
+	"bpf_set_dentry_xattr",
+	"bpf_remove_dentry_xattr",
+	"bpf_inode_init_xattr",
+};
+
+static int label_kfuncs_set(struct bpf_object *obj)
+{
+	__u32 ids[ARRAY_SIZE(label_kfuncs)];
+	const struct btf *btf;
+	struct bpf_map *map;
+	__s32 type;
+	size_t i;
+	int err;
+
+	map = bpf_object__find_map_by_name(obj, ".rodata.label_kfuncs");
+	if (!map) {
+		pr_err("init: the embedded LSM object lacks the label kfunc ids");
+		return -ENOENT;
+	}
+	err = kernel_btf_vmlinux(&btf, NULL);
+	if (err) {
+		pr_err("init: read the kernel's BTF: %s", kernel_btf_error(err));
+		return err;
+	}
+	for (i = 0; i < ARRAY_SIZE(label_kfuncs); i++) {
+		type = btf__find_by_name_kind(btf, label_kfuncs[i],
+					      BTF_KIND_FUNC);
+		if (type <= 0) {
+			err = type ? type : -ENOENT;
+			pr_err("init: find the kfunc %s in the vmlinux BTF: %s",
+			       label_kfuncs[i], strerror(-err));
+			break;
+		}
+		ids[i] = (__u32)type;
+	}
+	if (err)
+		return err;
+	err = bpf_map__set_initial_value(map, ids, sizeof(ids));
+	if (err)
+		pr_err("init: set the label kfunc ids: %s", strerror(-err));
+	return err;
+}
+
 static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 {
 	struct identity id = {};
 	int err;
 
+	err = label_kfuncs_set(obj);
+	if (err)
+		return err;
 	err = object_use_kernel_btf(obj);
 	if (!err)
 		err = bpf_object__load(obj);

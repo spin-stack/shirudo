@@ -630,18 +630,19 @@ ADV-F, holder of a compromised or revoked signing key
    opening a map by id (T13), so it can attach programs that write
    shirudo's maps: the maps are frozen against ``bpf()`` writes, not
    against programs. A upatch does what its author wrote, disabling
-   enforcement included. Keys it vouched for stay admitted where a
-   config lists them (:ref:`U13 <tm-u13>`). Tree publications require a
-   non-revoked member of the active config's BPF signer set. A
-   ``.scope`` file beside a vouched key in the config image narrows what
-   shirudo's own commands take from it: the upatch names of its loads
-   and unload directives, upatches with policy labels only with the
-   policy slot it names, and vouches and tree publications only when the
-   scope grants them. The kernel does not know scopes, so a root that
-   holds a scoped key's private half loads any loader the key signed
-   with ``BPF_PROG_LOAD`` itself. A key that signs configs (:ref:`A7
-   <tm-a7>`) chooses repositories, vouched signers, their scopes and
-   revocations.
+   enforcement included, but for the label kfuncs, which
+   ``lsm/bpf_prog_load`` refuses in every program it loads (T3). Keys it
+   vouched for stay admitted where a config lists them (:ref:`U13
+   <tm-u13>`). Tree publications require a non-revoked member of the
+   active config's BPF signer set. A ``.scope`` file beside a vouched
+   key in the config image narrows what shirudo's own commands take from
+   it: the upatch names of its loads and unload directives, upatches
+   with policy labels only with the policy slot it names, and vouches
+   and tree publications only when the scope grants them. The kernel
+   does not know scopes, so a root that holds a scoped key's private
+   half loads any loader the key signed with ``BPF_PROG_LOAD`` itself. A
+   key that signs configs (:ref:`A7 <tm-a7>`) chooses repositories,
+   vouched signers, their scopes and revocations.
 
 .. _tm-adv-g:
 
@@ -985,10 +986,17 @@ accumulates policy bits and an unlabeled exec preserves the existing
 value. Failed exec preserves the previous value, and children inherit
 the committed value. The xattr remains on the inode, and through the
 xattr calls only a task with runtime authority may set, update or
-remove it (``SealLabel``). A signed LSM program writes it with
-``bpf_set_dentry_xattr()`` and ``bpf_remove_dentry_xattr()``, which
-skip the xattr hooks, so it can set or clear another signer's slot of
-a file's label, as ADV-F already allows (spin-stack/shirudo#93).
+remove it (``SealLabel``). ``bpf_set_dentry_xattr()``,
+``bpf_remove_dentry_xattr()`` and ``bpf_inode_init_xattr()`` write
+``security.bpf.*`` xattrs past those hooks, so a upatch that called them
+could set or clear another signer's slot of a file's label or the
+seal's own label. Only the seal calls them, and it loads before the
+admission gates attach. ``lsm/bpf_prog_load`` then reads the
+instructions of every program before the verifier does, a signed
+loader's own loads included, and refuses one that calls any of them
+(``LoadLabelKfunc``, ``t3125``). A loader cannot route around it: the
+hook sees what the kernel is about to load, not what the signed data
+says the loader will load.
 
 A signed upatch with an ``SHPL`` path-to-policy section opts into the
 task and socket policy maps of its signer's policy slot, which the
@@ -1191,10 +1199,10 @@ environment or an option points elsewhere (:ref:`U3 <tm-u3>`).
    ``SealCopyUp``, ``KeyringWrite``, ``SealPtrace``, ``SealPerf``,
    ``SealSignal``, ``SealCoreDump``, ``SealUprobe``, ``SealRlimit``,
    ``ExecTraced``, ``ExecShared``, ``XattrHandle``,
-   ``ExeIdentity``
-:Tests: ``t6001``, ``t6006``, ``t6007``, ``t6110``, ``t6111``,
-   ``t6112``, ``t6113``, ``t6114``, ``t6115``, ``t6118``, ``t6123``,
-   ``t6124``, ``t6127``, ``t6129``, ``t6131``, ``t6133``, ``t6134``,
+   ``ExeIdentity``, ``LoadLabelKfunc``
+:Tests: ``t3125``, ``t6001``, ``t6006``, ``t6007``, ``t6110``,
+   ``t6111``, ``t6112``, ``t6113``, ``t6114``, ``t6115``, ``t6118``,
+   ``t6123``, ``t6124``, ``t6127``, ``t6129``, ``t6131``, ``t6133``, ``t6134``,
    ``t6135``, ``t6136``, ``t6137``, ``t6144``, ``t6145``, ``t6146``,
    ``t6149``, ``t6150``, ``t6152``, ``t6153``, ``t6156``, ``t7114``
 :Residual: :ref:`R2 <tm-r2>`, :ref:`R19 <tm-r19>`, :ref:`R22 <tm-r22>`

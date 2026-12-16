@@ -273,6 +273,13 @@ counter.
        without authority, which could have the kernel stop it with
        ``SIGXFSZ`` or ``SIGXCPU``
      - ``EPERM``
+   * - ``LoadLabelKfunc``
+     - program load that calls a kfunc writing security.bpf xattrs
+     - ``lsm/bpf_prog_load``: a program that calls
+       ``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` or
+       ``bpf_inode_init_xattr()``, every caller, a signed loader's own
+       loads included
+     - ``EACCES``
 
 Unless the row says every caller, a task with runtime authority is
 not refused and moves no counter.

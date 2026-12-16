@@ -1076,7 +1076,8 @@ indented here:
          "ExecShared": 0,
          "XattrHandle": 0,
          "SealRlimit": 0,
-         "TpmWrite": 0
+         "TpmWrite": 0,
+         "LoadLabelKfunc": 0
        }
      },
      "integrity_attempts": {
@@ -1168,7 +1169,8 @@ of the same target read:
        "ExecTraced": 0, "SealEntry": 0, "PerfAttach": 0, "PinEntry": 0,
        "SealCopyUp": 0, "Kexec": 0, "TpmExtend": 0, "ObjGet": 1,
        "SealSignal": 0, "SealCoreDump": 0, "SealUprobe": 0, "ExecShared": 0,
-       "XattrHandle": 0, "SealRlimit": 0, "TpmWrite": 0
+       "XattrHandle": 0, "SealRlimit": 0, "TpmWrite": 0,
+       "LoadLabelKfunc": 0
      }
    }
 
