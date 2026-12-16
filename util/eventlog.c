@@ -136,14 +136,43 @@ static int read_pending(char **out, size_t *len)
 	return ret;
 }
 
+/*
+ * The log as eventlog_path() names it. With enforcement active, the log
+ * in its place is the one the sealed state root holds, opened below it
+ * on its mount: a file root binds over the path in a mount namespace of
+ * its own, which may carry the label and hold no record of this boot's
+ * extends, fails the read with -EXDEV. The log was there to open, so a
+ * name that is gone by the read is -ESTALE, never -ENOENT, which a
+ * caller takes for an empty log.
+ */
+static int read_base(char **out, size_t *len)
+{
+	const char *path = eventlog_path();
+	int active, root, fd, ret;
+
+	active = strcmp(path, EVENTLOG_PATH) ? 0 : enforcement_active();
+	if (active <= 0)
+		return active ? active :
+		       read_file(path, JSON_MAX_BYTES, out, len);
+	root = state_root_open();
+	if (root < 0)
+		return root == -ENOENT ? -ESTALE : root;
+	fd = seal_open_child(root, "eventlog", O_RDONLY | O_NONBLOCK);
+	close(root);
+	if (fd < 0)
+		return fd;
+	ret = read_fd(fd, path, JSON_MAX_BYTES, out, len);
+	close(fd);
+	return ret == -ENOENT ? -ESTALE : ret;
+}
+
 static int read_log(char **out, size_t *out_len)
 {
 	size_t base_len = 0, pending_len = 0, off;
 	char *base = NULL, *pending = NULL, *buf;
 	int ret, rc_pending;
 
-	ret = read_file(eventlog_path(), JSON_MAX_BYTES,
-			&base, &base_len);
+	ret = read_base(&base, &base_len);
 	if (ret && ret != -ENOENT)
 		return ret;
 	rc_pending = read_pending(&pending, &pending_len);
@@ -280,8 +309,7 @@ static int log_holds(const char *line, size_t len)
 	size_t blen = 0;
 	int ret;
 
-	ret = read_file(eventlog_path(), JSON_MAX_BYTES,
-			&buf, &blen);
+	ret = read_base(&buf, &blen);
 	if (ret == -ENOENT)
 		return 0;
 	if (ret)
