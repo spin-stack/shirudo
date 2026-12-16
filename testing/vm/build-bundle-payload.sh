@@ -1752,6 +1752,7 @@ queue_fixture build_fixture basic.bpf.c shirudo-test-own-keyring "$FIXTURE_WORK/
 queue_fixture build_plain_bpf_fixture
 queue_fixture build_package_fixture policy-labels
 queue_fixture build_package_fixture policy-exec-graph
+queue_fixture build_package_fixture policy-fds
 # The uprobe target lies on the root disk, where a reboot keeps it.
 queue_fixture build_package_fixture root-targets \
 	--uprobe-file /usr/local/lib/shirudo-test/uprobe-target=/tmp/shirudo-test-uprobe-target
