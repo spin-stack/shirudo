@@ -987,7 +987,10 @@ these steps, in this order:
    root alone, unless ``join_cursor`` is at or past it: the root in
    ``state.json`` then holds it already.
 #. It unloads every upatch the tree loaded that is still loaded as the
-   tree loaded it, in name order. Each unload is measured as a
+   tree loaded it, in name order: one whose archive records that tree's
+   ID (``security.bpf.shirudo.tree``). A upatch of the same name and
+   payload loaded by hand, or by another tree, stays. Each unload is
+   measured as a
    ``upatch_unload`` or a ``java_unload`` with the reason ``tree_leave``,
    before the detach, without an unload directive.
 #. It extends the register with a ``tree_leave`` event

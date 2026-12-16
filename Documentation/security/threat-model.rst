@@ -1231,7 +1231,9 @@ package removal and the delete of another tree are refused
 ``tree_bound``. A tree add of a payload another tree loaded is refused
 ``already_loaded``, and a load by hand or a ``bpm`` install over the
 archive of a upatch a tree loaded is refused ``tree_bound``: it would
-write the archive anew without the record.
+write the archive anew without the record. A leave of a tree unloads
+only a upatch whose archive records that tree, and keeps one loaded by
+hand or by another tree with the same name and payload (``t7129``).
 
 The pins live in ``/run`` and the archive with its record on the state
 disk, from which boot restore loads the upatch again. A restore that
@@ -1283,7 +1285,7 @@ test makes the two differ, which takes runtime authority.
    a forged tree binding; none for a modified loader, which the kernel
    refuses first
 :Tests: ``t2002``, ``t3104``, ``t6117``, ``t6138``, ``t7125``,
-   ``t7126``
+   ``t7126``, ``t7129``
 :Proofs: ``upatch-header``, ``upatch-signed-sections``,
    ``upatch-signed-name``, ``upatch-name``, ``upatch-prog-specs``,
    ``upatch-prog-uprobes``, ``upatch-uprobe-targets``,

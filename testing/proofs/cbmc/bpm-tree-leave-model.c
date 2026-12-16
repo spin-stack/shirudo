@@ -536,11 +536,12 @@ int upatch_archived_as(const char *name,
 	return archived[k] ? 1 : 0;
 }
 
-int upatch_leave(const char *name, __u32 type,
+int upatch_leave(const char *tree, const char *name, __u32 type,
 		 const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
 {
 	int k = name[0] - 'a';
 
+	__CPROVER_assert(tree[0] == 'a' && !tree[1], "for the tree it leaves");
 	__CPROVER_assert(k >= 0 && k < ITEMS && is_item(k) &&
 			 payload[0] == (__u8)name[0] && payload[31] == payload[0],
 			 "only what the tree loaded, with its payload");
