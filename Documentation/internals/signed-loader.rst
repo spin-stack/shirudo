@@ -249,6 +249,14 @@ trusted set. A caller-supplied user keyring never reaches the hook: with
 the kernel refuses any ``keyring_id`` other than the system selectors and
 ``KEY_SPEC_BPF_KEYRING`` with ``EPERM``.
 
+Before any of that, and before it admits a signed loader's own load
+from kernel context, the hook reads the program's instructions. A
+loader decides at run time which programs it loads, so this is the one
+place their calls are known. A call of ``bpf_set_dentry_xattr()``,
+``bpf_remove_dentry_xattr()`` or ``bpf_inode_init_xattr()``, which
+write ``security.bpf.*`` xattrs past the seal's xattr hooks, is refused
+``LoadLabelKfunc``, whoever signed the loader.
+
 Root without the key fails earlier than this. Creating the metadata map
 needs runtime authority, so a root process with a validly signed
 ``.upatch`` cannot even prepare the load, and running a loaded loader

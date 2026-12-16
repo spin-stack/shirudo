@@ -138,9 +138,11 @@ those values only after exec succeeds. The candidate starts with the task's comm
 policy accumulates across execs as well as interpreter handlers. A failed
 exec leaves the committed value unchanged. A fork or clone inherits the
 committed bits. The xattr remains on the inode. Through the xattr
-calls only a task with runtime authority may set, update or remove it;
-a signed LSM program's ``bpf_set_dentry_xattr()`` skips those hooks
-(:doc:`/security/threat-model`, ADV-F). An absent policy or a file system
+calls only a task with runtime authority may set, update or remove it.
+``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` and
+``bpf_inode_init_xattr()`` skip those hooks, so ``lsm/bpf_prog_load``
+refuses every program that calls them once the seal has loaded
+(``LoadLabelKfunc``). An absent policy or a file system
 without xattrs contributes zero bits; invalid lengths and other read
 errors refuse the exec.
 

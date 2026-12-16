@@ -504,6 +504,13 @@ signed config image.
        and refuses the one they do not, in either slot, while another
        slot's label on the same file gives the refused one the allowed
        bit and the allowed one a bit of its own
+   * - ``t3125-label-kfuncs``
+     - ``lsm/bpf_prog_load`` refuses a program that calls
+       ``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` or
+       ``bpf_inode_init_xattr()``, from a signed gen_loader loader and
+       from a hand-written loader that builds the program at run time,
+       counts ``LoadLabelKfunc``, and the load leaves no pin, archive or
+       event
 
 ``tpm`` (4)
 ~~~~~~~~~~~
@@ -1866,7 +1873,7 @@ The threats are those of :doc:`/security/threat-model`.
        ``t6109``, ``t6116``, ``t6119``, ``t6120``, ``t6121``,
        ``t6138``, ``t6159``
    * - T3 Tampering with shirudo's files and process
-     - ``t6001``, ``t6006``, ``t6007``, ``t6110``, ``t6111``,
+     - ``t3125``, ``t6001``, ``t6006``, ``t6007``, ``t6110``, ``t6111``,
        ``t6112``, ``t6114``, ``t6115``, ``t6118``, ``t6123``,
        ``t6124``, ``t6127``, ``t6129``, ``t6133``, ``t6134``,
        ``t6135``, ``t6136``, ``t6137``
