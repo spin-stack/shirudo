@@ -4,32 +4,87 @@
 #
 # t7129 -- a leave of a upatch tree takes only what that tree holds. A
 # leave record root binds over the bpm directory is refused where the
-# sync reads it, by a dry run that reads no other state first. After
-# t7125, on the tree it leaves the node on.
+# sync reads it, by a dry run that reads no other state first, and a
+# leave unloads the upatch the tree loaded but keeps one root loaded by
+# hand with the name and payload of the tree's earlier add. After t7125,
+# on the tree it leaves the node on.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
 target_guard
+command -v python3 >/dev/null 2>&1 || test_skip_all "no python3"
 
+FIXTURES=${SHIRUDO_TEST_FIXTURES_DIR:?target fixture directory is not set}
+MATCH=shirudo-test-tree-match
+SKIP=shirudo-test-tree-skip
+MATCH_PIN=/run/shirudo/bpffs/upatches/$MATCH/link
+SKIP_PIN=/run/shirudo/bpffs/upatches/$SKIP/link
+ARCHIVE=/var/lib/shirudo/upatches/$MATCH.upatch
 BPM=/var/lib/shirudo/bpm
+EVENTLOG=/var/lib/shirudo/eventlog
 WORK=$(mktemp -d)
+SERVED="$WORK/registry"
+REPO="$SERVED/shirudo/upatch-tree"
 
+for fixture in "$FIXTURES/bound-oci/shirudo/upatch-tree/manifests/next" \
+	"$SHIRUDO_TEST_KEY_FIXTURES/config-tree-bound-next.img" \
+	"$FIXTURES/$MATCH.upatch" "$FIXTURES/$MATCH.unload.upatch" \
+	./helper/test-oci-registry.py
+do
+	[ -s "$fixture" ] || test_skip_all "missing tree fixture: $fixture"
+done
 [ "$(tree_state_field tree_id)" = shirudo-test-bound ] ||
 	test_skip_all "the node does not follow the tree t7125 left it on"
+[ -e "$SKIP_PIN" ] || test_skip_all "the tree of t7125 has not loaded $SKIP"
+[ ! -e "$MATCH_PIN" ] || test_skip_all "$MATCH is loaded"
 
 cleanup()
 {
+	tree_registry_stop
+	[ ! -e "$MATCH_PIN" ] ||
+		"$SHIRUDO_BIN" upatch unload "$FIXTURES/$MATCH.unload.upatch" \
+			>/dev/null 2>&1 || true
 	rm -rf "$WORK"
 }
 trap cleanup EXIT
 
-# A record of a leave of the node's tree for another one, which parses.
+# The tree ID the archive records, or nothing.
+archive_tree()
+{
+	python3 -c '
+import os, sys
+try:
+    sys.stdout.write(os.getxattr(sys.argv[1],
+                                 "security.bpf.shirudo.tree").decode())
+except OSError:
+    pass
+' "$ARCHIVE"
+}
+
+# The eventlog's upatch records from line $1 on: the type, the name and
+# the reason.
+upatch_events_from() {
+	python3 - "$EVENTLOG" "$1" <<-'PY'
+	import json, sys
+	lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+	for line in lines[int(sys.argv[2]):]:
+	    r = json.loads(line)
+	    if "upatch" in r:
+	        print(r["type"], r["upatch"]["name"], r.get("reason", "-"))
+	PY
+}
+
+# A record of a leave of the node's tree for the next one, which parses.
 forge_leave() {
 	mkdir -p "$1" &&
 	root=$(printf '%064d' 0) &&
 	printf '{"schema":1,"tree_id":"shirudo-test-bound","generation":3,"last_seq":3,"projection_root":"%s","to":"shirudo-test-bound-next","join_generation":1,"join_manifest_digest":"sha256:%s","join_head_seq":1}' \
 		"$root" "$root" >"$1/tree-leaving.json"
 }
+
+cp -R "$FIXTURES/bound-oci" "$SERVED"
+cp "$REPO/manifests/next" "$REPO/manifests/bound"
+tree_registry_start "$SERVED" "$WORK"
 
 # The bind is made in a mount namespace of root's own. A dry run skips
 # the check for a pending package change, which would refuse the bind
@@ -45,6 +100,25 @@ test_expect_success 'a leave record bound over the bpm directory is refused' '
 	! grep -q "would finish leaving" "$WORK/forged.out" &&
 	[ "$(tree_state_field tree_id)" = shirudo-test-bound ] &&
 	[ ! -e "$BPM/tree-leaving.json" ]
+'
+
+# The tree's add of $MATCH is in its cache, and its delete unloaded it.
+test_expect_success 'a leave keeps what root loaded by hand' '
+	"$SHIRUDO_BIN" upatch load "$FIXTURES/$MATCH.upatch" >/dev/null 2>&1 &&
+	[ -z "$(archive_tree)" ] &&
+	before=$(wc -l <"$EVENTLOG") &&
+	tree_configure bound-next &&
+	tree_sync "$WORK/next.json" &&
+	[ "$(tree_state_field tree_id)" = shirudo-test-bound-next ] &&
+	[ "$(report_field last_seq <"$WORK/next.json")" = 1 ] &&
+	upatch_events_from "$before" >"$WORK/events" &&
+	cat >"$WORK/expected" <<-EOF &&
+	upatch_unload $SKIP tree_leave
+	upatch_load $SKIP -
+	EOF
+	diff -u "$WORK/expected" "$WORK/events" &&
+	[ -e "$MATCH_PIN" ] && [ -e "$ARCHIVE" ] && [ -z "$(archive_tree)" ] &&
+	[ -e "$SKIP_PIN" ]
 '
 
 test_done

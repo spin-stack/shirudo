@@ -714,7 +714,10 @@ the next sync reads ``upatch-tree.conf`` again. The sync then makes these steps,
    ``pending.json`` counts when the tree eventlog or this boot's eventlog
    records it; the cursor and the root are then the ones after it.
 #. It unloads every upatch the tree loaded that is still loaded as the
-   tree loaded it, in name order. Each unload is measured as an
+   tree loaded it, in name order: one whose archive records that tree's
+   ID (``security.bpf.shirudo.tree``). A upatch of the same name and
+   payload loaded by hand, or by another tree, stays. Each unload is
+   measured as an
    ``upatch_unload`` or a ``java_unload`` with the reason ``tree_leave``,
    before the detach, without an unload directive.
 #. It extends the register with a ``tree_leave`` event

@@ -145,6 +145,7 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-tree-segments config-tree-segments-other \
 	config-tree-segments-none config-tree-segments-named \
 	config-tree-empty config-tree-limit config-tree-bound \
+	config-tree-bound-next \
 	config-tree-scoped config-scope \
 	config-otel config-jsonl config-jsonl-bad config-interrupted config-end2end \
 	config-edge config-core config-assign \
@@ -205,6 +206,8 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 		# t7123 follows the tree that adds more upatches than a
 		# target holds, in the same registry.
 		config-tree-limit) reference=limit tree_id=shirudo-test-limit ;;
+		# t7129 leaves the tree of t7125 for another one there.
+		config-tree-bound-next) reference=bound tree_id=shirudo-test-bound-next ;;
 		esac
 		sed "s/@reference@/$reference/g" \
 			"$templates/upatch-tree.conf.in" \

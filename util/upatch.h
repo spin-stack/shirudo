@@ -342,16 +342,17 @@ int upatch_purge_check(const char *name);
 
 /*
  * Detach, unpin and unarchive the upatch name of this type and payload
- * without a directive, because the node leaves the upatch tree that
- * loaded it: 1 when the unload was measured, 0 when the name holds
- * another payload or none, which the tree did not load, or only an
- * archive of this payload, which goes without an unload, -errno on
- * failure, as when what the name holds cannot be read. What this boot's
- * records do not cover is undone first, as a load and an unload do it,
- * so that a leave stopped between an unload's event and its detach does
- * not measure that unload twice.
+ * without a directive, because the node leaves the upatch tree with ID
+ * tree that loaded it: 1 when the unload was measured, 0 when the name
+ * holds another payload or none, or an archive that records another tree
+ * or none, which the tree did not load, or only an archive of this
+ * payload, which goes without an unload, -errno on failure, as when what
+ * the name holds cannot be read. What this boot's records do not cover
+ * is undone first, as a load and an unload do it, so that a leave
+ * stopped between an unload's event and its detach does not measure that
+ * unload twice.
  */
-int upatch_leave(const char *name, __u32 type,
+int upatch_leave(const char *tree, const char *name, __u32 type,
 		 const __u8 payload[UPATCH_PAYLOAD_HASH_LEN]);
 
 #endif /* SHIRUDO_UTIL_UPATCH_H */
