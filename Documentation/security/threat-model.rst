@@ -1894,7 +1894,10 @@ calls in kernel context, in the shirudo task that ``lsm/bpf_map``
 admits. Of the routes to a descriptor, ``bpf_sys_bpf()`` offers it only
 ``BPF_MAP_GET_FD_BY_ID``, and ``lsm/bpf`` refuses that command from
 kernel context (``ObjGet``). A upatch, an imported one included, opens
-no map by id, shirudo's policy maps among them.
+no map by id, shirudo's policy maps among them. It reaches every map
+whose descriptor the process holds, so while a loader runs, at a load
+and at boot restore, shirudo holds no map but the loader's own and the
+task, socket and slot maps of its signer's slot.
 
 The boundary is the command interface: root can run the runtime binary,
 and an export by ``shirudo upatch map`` drains a serializer unless
@@ -1907,7 +1910,7 @@ and an export by ``shirudo upatch map`` drains a serializer unless
 :Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open``
 :Refusal: ``EACCES`` from ``bpf()`` and from opening a pin
 :Counters: ``ObjGet``, ``MapFdWrite``, ``MapWrite``, ``ProgRun``
-:Tests: ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
+:Tests: ``t5110``, ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
 :Residual: :ref:`R2 <tm-r2>`
 
 .. _tm-t14:

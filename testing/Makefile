@@ -114,6 +114,7 @@ TEST_VM_BUNDLE_SOURCES := $(sort $(wildcard \
 	$(ROOT)/testing/fixtures/*.h \
 	$(ROOT)/testing/fixtures/policy-labels/* \
 	$(ROOT)/testing/fixtures/policy-exec-graph/* \
+	$(ROOT)/testing/fixtures/policy-fds/* \
 	$(ROOT)/testing/fixtures/policy-unsandbox/* \
 	$(ROOT)/testing/fixtures/app-sandbox/* \
 	$(ROOT)/upatches/app-sandbox/*.c $(ROOT)/upatches/app-sandbox/*.py \

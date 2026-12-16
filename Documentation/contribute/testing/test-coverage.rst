@@ -753,6 +753,12 @@ signed config image.
        and ``status`` lists both as not restored under
        ``BinariesCovered`` with the verdict ``degraded``; the unload
        directive of one and a load of the other take their entries away
+   * - ``t5110-loader-policy-fds``
+     - In ``functional/image-reboot/``, with ``t5106``. A loader holds
+       no map descriptor but its own and its signer's slot's task,
+       socket and slot maps, at a load and at the next boot's restore:
+       no other slot's map, no outer map of the slots and no map of the
+       seal
 
 ``tamperproof`` (6)
 ~~~~~~~~~~~~~~~~~~~
@@ -2081,7 +2087,8 @@ Coverage by area
        ``kernel_build_id``, ``kernel_release``
    * - Policy labels
      - upatch labels and Beefile serialization: ``t3109``, ``t7006``.
-       Labels at boot restore: ``t5108``. A labeled file without its
+       Labels at boot restore: ``t5108``. The maps a loader of a
+       slot reaches: ``t5110``. A labeled file without its
        label in ``status``: ``t3122``. Unauthorized policy-xattr
        changes: ``t6111``. Task and socket inheritance: ``t6141``,
        ``t6142``. Unit: ``upatch_files``
