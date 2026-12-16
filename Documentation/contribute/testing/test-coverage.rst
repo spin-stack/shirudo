@@ -789,7 +789,9 @@ unit tests offline with the pinned Rust toolchain.
      - Key and repository changes require a signed config
    * - ``t5104-verity-revocation``
      - Signed revocation unlinks the signer and purges its measured
-       tracing and XDP upatches and their archives
+       tracing and XDP upatches and their archives; under a mount over
+       an archive or the archive directory it is refused, and the upatch
+       of the same name another key signed stays loaded
    * - ``t5105-verity-interruption``
      - An interruption after measurement blocks changes and attestation
    * - ``t5106-verity-revocation-boot``
