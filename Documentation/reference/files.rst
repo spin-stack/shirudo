@@ -134,6 +134,13 @@ the label as foreign. In the initrd, ``init`` binds
      - ``0644``
      - Archive of every loaded upatch, restored by ``init`` at boot.
        ``upatch unload`` and a revocation purge remove it.
+   * - ``upatches/<name>.upatch.held``
+     - ``init``
+     - ``0644``
+     - The archive of a upatch a tree loaded, renamed by boot restore
+       when it did not find a uprobe target as built. The next
+       ``bpm tree sync`` of the tree recorded on it loads it again, and
+       otherwise only that tree's delete removes it.
    * - ``eventlog``
      - measuring commands
      - ``0600``
@@ -177,8 +184,8 @@ the label as foreign. In the initrd, ``init`` binds
      - ``0600``
      - Tree cursor: tree id, last sequence number and projection root,
        the generation, manifest digest and head of the publication
-       the target last accepted, and the repository and reference it
-       last synced the tree from.
+       the target last accepted, the repository and reference it last
+       synced the tree from, and the upatches its applied adds hold.
    * - ``bpm/upatch-tree/tree-eventlog``
      - ``bpm tree sync``
      - ``0600``
@@ -523,9 +530,11 @@ Extended attributes
      - The archive ``/var/lib/shirudo/upatches/<name>.upatch`` of a
        upatch that ``bpm tree sync`` loaded.
      - The ID of the tree whose ``add`` loaded the upatch, or took it
-       over loaded with the same payload, without a terminator. Read by
-       ``upatch unload``, which unloads the upatch only as a delete of
-       that tree (``tree_bound``). The seal refuses setting or removing
+       over loaded with the same payload, without a terminator. It stays
+       on the archive boot restore holds as ``<name>.upatch.held``. Read
+       by ``upatch unload``, which unloads the upatch only as a delete of
+       that tree, and by ``upatch load``, which loads over it only that
+       tree's add (``tree_bound``). The seal refuses setting or removing
        it to a task without runtime authority (``SealXattr``).
    * - ``security.bpf.shirudo.probed``
      - Each ``upatches/<bpffs-name>/`` directory of a upatch with a

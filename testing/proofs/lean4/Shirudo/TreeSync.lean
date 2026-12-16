@@ -20,7 +20,10 @@ end it writes the state again, for the cursor a run of unmatched operations
 moved.
 
 The model tracks the tree cursor and both logs, with the pending record
-and the TPM. It leaves per-upatch status files out. A sync is the list of
+and the TPM. It leaves per-upatch status files out, and the `adds` that
+`state.json` carries beside the cursor: the same atomic state write
+sets an applied add's name and drops an applied delete's, and they
+decide only which held archive a later sync loads again. A sync is the list of
 writes it makes to the modeled state, each atomic, and a crash or a refusal
 leaves the writes before it. Root picks every input: any publication the
 node's key signed, in any manifest a registry wraps it in, the selector's
