@@ -5,6 +5,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#include "../../include/shirudo/enforcement.h"
 #include "../../include/shirudo/misc.h"
 
 #include <errno.h>
@@ -238,13 +239,19 @@ static int socket_inheritance(const char *script, __u64 extra)
 	return !WIFEXITED(status) || WEXITSTATUS(status);
 }
 
-static int set_policy(const char *path, const char *text)
+/* The label of path, one __u64 for each slot from slot 0 on. */
+static int set_policy(const char *path, int nr_slots, char **texts)
 {
-	__u64 value;
+	__u64 value[POLICY_SLOTS];
 
-	if (parse_policy(text, &value))
+	if (nr_slots > POLICY_SLOTS)
 		return 2;
-	return setxattr(path, XATTR_POLICY, &value, sizeof(value), 0) ? 1 : 0;
+	for (int i = 0; i < nr_slots; i++) {
+		if (parse_policy(texts[i], &value[i]))
+			return 2;
+	}
+	return setxattr(path, XATTR_POLICY, value,
+			(size_t)nr_slots * sizeof(value[0]), 0) ? 1 : 0;
 }
 
 static int remove_policy(const char *path)
@@ -410,8 +417,8 @@ int main(int argc, char **argv)
 		printf("%lu\n", getauxval(AT_SECURE));
 		return 0;
 	}
-	if (argc == 4 && !strcmp(argv[1], "set-policy"))
-		return set_policy(argv[2], argv[3]);
+	if (argc >= 4 && !strcmp(argv[1], "set-policy"))
+		return set_policy(argv[2], argc - 3, argv + 3);
 	if (argc == 3 && !strcmp(argv[1], "remove-policy"))
 		return remove_policy(argv[2]);
 	if (argc >= 2 && !strcmp(argv[1], "check-policy"))
