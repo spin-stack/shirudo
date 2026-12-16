@@ -25,7 +25,7 @@ void hex_encode(const __u8 *in, size_t n, char *out)
 
 char *hex_alloc(const void *in, size_t n)
 {
-	char *out = xmalloc(size_add(size_mul(n, 2), 1));
+	char *out = xmalloc(size_mul(n, 2));
 
 	if (out)
 		hex_encode(in, n, out);
