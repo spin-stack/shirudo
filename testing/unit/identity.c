@@ -3,13 +3,16 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/bpf.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "identity.h"
+#include "paths.h"
 #include "unit.h"
+#include <shirudo/enforcement.h>
 #include <shirudo/pin_grant.h>
 
 static void kernel_name_is_the_start_of_a_long_one(void)
@@ -87,12 +90,33 @@ static void unlink_grant_only_covers_one_directory(void)
 	EXPECT_EQ(pin_grant_delete(selected, selected, upatches, root, true), PIN_GRANT_CONSUME);
 }
 
+/* The name of each map of the last slot fits what the kernel keeps. */
+static void slot_maps_have_a_pin_and_a_name_per_slot(void)
+{
+	char pin[PATH_MAX], name[BPF_OBJ_NAME_LEN];
+
+	ASSERT_EQ(policy_slot_pin(pin, sizeof(pin), 7, POLICY_SLOT_ID), 0);
+	EXPECT_STREQ(pin, POLICY_SLOT_PIN "_7");
+	ASSERT_EQ(policy_slot_pin(pin, sizeof(pin), 0, POLICY_SLOT_SOCKET), 0);
+	EXPECT_STREQ(pin, SOCKET_POLICY_PIN "_0");
+	for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+		ASSERT_EQ(policy_slot_map_name(name, sizeof(name),
+					       POLICY_SLOTS - 1, m), 0);
+		EXPECT_EQ(policy_slot_pin(pin, sizeof(pin), POLICY_SLOTS, m),
+			  -EINVAL);
+		EXPECT_EQ(policy_slot_map_name(name, sizeof(name),
+					       POLICY_SLOTS, m), -EINVAL);
+	}
+	EXPECT_STREQ(name, "policy_slot_31");
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(unlink_grant_only_covers_one_directory),
 	UNIT_CASE(state_root_requires_the_recorded_directory),
 	UNIT_CASE(kernel_name_is_the_start_of_a_long_one),
 	UNIT_CASE(short_name_is_the_whole_one),
 	UNIT_CASE(unterminated_name_matches_nothing),
+	UNIT_CASE(slot_maps_have_a_pin_and_a_name_per_slot),
 	{}
 };
 

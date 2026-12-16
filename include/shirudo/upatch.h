@@ -96,7 +96,7 @@ enum upatch_section_tag {
 };
 
 #define UPATCH_POLICY_LABELS_MAGIC	0x4c504853u	/* "SHPL" le */
-#define UPATCH_POLICY_LABELS_VERSION	1u
+#define UPATCH_POLICY_LABELS_VERSION	2u
 #define UPATCH_MAPS_MAX			64u
 #define UPATCH_POLICY_NAME_MAX		64u
 #define UPATCH_POLICY_PATH_MAX		4096u
@@ -109,6 +109,7 @@ struct upatch_policy_label_header {
 	__le32	count;
 	__le32	policy_map_idx;
 	__le32	socket_policy_map_idx;
+	__le32	slot_map_idx;
 };
 
 struct upatch_policy_label_entry {
@@ -117,7 +118,7 @@ struct upatch_policy_label_entry {
 	char	path[UPATCH_POLICY_PATH_MAX];
 };
 
-BUILD_BUG_ON(sizeof(struct upatch_policy_label_header) != 20);
+BUILD_BUG_ON(sizeof(struct upatch_policy_label_header) != 24);
 BUILD_BUG_ON(sizeof(struct upatch_policy_label_entry) != 4168);
 
 #define UPATCH_CONFIG_MAGIC		0x47464355u	/* "UCFG" le */

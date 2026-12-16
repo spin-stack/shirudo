@@ -367,7 +367,8 @@ static int expect_policy_labels(const struct upatch *u)
 	    le32_to_cpu(header.version) != UPATCH_POLICY_LABELS_VERSION ||
 	    le32_to_cpu(header.count) != count ||
 	    le32_to_cpu(header.policy_map_idx) != 0 ||
-	    le32_to_cpu(header.socket_policy_map_idx) != 1)
+	    le32_to_cpu(header.socket_policy_map_idx) != 1 ||
+	    le32_to_cpu(header.slot_map_idx) != 2)
 		return fail("policy label header mismatch");
 	cursor = raw + sizeof(header);
 	for (size_t i = 0; i < count; i++) {

@@ -131,6 +131,7 @@
 #define SEAL_SOCKET_POST_CREATE_PIN \
 	BPFFS_DIR "/seal_socket_post_create_link"
 #define SOCKET_POLICY_PIN	BPFFS_DIR "/socket_policy"
+#define POLICY_SLOT_PIN		BPFFS_DIR "/policy_slot"
 
 #define RUNTIME_DIR		RUN_DIR "/runtime"
 #define CONFIG_IMAGE_DIR		RUN_DIR "/config"

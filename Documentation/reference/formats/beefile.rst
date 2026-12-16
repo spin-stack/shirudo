@@ -416,10 +416,21 @@ slot as well. A task or a socket without storage in those maps has no
 bits: the seal creates it only for a task a labeled exec gave bits, and
 carries only the bits labels give across exec, fork and socket
 creation. The BPF source must declare the map ABI, normally by
-including ``policy.h`` after ``vmlinux.h`` and the libbpf headers. It also brings
-``XATTR_POLICY``, the name of the xattr, for a program that reads it.
-The header is installed beside the shirudo BPF headers. Declaring the
-maps without policy tables leaves them as ordinary upatch-owned maps.
+including ``policy.h`` after ``vmlinux.h`` and the libbpf headers. The
+header is installed beside the shirudo BPF headers. Declaring the maps
+without policy tables leaves them as ordinary upatch-owned maps.
+
+The load also binds ``shirudo_policy_slot``, a one-element array that
+holds the number of the signer's slot and marks it bound. shirudo writes it from the
+signer's scope and freezes it, and the kernel refuses a program that
+writes it (``BPF_F_RDONLY_PROG``). A program reads a file's bits in its
+slot with ``shirudo_file_policy(file, &bits)`` from ``policy.h``, in a
+sleepable hook: 0 with the bits, which are 0 for a file without a
+label or labeled in other slots alone, or ``-EACCES`` for a label the
+seal refuses an exec of. A upatch without policy tables has an
+unbound copy of the map, and the reader refuses with ``-EACCES``. The label holds one ``__u64`` per slot, and a
+program that reads ``XATTR_POLICY`` itself takes another signer's bits
+as its own outside slot 0.
 
 Signed BPF programs can write the maps, so enforcement programs must
 treat them as read-only by contract. Root can give its own processes
