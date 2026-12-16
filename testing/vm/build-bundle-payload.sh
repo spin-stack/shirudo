@@ -575,7 +575,8 @@ build_tree_limit()
 # node's tree was forked from at seq 1, under the same tree ID, which
 # deletes it at seq 2. Each publication is a manifest named for it. t7126
 # takes held-1, which adds shirudo-test-uprobe-root, then held-2, which
-# deletes it, in a VM of its own.
+# deletes it, in a VM of its own. t7129 has the node leave its own tree
+# for next, a third tree that adds shirudo-test-tree-skip alone.
 build_tree_bound_registry()
 {
 	local registry="$TMP_DIR/fixtures/bound-oci"
@@ -656,6 +657,7 @@ publications = {
     "source": ("shirudo-test-bound", 9, deleted),
     "held-1": ("shirudo-test-bound", 1, held[:1]),
     "held-2": ("shirudo-test-bound", 2, held),
+    "next": ("shirudo-test-bound-next", 1, [operation(1, "add", SKIP, other)]),
 }
 for name, (tree_id, generation, operations) in publications.items():
     write(payloads.with_name(payloads.name + "-" + name + ".json"),
@@ -665,7 +667,7 @@ for name, (tree_id, generation, operations) in publications.items():
                    "head": {"seq": operations[-1]["seq"]}}))
 PY
 
-	for name in own-1 own-2 own-3 other source held-1 held-2; do
+	for name in own-1 own-2 own-3 other source held-1 held-2 next; do
 		openssl cms -sign -binary -md sha512 \
 			-in "$payloads-$name.json" \
 			-signer "$FIXTURE_WORK/trusted/cert.der" \
@@ -694,7 +696,7 @@ def write(path, body):
 empty_config = b"{}"
 write(repo / "blobs" / digest(empty_config), empty_config)
 for name in ("own-1", "own-2", "own-3", "other", "source", "held-1",
-             "held-2"):
+             "held-2", "next"):
     stem = payloads.name + "-" + name
     document = payloads.with_name(stem + ".json").read_bytes()
     signature = payloads.with_name(stem + ".sig").read_bytes()
