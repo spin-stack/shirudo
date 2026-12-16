@@ -5478,6 +5478,15 @@ int upatch_purge_check(const char *name)
 	lock = eventlog_lock();
 	if (lock < 0)
 		return lock;
+	/*
+	 * Pins a stopped load left record no payload the purge can match to
+	 * the archive, and would fail it after the key is gone.
+	 */
+	ret = undo_unmeasured(NULL, "purge", NULL);
+	if (ret) {
+		eventlog_unlock(lock);
+		return ret;
+	}
 	dir = upatch_archives_open(false);
 	ret = dir < 0 ? dir : purge_archive_open(dir, name, &u);
 	if (!ret) {

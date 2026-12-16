@@ -2507,15 +2507,17 @@ R13 Revocation reaches a target only through a config
    root that does not resolve fails it too, where the scan would
    otherwise find no archive to purge. The purge detaches what runs
    under a name only when it is the payload of the archive whose signer
-   it checked. Pins of another payload fail the purge with nothing
-   changed; a Java jar that is missing or another leaves the archive to
-   go alone. The jar is read by path (R22). An archive that does not parse, is filed under another name than it
-   signs or carries no signer cannot be purged by key, so an activation
-   with revocation records checks every archive first, before it extends
-   the config PCR and again before it unlinks the first key, and refuses
-   without changing anything while one is there. An error that the check
-   could not foresee still fails the purge part-way, and the activation
-   stays pending. A boot activation does not make that check: it enrolls
+   it checked. The check first undoes the pins a stopped load left, as
+   every upatch command does, so pins of another payload fail the purge
+   only when they appear after it, with nothing changed; a Java jar that
+   is missing or another leaves the archive to go alone. The jar is read
+   by path (R22). An archive that does not parse, is filed under another
+   name than it signs or carries no signer cannot be purged by key, so
+   an activation with revocation records checks every archive first,
+   before it extends the config PCR and again before it unlinks the
+   first key, and refuses without changing anything while one is there.
+   An error that the check could not foresee still fails the purge
+   part-way, and the activation stays pending. A boot activation does not make that check: it enrolls
    no revoked key, so nothing such a key signed passes the signature
    check of a restore, and an archive the purge cannot attribute is left
    for the restore to ignore as long as nothing runs under its name. A
