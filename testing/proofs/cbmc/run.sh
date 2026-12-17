@@ -106,14 +106,32 @@ wanted() {
 }
 
 # One CBMC run; a function CBMC has no body for returns anything, which
-# proves nothing about the code that calls it.
+# proves nothing about the code that calls it. A built-in library model
+# that does not parse, as a C library's macro can make one, leaves its
+# function without a body too, and the run goes on to a formula that can
+# outgrow any memory limit: the run stops as soon as CBMC reports it.
 prove() {
 	log=$1
 	shift
 	# shellcheck disable=SC2086
 	cbmc --function harness $includes -D_GNU_SOURCE $checks "$@" \
-		$verbose >"$log" 2>&1 &&
+		$verbose >"$log" 2>&1 &
+	pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		if model_broken "$log"; then
+			kill "$pid" 2>/dev/null
+			wait "$pid"
+			return 1
+		fi
+		sleep 0.2
+	done
+	wait "$pid" && ! model_broken "$log" &&
 		! grep -q 'no body for function' "$log"
+}
+
+model_broken() {
+	grep '^file <builtin-library-[^>]*> line [0-9]*: ' "$1" |
+		grep -qv 'warning'
 }
 
 # One CBMC run that lists each assertion of the harness files with
@@ -264,7 +282,7 @@ while read -r name opts; do
 	if [ -n "$verbose" ]; then
 		cat "$log"
 	else
-		grep -E 'FAILURE|ERROR|error:|no body for function|out of memory' \
+		grep -E 'FAILURE|ERROR|error|no body for function|out of memory' \
 			"$log" | head -20 | sed 's/^/        /'
 	fi
 done <"$work/list"

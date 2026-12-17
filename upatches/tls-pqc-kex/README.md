@@ -188,7 +188,10 @@ a selector for the nodes that run this build of libssl, as
 
 The constants of another build of OpenSSL 3.5 on x86-64 come from its
 debug symbols, which a distribution serves by build ID, Ubuntu at
-`https://debuginfod.ubuntu.com/buildid/<build ID>/debuginfo`:
+`https://debuginfod.ubuntu.com/buildid/<build ID>/debuginfo`. Until
+debuginfod has a new build, Launchpad serves them in
+`libssl3t64-dbgsym_<version>_amd64.ddeb`, as
+`usr/lib/debug/.build-id/<first two>/<rest>.debug`:
 
 ```sh
 nm libssl.debug | grep -E ' (ssl_security_default_callback|ossl_statem_fatal)$'
