@@ -213,6 +213,7 @@ void BPF_PROG(shirudo_seal_bprm_committed_creds,
 	struct policy_slots *slots;
 	struct task_policy *policy;
 	__u32 mask;
+	int i;
 
 	bpf_task_storage_delete(&shirudo_unlink_grant, task);
 	slots = bpf_task_storage_get(&seal_policy_slots, task, NULL, 0);
@@ -220,7 +221,7 @@ void BPF_PROG(shirudo_seal_bprm_committed_creds,
 		mask = slots->active | slots->candidate;
 		slots->active = 0;
 		slots->candidate = 0;
-		for (__u32 i = 0; i < POLICY_SLOTS; i++) {
+		bpf_for(i, 0, POLICY_SLOTS) {
 			if (!(mask & (1U << i)))
 				continue;
 			policy = policy_slot_task(i, task, 0);
@@ -249,6 +250,7 @@ static __always_inline int seal_policy_inherit(struct task_struct *parent,
 	struct task_policy *parent_policy, *policy;
 	struct policy_slots *parent_slots, *slots;
 	__u32 mask;
+	int i;
 
 	parent_slots = bpf_task_storage_get(&seal_policy_slots, parent, NULL, 0);
 	if (!parent_slots || !parent_slots->active)
@@ -258,7 +260,7 @@ static __always_inline int seal_policy_inherit(struct task_struct *parent,
 				     BPF_LOCAL_STORAGE_GET_F_CREATE);
 	if (!slots)
 		return -ENOMEM;
-	for (__u32 i = 0; i < POLICY_SLOTS; i++) {
+	bpf_for(i, 0, POLICY_SLOTS) {
 		if (!(mask & (1U << i)))
 			continue;
 		parent_policy = policy_slot_task(i, parent, 0);
@@ -762,6 +764,7 @@ int BPF_PROG(shirudo_seal_socket_post_create, struct socket *sock, int family,
 	__u64 active;
 	void *map;
 	__u32 mask;
+	int i;
 
 	if (ret)
 		return ret;
@@ -774,7 +777,7 @@ int BPF_PROG(shirudo_seal_socket_post_create, struct socket *sock, int family,
 	if (!sk)
 		return -ENOMEM;
 	mask = slots->active;
-	for (__u32 i = 0; i < POLICY_SLOTS; i++) {
+	bpf_for(i, 0, POLICY_SLOTS) {
 		if (!(mask & (1U << i)))
 			continue;
 		policy = policy_slot_task(i, task, 0);
@@ -812,6 +815,7 @@ int BPF_PROG(shirudo_seal_bprm_creds_for_exec, struct linux_binprm *bprm,
 	struct policy_slots *slots;
 	struct task_policy *policy;
 	__u32 mask;
+	int i;
 
 	if (ret)
 		return ret;
@@ -821,7 +825,7 @@ int BPF_PROG(shirudo_seal_bprm_creds_for_exec, struct linux_binprm *bprm,
 	/* A failed exec left its candidates: they start over too. */
 	mask = slots->active | slots->candidate;
 	slots->candidate = slots->active;
-	for (__u32 i = 0; i < POLICY_SLOTS; i++) {
+	bpf_for(i, 0, POLICY_SLOTS) {
 		if (!(mask & (1U << i)))
 			continue;
 		policy = policy_slot_task(i, task, 0);
@@ -843,8 +847,11 @@ static __always_inline int seal_policy_candidate(struct task_struct *task,
 	struct task_policy *policy;
 
 	void *map;
+	int i;
 
-	for (__u32 i = 0; i < POLICY_SLOTS && i < n_slots; i++) {
+	bpf_for(i, 0, POLICY_SLOTS) {
+		if ((__u32)i >= n_slots)
+			break;
 		if (!label[i])
 			continue;
 		map = bpf_map_lookup_elem(&shirudo_task_slots, &i);
