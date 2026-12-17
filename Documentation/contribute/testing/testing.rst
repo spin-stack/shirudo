@@ -490,6 +490,10 @@ it too.
 
       $ sh .github/scripts/msan-tests.sh 60
 
+   Every target first runs the inputs of its seed corpus once. Target
+   names after the seconds fuzz only those targets, and 0 seconds fuzzes
+   none.
+
 Both need clang 23 with its MemorySanitizer and libFuzzer runtimes.
 ``SANITIZE=memory`` instruments the vendored libbpf as well. The suite
 leaves out the decoder's unit tests and fuzz target: LuaJIT's
@@ -529,9 +533,12 @@ runner.
    ``<target>`` is the name of ``testing/fuzz/fuzz-<target>.c``, such as
    ``json``.
 
-``FUZZERS`` names the targets ``make -C testing fuzz`` runs, all of them
-by default, and ``FUZZ_JOBS`` how many run at a time, one per CPU by
-default. The targets are built under the sanitizers ``SANITIZE`` names,
+``FUZZERS`` names the targets ``make -C testing fuzz`` builds and runs,
+all of them by default, and ``FUZZ_JOBS`` how many run at a time, one
+per CPU by default. ``FUZZ_SECONDS=0`` runs each target on the inputs
+of its corpora once and stops, which checks that none of them crashes
+the current code. The build writes ``testing/fuzz/fuzz-<target>.d``
+beside each target, listing the files its sources read. The targets are built under the sanitizers ``SANITIZE`` names,
 ASan and UBSan without it. A crash fails the run and leaves its input in
 ``testing/fuzz/crash-<target>-*``.
 
@@ -1778,6 +1785,20 @@ An empty filter selects everything; invalid expressions fail with status
 2. ``-t`` overrides ``TEST_FILTER``. For unit tests, the filter selects
 suite executable names. Filtering preserves order and does not add
 prerequisite scripts or skip the normal build and VM setup.
+
+:src:`testing/run-tests.sh` runs one script per CPU at a time, and
+prints each script's output once it has finished, in the order the
+scripts would run one after another. Pass ``-j <n>``, or set
+``TEST_JOBS`` with make, to run ``n`` at a time; ``-j 1`` streams the
+output as each script runs. A script that listens takes its port from
+the kernel, and writes only to a directory of its own, so that it can
+run beside any other. Target tests run in the test VM one after
+another:
+
+.. code-block:: console
+
+   $ testing/run-tests.sh -j 1 functional/build
+   $ make tests VM=0 TEST_JOBS=4
 
 .. _testing-backend:
 
