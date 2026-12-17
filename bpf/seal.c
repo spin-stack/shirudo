@@ -10,7 +10,10 @@
  * this scratch private across CPU migration; stack or shared globals do not.
  */
 struct seal_scratch {
-	char	target[LABEL_LEN];
+	union {
+		char	target[LABEL_LEN];
+		__u64	policy[POLICY_SLOTS];	/* a policy label, per slot */
+	};
 };
 
 struct {
@@ -37,6 +40,23 @@ struct {
 	__type(key, int);
 	__type(value, struct seal_dir_mark);
 } seal_dir_marks SEC(".maps");
+
+/*
+ * The slots that hold policy bits for a task, which no upatch binds: a
+ * publisher can write its own slot's state, never which slots the seal
+ * carries across exec, fork and socket creation.
+ */
+struct policy_slots {
+	__u32	active;
+	__u32	candidate;
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_TASK_STORAGE);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, int);
+	__type(value, struct policy_slots);
+} seal_policy_slots SEC(".maps");
 
 int bpf_get_dentry_xattr(struct dentry *dentry, const char *name__str,
 			 struct bpf_dynptr *value_p) __ksym;
@@ -148,6 +168,14 @@ seal_scratch_get(struct task_struct *task)
 				    BPF_LOCAL_STORAGE_GET_F_CREATE);
 }
 
+static __always_inline struct task_policy *
+policy_slot_task(__u32 slot, struct task_struct *task, __u64 flags)
+{
+	void *map = bpf_map_lookup_elem(&shirudo_task_slots, &slot);
+
+	return map ? bpf_task_storage_get(map, task, NULL, flags) : NULL;
+}
+
 static __always_inline bool seal_is_dir(struct inode *inode)
 {
 	return (BPF_CORE_READ(inode, i_mode) & S_IFMT) == S_IFDIR;
@@ -182,13 +210,28 @@ void BPF_PROG(shirudo_seal_bprm_committed_creds,
 {
 	struct task_struct *task = bpf_get_current_task_btf();
 	struct task_authority *authority;
+	struct policy_slots *slots;
 	struct task_policy *policy;
+	__u32 mask;
+	int i;
 
 	bpf_task_storage_delete(&shirudo_unlink_grant, task);
-	policy = bpf_task_storage_get(&shirudo_task_policy, task, NULL, 0);
-	if (policy) {
-		policy->active = policy->candidate;
-		policy->candidate = 0;
+	slots = bpf_task_storage_get(&seal_policy_slots, task, NULL, 0);
+	if (slots) {
+		mask = slots->active | slots->candidate;
+		slots->active = 0;
+		slots->candidate = 0;
+		bpf_for(i, 0, POLICY_SLOTS) {
+			if (!(mask & (1U << i)))
+				continue;
+			policy = policy_slot_task(i, task, 0);
+			if (!policy)
+				continue;
+			policy->active = policy->candidate;
+			policy->candidate = 0;
+			if (policy->active)
+				slots->active |= 1U << i;
+		}
 	}
 	authority = bpf_task_storage_get(&shirudo_tasks, task, NULL, 0);
 	if (!authority)
@@ -200,27 +243,52 @@ void BPF_PROG(shirudo_seal_bprm_committed_creds,
 	authority->candidate_trusted = 0;
 }
 
+/* A child starts with the active bits of every slot of its parent. */
+static __always_inline int seal_policy_inherit(struct task_struct *parent,
+					       struct task_struct *child)
+{
+	struct task_policy *parent_policy, *policy;
+	struct policy_slots *parent_slots, *slots;
+	__u32 mask;
+	int i;
+
+	parent_slots = bpf_task_storage_get(&seal_policy_slots, parent, NULL, 0);
+	if (!parent_slots || !parent_slots->active)
+		return 0;
+	mask = parent_slots->active;
+	slots = bpf_task_storage_get(&seal_policy_slots, child, NULL,
+				     BPF_LOCAL_STORAGE_GET_F_CREATE);
+	if (!slots)
+		return -ENOMEM;
+	bpf_for(i, 0, POLICY_SLOTS) {
+		if (!(mask & (1U << i)))
+			continue;
+		parent_policy = policy_slot_task(i, parent, 0);
+		if (!parent_policy || !parent_policy->active)
+			continue;
+		policy = policy_slot_task(i, child,
+					  BPF_LOCAL_STORAGE_GET_F_CREATE);
+		if (!policy)
+			return -ENOMEM;
+		policy->active = parent_policy->active;
+		slots->active |= 1U << i;
+	}
+	return 0;
+}
+
 SEC("lsm/task_alloc")
 int BPF_PROG(shirudo_seal_task_alloc, struct task_struct *child,
 	     __u64 clone_flags, int ret)
 {
 	struct task_struct *parent = bpf_get_current_task_btf();
 	struct task_authority *parent_authority;
-	struct task_policy *parent_policy;
 	struct task_authority *authority;
-	struct task_policy *policy;
 
 	if (ret)
 		return ret;
-	parent_policy = bpf_task_storage_get(&shirudo_task_policy, parent,
-					     NULL, 0);
-	if (parent_policy && parent_policy->active) {
-		policy = bpf_task_storage_get(&shirudo_task_policy, child, NULL,
-					      BPF_LOCAL_STORAGE_GET_F_CREATE);
-		if (!policy)
-			return -ENOMEM;
-		policy->active = parent_policy->active;
-	}
+	ret = seal_policy_inherit(parent, child);
+	if (ret)
+		return ret;
 	parent_authority = bpf_task_storage_get(&shirudo_tasks, parent,
 						NULL, 0);
 	if (!parent_authority || !parent_authority->trusted)
@@ -690,24 +758,39 @@ int BPF_PROG(shirudo_seal_socket_post_create, struct socket *sock, int family,
 	     int type, int protocol, int kern, int ret)
 {
 	struct task_struct *task = bpf_get_current_task_btf();
+	struct policy_slots *slots;
 	struct task_policy *policy;
 	struct sock *sk;
 	__u64 active;
+	void *map;
+	__u32 mask;
+	int i;
 
 	if (ret)
 		return ret;
 	if (!sock)
 		return -ENOMEM;
-	policy = bpf_task_storage_get(&shirudo_task_policy, task, NULL, 0);
-	if (!policy || !policy->active)
+	slots = bpf_task_storage_get(&seal_policy_slots, task, NULL, 0);
+	if (!slots || !slots->active)
 		return 0;
 	sk = sock->sk;
 	if (!sk)
 		return -ENOMEM;
-	active = policy->active;
-	if (!bpf_sk_storage_get(&shirudo_sock_policy, sk, &active,
-				BPF_LOCAL_STORAGE_GET_F_CREATE))
-		return -ENOMEM;
+	mask = slots->active;
+	bpf_for(i, 0, POLICY_SLOTS) {
+		if (!(mask & (1U << i)))
+			continue;
+		policy = policy_slot_task(i, task, 0);
+		if (!policy || !policy->active)
+			continue;
+		map = bpf_map_lookup_elem(&shirudo_sock_slots, &i);
+		if (!map)
+			continue;
+		active = policy->active;
+		if (!bpf_sk_storage_get(map, sk, &active,
+					BPF_LOCAL_STORAGE_GET_F_CREATE))
+			return -ENOMEM;
+	}
 	return 0;
 }
 
@@ -729,15 +812,64 @@ int BPF_PROG(shirudo_seal_bprm_creds_for_exec, struct linux_binprm *bprm,
 	     int ret)
 {
 	struct task_struct *task = bpf_get_current_task_btf();
+	struct policy_slots *slots;
 	struct task_policy *policy;
+	__u32 mask;
+	int i;
 
 	if (ret)
 		return ret;
-	policy = bpf_task_storage_get(&shirudo_task_policy, task, NULL,
-				      BPF_LOCAL_STORAGE_GET_F_CREATE);
-	if (!policy)
-		return -ENOMEM;
-	policy->candidate = policy->active;
+	slots = bpf_task_storage_get(&seal_policy_slots, task, NULL, 0);
+	if (!slots)
+		return 0;
+	/* A failed exec left its candidates: they start over too. */
+	mask = slots->active | slots->candidate;
+	slots->candidate = slots->active;
+	bpf_for(i, 0, POLICY_SLOTS) {
+		if (!(mask & (1U << i)))
+			continue;
+		policy = policy_slot_task(i, task, 0);
+		if (policy)
+			policy->candidate = policy->active;
+	}
+	return 0;
+}
+
+/*
+ * OR a policy label's bits, one __u64 per slot, into the candidates of
+ * the slots that have maps this boot. A slot without them has no reader.
+ */
+static __always_inline int seal_policy_candidate(struct task_struct *task,
+						 const __u64 *label,
+						 __u32 n_slots)
+{
+	struct policy_slots *slots = NULL;
+	struct task_policy *policy;
+
+	void *map;
+	int i;
+
+	bpf_for(i, 0, POLICY_SLOTS) {
+		if ((__u32)i >= n_slots)
+			break;
+		if (!label[i])
+			continue;
+		map = bpf_map_lookup_elem(&shirudo_task_slots, &i);
+		if (!map)
+			continue;
+		policy = bpf_task_storage_get(map, task, NULL,
+					      BPF_LOCAL_STORAGE_GET_F_CREATE);
+		if (!policy)
+			return -ENOMEM;
+		if (!slots)
+			slots = bpf_task_storage_get(&seal_policy_slots, task,
+						     NULL,
+						     BPF_LOCAL_STORAGE_GET_F_CREATE);
+		if (!slots)
+			return -ENOMEM;
+		policy->candidate |= label[i];
+		slots->candidate |= 1U << i;
+	}
 	return 0;
 }
 
@@ -757,11 +889,9 @@ int BPF_PROG(shirudo_seal_bprm_check_security,
 	struct task_struct *task = bpf_get_current_task_btf();
 	struct task_authority *authority;
 	struct seal_scratch *scratch;
-	struct task_policy *policy;
 	struct inode *real_inode;
 	struct bpf_dynptr tdp;
 	bool trusted;
-	__u64 value;
 	int len;
 
 	if (ret)
@@ -771,18 +901,16 @@ int BPF_PROG(shirudo_seal_bprm_check_security,
 	scratch = seal_scratch_get(task);
 	if (!scratch)
 		return -ENOMEM;
-	bpf_dynptr_from_mem(scratch->target, sizeof(value), 0, &tdp);
+	bpf_dynptr_from_mem(scratch->policy, sizeof(scratch->policy), 0, &tdp);
 	len = bpf_get_file_xattr(bprm->file, XATTR_POLICY, &tdp);
-	if (len == -ENODATA || len == -EOPNOTSUPP)
-		value = 0;
-	else if (len != sizeof(value))
-		return -EACCES;
-	if (len == sizeof(value))
-		__builtin_memcpy(&value, scratch->target, sizeof(value));
-	policy = bpf_task_storage_get(&shirudo_task_policy, task, NULL, 0);
-	if (!policy)
-		return -ENOMEM;
-	policy->candidate |= value;
+	if (len != -ENODATA && len != -EOPNOTSUPP) {
+		if (len <= 0 || len % sizeof(__u64))
+			return -EACCES;
+		ret = seal_policy_candidate(task, scratch->policy,
+					    len / sizeof(__u64));
+		if (ret)
+			return ret;
+	}
 	real_inode = bpf_real_data_inode(bprm->file);
 	authority = bpf_task_storage_get(&shirudo_tasks, task, NULL, 0);
 	trusted = real_inode == BPF_CORE_READ(bprm, file, f_inode) &&

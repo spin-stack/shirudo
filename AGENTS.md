@@ -196,7 +196,8 @@ one usually still compiles and passes tests.
 - **No target subprocesses, no daemons.** Target operations in the core
   `shirudo` binary use linked libraries and kernel APIs. Operator commands
   dispatch to the separate `shirudo-build` helper. That helper signs
-  in-process, executes `clang` for BPF compilation and delegates image
+  in-process, or through the command `SHIRUDO_SIGN_COMMAND` names when the
+  key is held elsewhere, executes `clang` for BPF compilation and delegates image
   generation to Bash scripts using standard `veritysetup`. Offline verification
   authenticates the root in the helper before invoking `veritysetup verify`. Those
   external tools are operator-only dependencies. Target image preflight
@@ -295,6 +296,9 @@ one usually still compiles and passes tests.
   (`shirudo_mnt_rec`, the task, socket and inode storage maps,
   `shirudo_tamper`, `shirudo_integrity`, `shirudo_devices`, upatch
   state), does not take it.
+  An array of maps (`shirudo_task_slots`, `shirudo_sock_slots`) is
+  frozen alone: the kernel refuses the flag there, and no program can
+  store into one.
   A map added later that fits the no-BPF-write criterion takes the flag
   from the commit that adds it; a map that stops fitting it drops the
   flag in the same commit that adds the write.

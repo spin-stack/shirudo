@@ -51,8 +51,8 @@ Commands
        :doc:`upatch-info`, :doc:`upatch-get`, :doc:`upatch-map`.
    * - :doc:`bpm`
      - target, and the operator host for ``build``, ``push``,
-       ``tree create``, ``tree append``, ``tree show`` and ``config
-       update``
+       ``import``, ``tree create``, ``tree append``, ``tree show`` and
+       ``config update``
      - Install, upgrade and remove signed packages. Build and publish
        them.
    * - :doc:`image`
@@ -225,8 +225,9 @@ Operator helper
 ~~~~~~~~~~~~~~~
 
 ``build``, ``keys vouch``, ``image build``, ``image verify``, ``bpm
-build``, ``bpm push``, ``bpm tree create``, ``bpm tree append``, ``bpm
-tree show`` and ``bpm config update`` run
+build``, ``bpm push``, ``bpm import``, ``bpm index list``, ``bpm tree
+create``, ``bpm tree append``, ``bpm tree show`` and ``bpm config
+update`` run
 in the separate ``shirudo-build`` binary, which the operator package
 installs. ``shirudo`` executes the first of:
 

@@ -72,13 +72,16 @@ The objects share eight maps, which ``init`` hands from ``bpf2`` to
      - Task storage for the inode number of one open upatch directory
        in the private bpffs. A grant lasts until release, removal of
        that directory, successful exec or task exit.
-   * - ``shirudo_task_policy``
+   * - ``shirudo_task_slots``
      - ``task_policy``
-     - Task storage with committed policy bits and the exec candidate.
-   * - ``shirudo_sock_policy``
+     - Array of 32 policy slots, each the task storage map of one
+       slot's committed policy bits and exec candidate, pinned as
+       ``task_policy_<slot>``.
+   * - ``shirudo_sock_slots``
      - ``socket_policy``
-     - Socket storage for committed policy bits, cloned from listeners
-       to accepted sockets.
+     - Array of 32 policy slots, each the socket storage map of one
+       slot's committed policy bits, cloned from listeners to accepted
+       sockets, pinned as ``socket_policy_<slot>``.
    * - ``shirudo_devices``
      - ``devices``
      - The dm-verity devices recorded as runtime or config, up to 128.
@@ -98,9 +101,11 @@ The objects share eight maps, which ``init`` hands from ``bpf2`` to
 ``shirudo_roots``, which an authorized task writes before each config
 mapping. ``bpf2`` also keeps ``shirudo_mnt_rec`` for the bpffs
 mount it records and ``shirudo_device_scan``, task storage for the scan
-of a cgroup device program, which it deletes when the scan ends, and ``seal`` keeps its scratch buffer and
-``seal_dir_marks``, the inode storage of its marks on files and
-directories.
+of a cgroup device program, which it deletes when the scan ends, and
+``seal`` keeps its scratch buffer, ``seal_dir_marks``, the inode
+storage of its marks on files and directories, and
+``seal_policy_slots``, the task storage of the policy slots a task
+holds bits in.
 
 A map no BPF program ever writes, such as ``shirudo_bpffs_sb``, is
 created with ``BPF_F_RDONLY_PROG`` as well as frozen: freezing
@@ -111,7 +116,9 @@ does write, even once, such as ``shirudo_mnt_rec`` or the task, socket
 and inode storage maps above, does not take the flag. The same applies
 to a map a future change adds: set ``BPF_F_RDONLY_PROG`` at creation
 the moment no BPF program writes it, and drop the flag the moment one
-does.
+does. ``shirudo_task_slots`` and ``shirudo_sock_slots`` are the
+exception: no program writes them, but the kernel refuses the flag on
+an array of maps, and a program cannot store into one anyway.
 
 Telling shirudo from root
 -------------------------
@@ -125,7 +132,8 @@ gets, keeps and loses the mark.
 The ``bpf()`` hooks have a second discriminator. ``lsm/bpf`` and
 ``lsm/bpf_prog_load`` receive ``bool kernel``, which is true for calls a
 signed loader makes from inside the kernel. Those calls are allowed
-but for ``BPF_MAP_GET_FD_BY_ID``; userspace calls are filtered.
+but for ``BPF_MAP_GET_FD_BY_ID`` and a program that calls a label
+kfunc; userspace calls are filtered.
 
 No guard looks at the user ID, a capability or the path of the
 executable. Root has all of those, and a path can be replaced.
@@ -146,6 +154,17 @@ The BPF system call
     every map delete, is refused to every userspace caller, shirudo
     included, so a command a later kernel adds stays refused until
     someone classifies it.
+
+    ``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` and
+    ``bpf_inode_init_xattr()`` write ``security.bpf.*`` xattrs past
+    ``inode_setxattr`` and ``inode_removexattr``, so a program that
+    calls one could rewrite a seal label or any signer's policy slot.
+    ``lsm/bpf_prog_load`` walks the instructions of every program
+    before the verifier, a signed loader's own loads included, and
+    refuses a kfunc call to one of them, by the BTF ids ``init`` reads
+    from the kernel and writes into the gate's read-only data before it
+    loads the gate. The seal, which labels new inodes with
+    ``bpf_inode_init_xattr()``, loads before the gate attaches.
 
 Cgroup device filters
     On cgroup v2 a container runtime, runc among them, and systemd's
@@ -263,9 +282,14 @@ order:
 
 #. Load ``bpf2``.
 #. Fill the identity map and freeze it.
+#. Make the task and socket storage maps of slot 0 and of each policy
+   slot a scope of the enrolled set names (:ref:`signer-scope`), set
+   them in ``shirudo_task_slots`` and ``shirudo_sock_slots``, make the
+   ``BPF_F_RDONLY_PROG`` array that holds each slot's number and write
+   it, then freeze and pin all three.
 #. Seed the bootstrap mark for its own process through a pidfd, freeze
    ``shirudo_tasks``, ``shirudo_devices``, ``shirudo_tamper``,
-   ``shirudo_task_policy``, ``shirudo_sock_policy`` and
+   ``shirudo_task_slots``, ``shirudo_sock_slots`` and
    ``shirudo_integrity``, and pin them with ``shirudo_roots``. Pin the
    identity map.
 #. Attach ``task_prctl``, ``bprm_check_security``, ``inode_rmdir``,
@@ -278,7 +302,8 @@ order:
 #. Attach the mount guards ``sb_umount``, ``move_mount``, ``sb_mount``,
    ``sb_remount`` and the ``file_open`` recorder, open the bpffs root so
    the recorder notes the mount, and freeze that record.
-#. Load ``seal`` on the shared maps, freeze its scratch map, and attach
+#. Load ``seal`` on the shared maps, freeze its scratch map and
+   ``seal_policy_slots``, and attach
    its twenty-nine hooks, then ``mmap_file`` and ``file_mprotect``.
 #. Attach ``lsm/bpf_map``, then ``lsm/bpf_prog``, then
    ``lsm/bpf_prog_load``, then ``lsm/bpf``.
@@ -378,14 +403,17 @@ Hooks in bpf2
    * - ``lsm/bpf_prog_load``
      - A userspace load the kernel did not verify, verified against
        another keyring kind than ``.bpf``, or with a non-zero keyring
-       serial other than the frozen one. Allows ``kernel`` true, and an
-       unverified cgroup device program of the forms above; refuses
-       one of any other form.
+       serial other than the frozen one, and any program, ``kernel``
+       true included, that calls a label kfunc. Allows ``kernel`` true
+       otherwise, and an unverified cgroup device program of the forms
+       above; refuses one of any other form.
      - ``EACCES``: ``LoadNotLoader`` (a device program of another
        form), ``LoadUnverified``, ``LoadKeyringKind``,
        ``LoadKeyring`` (never reached: the kernel records serial 0 for
-       ``.bpf``)
-     - Closed: no frozen keyring serial refuses every load, uncounted.
+       ``.bpf``), ``LoadLabelKfunc``
+     - Closed: no frozen keyring serial refuses every userspace load,
+       uncounted; an instruction it cannot read refuses the load as
+       ``LoadLabelKfunc``.
    * - ``lsm/bpf_map``
      - Every map descriptor to a task without authority.
      - ``EACCES``: ``MapFdWrite`` (writable), ``ObjGet``

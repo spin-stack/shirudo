@@ -42,6 +42,7 @@ struct upatch_files {
 	/* As upatch_signed_policy_labels() gives them, or NULL. */
 	const void			*labels;
 	__u32				labels_len;
+	__u32				policy_slot;	/* the signer's */
 };
 
 /* A non-zero return ends the walk, which returns it. */

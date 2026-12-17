@@ -13,6 +13,13 @@
 #define SHIRUDO_PIN_GRANT_ACK	1003
 
 /*
+ * Policy-label upatches keep their policy state per slot: slot 0 for
+ * the installation's own keys, another for each signer the config image
+ * gives one. A key writes and binds its own slot alone.
+ */
+#define POLICY_SLOTS	32
+
+/*
  * vmlinux.h carries no UAPI macros, so BPF code takes the ioctl number
  * from here: _IOW('$', 8, __u32) on every supported architecture.
  * Userspace includes the UAPI header first, which defines it as is.

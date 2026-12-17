@@ -250,6 +250,7 @@ UTIL_SRCS := \
     util/keyring.c \
     util/keys.c \
     util/identity.c \
+    util/certgen.c \
     util/nv_writer.c \
     util/tamper.c \
     util/integrity.c \
@@ -370,8 +371,10 @@ BUILD_SRCS := \
     tools/shirudo-build/vmlinux.c \
     tools/shirudo-build/bpm-build.c \
     tools/shirudo-build/bpm-publish.c \
+    tools/shirudo-build/bpm-import.c \
     tools/shirudo-build/bpm-show.c \
     tools/shirudo-build/vouch.c \
+    tools/shirudo-build/sign-command.c \
     tools/shirudo-build/image.c
 
 # shirudo-quote-check is a backend's program: it checks keepalive quotes
@@ -591,6 +594,7 @@ tools/shirudo-build/shirudo-build: $(BUILD_OBJS) $(SIGN_OBJ) util/config_image.o
                                    util/elf_target.o util/hex.o util/keys.o \
                                    util/seal.o util/harden.o util/string.o \
                                    util/crypto_openssl.o util/tls_openssl.o \
+                                   util/certgen.o \
                                    util/bpm_oci.o util/curl.o util/bpm_package.o \
                                    util/upatch_rodata.o util/format.o \
                                    util/bpm_tree.o util/bpm_tree_overlap.o \
@@ -919,7 +923,8 @@ TPM_CLIENT_SRCS := testing/helper/tpm-client.c testing/helper/tpm-session.h
 
 testing/helper/test-nv-writer: testing/helper/test-nv-writer.c $(REGISTER_OBJS)
 	@printf '  CC      $@\n'
-	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(REGISTER_LIBS)
+	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(REGISTER_LIBS) \
+		-Wl,--wrap=enforcement_active
 
 testing/helper/test-keyring-seal: testing/helper/test-keyring-seal.c \
 		testing/helper/keyring-seal.h builtin-init.c \
@@ -1373,7 +1378,11 @@ $(FUZZ_OUT)/fuzz-serializer: testing/fuzz/fuzz-serializer.c $(FUZZ_BASE) \
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-cms: testing/fuzz/fuzz-cms.c $(FUZZ_BASE) util/keys.c \
-                       util/crypto_openssl.c util/io.c $(FUZZ_SEAL)
+                       util/upatch.c util/crypto_openssl.c util/io.c \
+                       $(FUZZ_SEAL)
+$(FUZZ_OUT)/fuzz-key-scope: testing/fuzz/fuzz-key-scope.c $(FUZZ_BASE) \
+                             util/keys.c util/upatch.c util/crypto_openssl.c \
+                             util/io.c $(FUZZ_SEAL)
 $(FUZZ_OUT)/fuzz-decoder: testing/fuzz/fuzz-decoder.c $(FUZZ_BASE) \
                            util/upatch_decode.c util/upatch.c util/io.c \
                            util/crypto_openssl.c $(FUZZ_SEAL)

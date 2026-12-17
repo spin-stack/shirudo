@@ -1247,48 +1247,9 @@ static int prog_attach_perf_event(int prog_fd, int perf_fd)
 	return fd >= 0 ? (int)fd : -errno;
 }
 
-static const char *attach_kind_name(__u32 kind)
-{
-	switch (kind) {
-	case UPATCH_ATTACH_RAW_TRACEPOINT:
-		return "raw_tracepoint";
-	case UPATCH_ATTACH_KPROBE:
-		return "kprobe";
-	case UPATCH_ATTACH_KRETPROBE:
-		return "kretprobe";
-	case UPATCH_ATTACH_CGROUP_SKB_INGRESS:
-		return "cgroup_skb/ingress";
-	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
-		return "cgroup_skb/egress";
-	case UPATCH_ATTACH_FMOD_RET:
-		return "fmod_ret";
-	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
-		return "netfilter/ipv6-pre-routing";
-	case UPATCH_ATTACH_UPROBE_MULTI:
-		return "uprobe.multi";
-	case UPATCH_ATTACH_XDP:
-		return "xdp";
-	case UPATCH_ATTACH_KPROBE_MULTI:
-		return "kprobe.multi";
-	case UPATCH_ATTACH_KRETPROBE_MULTI:
-		return "kretprobe.multi";
-	case UPATCH_ATTACH_URETPROBE_MULTI:
-		return "uretprobe.multi";
-	case UPATCH_ATTACH_UPROBE:
-		return "uprobe";
-	case UPATCH_ATTACH_URETPROBE:
-		return "uretprobe";
-	case UPATCH_ATTACH_TCX_INGRESS:
-	case UPATCH_ATTACH_TCX_EGRESS:
-		return tcx_kind_name(kind);
-	default:
-		return "unknown";
-	}
-}
-
 /*
- * UPATCH_ATTACH_RAW_TRACEPOINT is the kind of every program the builder
- * gave none of its own: fentry, fexit, lsm and tp_btf. The link says which.
+ * UPATCH_ATTACH_RAW_TRACEPOINT is the kind of an fentry, fexit, lsm or
+ * tp_btf program whose metadata records no name. The link says which.
  */
 static const char *link_kind_name(const struct prog_spec *spec, int link_fd)
 {
@@ -1299,7 +1260,7 @@ static const char *link_kind_name(const struct prog_spec *spec, int link_fd)
 	if (spec->kind == UPATCH_ATTACH_RAW_TRACEPOINT &&
 	    !bpf_link_get_info_by_fd(link_fd, &info, &len))
 		kind = upatch_tracing_link_kind(&info);
-	return kind ? kind : attach_kind_name(spec->kind);
+	return kind ? kind : upatch_attach_kind_name(spec->kind);
 }
 
 static int uprobe_target_unread(const char *path, int err)
@@ -1476,8 +1437,14 @@ static int prog_attach_for_spec(int prog_fd,
 	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
 		return prog_attach_cgroup_skb(prog_fd,
 					      BPF_CGROUP_INET_EGRESS);
+	case UPATCH_ATTACH_FENTRY:
+	case UPATCH_ATTACH_FEXIT:
+	case UPATCH_ATTACH_TP_BTF:
+		return prog_attach_raw_tp(prog_fd);
 	case UPATCH_ATTACH_FMOD_RET:
 		return prog_attach_btf_link(prog_fd, BPF_MODIFY_RETURN);
+	case UPATCH_ATTACH_LSM:
+		return prog_attach_btf_link(prog_fd, BPF_LSM_MAC);
 	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
 		return prog_attach_netfilter_ipv6_pre_routing(prog_fd);
 	case UPATCH_ATTACH_UPROBE_MULTI:
@@ -1508,6 +1475,45 @@ static int prog_attach_for_spec(int prog_fd,
 /* The root of the unified cgroup hierarchy. */
 #define ROOT_CGROUP_ID		1ULL
 
+/* The attach type of a tracing link of an fentry, fexit, fmod_ret or lsm spec. */
+static __u32 tracing_attach_type(__u32 kind)
+{
+	switch (kind) {
+	case UPATCH_ATTACH_FENTRY:
+		return BPF_TRACE_FENTRY;
+	case UPATCH_ATTACH_FEXIT:
+		return BPF_TRACE_FEXIT;
+	case UPATCH_ATTACH_LSM:
+		return BPF_LSM_MAC;
+	default:
+		return BPF_MODIFY_RETURN;
+	}
+}
+
+/*
+ * An fmod_ret spec may name no function, and its link is then held to
+ * the attach type alone.
+ */
+static int tracing_link_matches(const struct bpf_link_info *info,
+				const struct prog_spec *spec,
+				struct btf **vmlinux)
+{
+	char hook[UPATCH_ATTACH_TARGET_MAX];
+	int ret;
+
+	if (info->type != BPF_LINK_TYPE_TRACING ||
+	    info->tracing.attach_type != tracing_attach_type(spec->kind))
+		return -EXDEV;
+	if (!spec->target[0])
+		return 0;
+	ret = upatch_tracing_link_hook(vmlinux, info, hook, sizeof(hook));
+	if (ret == -E2BIG)
+		return -EXDEV;
+	if (ret)
+		return ret;
+	return strcmp(hook, spec->target) ? -EXDEV : 0;
+}
+
 /*
  * The site a kprobe, uprobe, cgroup or netfilter program attaches at is
  * named by the caller, and the caller's cgroup namespace and mount of
@@ -1519,10 +1525,11 @@ static int prog_attach_for_spec(int prog_fd,
  * kernel reports about the link is compared with the spec before the
  * link is pinned; -EXDEV when they differ. A uprobe's file name is not:
  * the descriptor it was opened through fixes the inode, and the name the
- * kernel reports can differ from the signed path by a symlink.
+ * kernel reports can differ from the signed path by a symlink. vmlinux
+ * is the cache upatch_tracing_link_hook() takes, NULL for a device kind.
  */
-static int link_matches_spec(int link_fd,
-			     const struct prog_spec *spec, __u32 ifindex)
+static int link_matches_spec(int link_fd, const struct prog_spec *spec,
+			     __u32 ifindex, struct btf **vmlinux)
 {
 	char func[UPATCH_ATTACH_TARGET_MAX] = {};
 	struct bpf_link_info info = {};
@@ -1533,6 +1540,9 @@ static int link_matches_spec(int link_fd,
 	    spec->kind == UPATCH_ATTACH_KRETPROBE) {
 		info.perf_event.kprobe.func_name = ptr_to_u64(func);
 		info.perf_event.kprobe.name_len = sizeof(func);
+	} else if (spec->kind == UPATCH_ATTACH_TP_BTF) {
+		info.raw_tracepoint.tp_name = ptr_to_u64(func);
+		info.raw_tracepoint.tp_name_len = sizeof(func);
 	}
 	if (bpf_link_get_info_by_fd(link_fd, &info, &len))
 		return -errno;
@@ -1598,9 +1608,14 @@ static int link_matches_spec(int link_fd,
 		    !!(info.kprobe_multi.flags & BPF_F_KPROBE_MULTI_RETURN) != ret)
 			return -EXDEV;
 		return 0;
+	case UPATCH_ATTACH_FENTRY:
+	case UPATCH_ATTACH_FEXIT:
 	case UPATCH_ATTACH_FMOD_RET:
-		if (info.type != BPF_LINK_TYPE_TRACING ||
-		    info.tracing.attach_type != BPF_MODIFY_RETURN)
+	case UPATCH_ATTACH_LSM:
+		return tracing_link_matches(&info, spec, vmlinux);
+	case UPATCH_ATTACH_TP_BTF:
+		if (info.type != BPF_LINK_TYPE_RAW_TRACEPOINT ||
+		    strcmp(func, spec->target))
 			return -EXDEV;
 		return 0;
 	default:
@@ -1723,7 +1738,7 @@ static int prog_pin_path(char *pin, size_t sz, const char *dir,
 /* What the journal calls a per-device kind. */
 static const char *device_kind_label(__u32 kind)
 {
-	return kind_is_tcx(kind) ? tcx_kind_name(kind) : "XDP";
+	return kind_is_tcx(kind) ? upatch_attach_kind_name(kind) : "XDP";
 }
 
 /*
@@ -1781,7 +1796,7 @@ static int xdp_attach_one(int prog_fd, const struct prog_spec *spec,
 	}
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex);
+	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
 	/* Not to be read as xdp_device_verify()'s "the device changed". */
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
@@ -1811,7 +1826,7 @@ static int tcx_attach_one(int prog_fd, const struct prog_spec *spec,
 			     tcx_attach_type(spec->kind), &opts);
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex);
+	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
 	if (!ret)
@@ -1891,6 +1906,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	bool made_dir = false, made_serializers = false;
 	__u32 i, attach_count = 0, attach_seen = 0;
 	struct xdp_device *devices = NULL;
+	struct btf *vmlinux = NULL;
 	char pin[PATH_MAX + 32];
 	__u32 pinned_links = 0;
 	size_t nr_devices = 0;
@@ -2017,34 +2033,34 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 		if (link_fd < 0) {
 			if (kind_has_uprobe_target(spec->kind))
 				pr_err("upatch: cannot attach program %u (%s %s:%s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->uprobe_path, spec->target,
 				       strerror(-link_fd));
 			else if (kind_is_kprobe_multi(spec->kind))
 				pr_err("upatch: cannot attach program %u (%s, %u symbols): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->nr_kprobe_syms, strerror(-link_fd));
 			else if (spec->target[0])
 				pr_err("upatch: cannot attach program %u (%s %s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->target, strerror(-link_fd));
 			else
 				pr_err("upatch: cannot attach program %u (%s): %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       strerror(-link_fd));
 			ret = link_fd;
 			goto out;
 		}
 		/* Unpinned, a closed link detaches. */
-		ret = link_matches_spec(link_fd, spec, 0);
+		ret = link_matches_spec(link_fd, spec, 0, &vmlinux);
 		if (ret) {
 			if (kind_is_kprobe_multi(spec->kind))
 				pr_err("upatch: program %u (%s, %u symbols) is not linked at the site the metadata names: %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->nr_kprobe_syms, strerror(-ret));
 			else
 				pr_err("upatch: program %u (%s %s) is not linked at the site the metadata names: %s",
-				       i, attach_kind_name(spec->kind),
+				       i, upatch_attach_kind_name(spec->kind),
 				       spec->target, strerror(-ret));
 			close(link_fd);
 			goto out;
@@ -2107,9 +2123,19 @@ out:
 		if (made_dir)
 			rmdir(dir);
 	}
+	btf__free(vmlinux);
 	xfree(devices, size_mul(nr_devices, sizeof(*devices)));
 	xfree(made, nr_progs * sizeof(*made));
 	return ret;
+}
+
+/* Whether map i of the loader is one of its signer slot's, never its own. */
+static bool is_slot_map(const __u32 *slot_map_idx, __u32 i)
+{
+	for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++)
+		if (slot_map_idx[m] == i)
+			return true;
+	return false;
 }
 
 /*
@@ -2118,8 +2144,7 @@ out:
  * in path components, so libbpf's .bss, .data and .rodata are skipped.
  */
 static int pin_upatch_maps(const struct map_desc *maps,
-			   __u32 nr_maps, __u32 shared_policy_map_idx,
-			   __u32 shared_socket_policy_map_idx,
+			   __u32 nr_maps, const __u32 *slot_map_idx,
 			   const char *name)
 {
 	char dir[PATH_MAX], maps_dir[PATH_MAX + 8];
@@ -2146,8 +2171,7 @@ static int pin_upatch_maps(const struct map_desc *maps,
 		struct stat st;
 		int err;
 
-		if (i == shared_policy_map_idx ||
-		    i == shared_socket_policy_map_idx || md->map_fd <= 0)
+		if (is_slot_map(slot_map_idx, i) || md->map_fd <= 0)
 			continue;
 		err = bpf_map_get_info_by_fd(md->map_fd, &info, &info_len);
 		if (err) {
@@ -2176,42 +2200,6 @@ static int pin_upatch_maps(const struct map_desc *maps,
 			i, info.name, pin);
 	}
 	return 0;
-}
-
-static int open_shared_policy_map(const char *pin, __u32 type,
-				  __u32 value_size, __u32 map_flags)
-{
-	struct bpf_map_info info = {};
-	__u32 info_len = sizeof(info);
-	int fd, ret;
-
-	fd = bpf_obj_get(pin);
-	if (fd < 0)
-		return -errno;
-	ret = bpf_map_get_info_by_fd(fd, &info, &info_len);
-	if (ret) {
-		ret = -errno;
-		goto err;
-	}
-	if (info.type != type || info.key_size != sizeof(__s32) ||
-	    info.value_size != value_size || info.map_flags != map_flags) {
-		ret = -EINVAL;
-		goto err;
-	}
-	if (fd == 0) {
-		int copy_fd = fcntl(fd, F_DUPFD_CLOEXEC, 3);
-
-		if (copy_fd < 0) {
-			ret = -errno;
-			goto err;
-		}
-		close(fd);
-		fd = copy_fd;
-	}
-	return fd;
-err:
-	close(fd);
-	return ret;
 }
 
 static int remove_pin_dir(const char *name);
@@ -2354,29 +2342,37 @@ static void close_loader_fds(const struct loader_ctx *cx,
 	}
 }
 
-/* OR the entry's bit into the policy label of the file fd is open on. */
+/*
+ * OR the entry's bit into the signer's slot of the policy label of the
+ * file fd is open on, a __u64 per slot from slot 0 on, which keeps the
+ * other slots as they are.
+ */
 static void label_fd(int fd, const char *path,
-		     const struct upatch_policy_label_entry *entry)
+		     const struct upatch_policy_label_entry *entry, __u32 slot)
 {
-	__u64 current = 0;
+	__u64 label[POLICY_SLOTS] = {};
+	size_t len;
 	ssize_t n;
 
-	n = fgetxattr(fd, XATTR_POLICY, &current, sizeof(current));
+	if (slot >= POLICY_SLOTS)
+		return;
+	n = fgetxattr(fd, XATTR_POLICY, label, sizeof(label));
 	if (n < 0 && (errno == ENODATA || errno == EOPNOTSUPP)) {
-		current = 0;
-	} else if (n != (ssize_t)sizeof(current)) {
+		n = 0;
+	} else if (n < 0 || n % sizeof(label[0])) {
 		pr_warn("upatch: cannot read policy label on %s: %s", path,
 			n < 0 ? strerror(errno) : "invalid length");
 		return;
 	}
-	current |= le64_to_cpu(entry->bit);
-	if (fsetxattr(fd, XATTR_POLICY, &current, sizeof(current), 0))
+	len = max_t(size_t, n, (slot + 1) * sizeof(label[0]));
+	label[slot] |= le64_to_cpu(entry->bit);
+	if (fsetxattr(fd, XATTR_POLICY, label, len, 0))
 		pr_warn("upatch: cannot set policy label on %s: %s", path,
 			strerror(errno));
 }
 
 static void label_path(const struct upatch_policy_label_entry *entry,
-		       int root_fd)
+		       __u32 slot, int root_fd)
 {
 	int fd;
 
@@ -2386,7 +2382,7 @@ static void label_path(const struct upatch_policy_label_entry *entry,
 			entry->path, entry->policy, strerror(-fd));
 		return;
 	}
-	label_fd(fd, entry->path, entry);
+	label_fd(fd, entry->path, entry, slot);
 	close(fd);
 }
 
@@ -2396,7 +2392,8 @@ static void label_path(const struct upatch_policy_label_entry *entry,
  * is labeled only where it is a regular file itself.
  */
 static bool label_match(int dir_fd, const char *name,
-			const struct upatch_policy_label_entry *entry)
+			const struct upatch_policy_label_entry *entry,
+			__u32 slot)
 {
 	struct stat st;
 	bool regular;
@@ -2408,7 +2405,7 @@ static bool label_match(int dir_fd, const char *name,
 		return false;
 	regular = !fstat(fd, &st) && S_ISREG(st.st_mode);
 	if (regular)
-		label_fd(fd, name, entry);
+		label_fd(fd, name, entry, slot);
 	close(fd);
 	return regular;
 }
@@ -2418,7 +2415,8 @@ static bool label_match(int dir_fd, const char *name,
  * pattern labeled, or a negative errno.
  */
 static int label_matches(DIR *dir, int dir_fd, const char *pattern,
-			 const struct upatch_policy_label_entry *entry)
+			 const struct upatch_policy_label_entry *entry,
+			 __u32 slot)
 {
 	struct dirent *de;
 	int nr_labeled = 0;
@@ -2429,13 +2427,13 @@ static int label_matches(DIR *dir, int dir_fd, const char *pattern,
 		if (!de)
 			return errno ? -errno : nr_labeled;
 		if (name_glob_match(pattern, de->d_name, strlen(de->d_name)) &&
-		    label_match(dir_fd, de->d_name, entry))
+		    label_match(dir_fd, de->d_name, entry, slot))
 			nr_labeled++;
 	}
 }
 
 static void label_pattern(const struct upatch_policy_label_entry *entry,
-			  const char *pattern, int root_fd)
+			  const char *pattern, __u32 slot, int root_fd)
 {
 	char dir_path[UPATCH_POLICY_PATH_MAX];
 	int dir_fd, nr_labeled;
@@ -2457,7 +2455,7 @@ static void label_pattern(const struct upatch_policy_label_entry *entry,
 		close(dir_fd);
 		return;
 	}
-	nr_labeled = label_matches(dir, dir_fd, pattern, entry);
+	nr_labeled = label_matches(dir, dir_fd, pattern, entry, slot);
 	closedir(dir);
 	if (nr_labeled < 0)
 		pr_warn("upatch: cannot label %s for policy %s: %s",
@@ -2471,7 +2469,8 @@ static void label_pattern(const struct upatch_policy_label_entry *entry,
  * From the copy the kernel's signature check covered, not from the file
  * again, which may hold other labels by now.
  */
-static void apply_policy_labels(const struct upatch *u, int root_fd)
+static void apply_policy_labels(const struct upatch *u, __u32 slot,
+				int root_fd)
 {
 	struct upatch_policy_label_header header;
 	struct upatch_policy_label_entry entry;
@@ -2489,9 +2488,9 @@ static void apply_policy_labels(const struct upatch *u, int root_fd)
 		       sizeof(entry));
 		pattern = policy_path_pattern(entry.path);
 		if (pattern)
-			label_pattern(&entry, pattern, root_fd);
+			label_pattern(&entry, pattern, slot, root_fd);
 		else
-			label_path(&entry, root_fd);
+			label_path(&entry, slot, root_fd);
 	}
 }
 
@@ -2512,10 +2511,10 @@ struct signed_load {
 	int			prog_fd;
 	struct loader_ctx	*cx;
 	size_t			ctx_sz;
-	int			policy_map_fd;
-	int			socket_policy_map_fd;
-	__u32			shared_policy_map_idx;
-	__u32			shared_socket_policy_map_idx;
+	int			policy_slot;	/* the signer's, < 0 for none */
+	/* The maps of the signer's slot, by enum policy_slot_map. */
+	int			slot_map_fd[POLICY_SLOT_MAPS];
+	__u32			slot_map_idx[POLICY_SLOT_MAPS];
 	__u32			retval;
 };
 
@@ -2601,6 +2600,48 @@ static void target_err_note(struct upatch_target_err *target, const char *path,
 {
 	if (target && strscpy(target->path, path, sizeof(target->path)) >= 0)
 		target->err = err;
+}
+
+/*
+ * A key the config image scopes may sign only the names its scope
+ * allows, unload directives and loads alike, and policy labels only
+ * with a policy slot. The kernel admits any loader a key of the .bpf
+ * keyring signed, so the check is here.
+ */
+static int signer_scope_check(const struct upatch *u, const char *name,
+			      int *slot, struct op_report *rep)
+{
+	__u8 signer[32];
+	char hex[65];
+	int ret;
+
+	ret = upatch_signer_scope(u, name, signer, slot);
+	if (!ret && (*slot >= 0 || !u->signed_policy_labels))
+		return 0;
+	if (!ret) {
+		hex_encode(signer, sizeof(signer), hex);
+		pr_err("upatch: %s has policy labels and is signed by %s, whose scope in the config image names no policy slot",
+		       name, hex);
+		rep_fail(rep, "signer_scope", "scope_rejected", EACCES,
+			 "policy labels outside the signer's scope");
+	} else if (ret == -EACCES) {
+		hex_encode(signer, sizeof(signer), hex);
+		pr_err("upatch: %s is signed by %s, whose scope in the config image leaves out that name",
+		       name, hex);
+		rep_fail(rep, "signer_scope", "scope_rejected", EACCES,
+			 "name outside the signer's scope");
+	} else if (ret == -EKEYREJECTED) {
+		pr_err("upatch: no trusted certificate verifies the signature of %s",
+		       name);
+		rep_fail(rep, "signer_scope", "signature_rejected", EKEYREJECTED,
+			 "no trusted certificate verifies the signature");
+	} else {
+		pr_err("upatch: cannot check the scope of the signer of %s: %s",
+		       name, strerror(-ret));
+		rep_fail(rep, "signer_scope", "unknown", -ret,
+			 "cannot read the trusted set");
+	}
+	return 1;
 }
 
 /*
@@ -2805,49 +2846,58 @@ static int loader_ctx_alloc(struct signed_load *sl)
 	return 0;
 }
 
+/*
+ * The maps of the signer's slot alone: a publisher reads and writes its
+ * own policy state and never another's. A slot that a scope named after
+ * boot has no maps until the next one.
+ */
 static int loader_ctx_bind_policy_maps(struct signed_load *sl)
 {
-	int policy_map_fd, socket_policy_map_fd;
+	static const char *const what[POLICY_SLOT_MAPS] = {
+		[POLICY_SLOT_TASK]	= "shirudo_task_policy",
+		[POLICY_SLOT_SOCKET]	= "shirudo_sock_policy",
+		[POLICY_SLOT_ID]	= "shirudo_policy_slot",
+	};
 	struct op_report *rep = sl->rep;
 	const struct upatch *u = sl->u;
-	struct loader_ctx *cx = sl->cx;
+	char why[64];
+	int fd;
 
 	if (!u->signed_policy_labels)
 		return 0;
-	sl->shared_policy_map_idx = u->signed_policy_map_idx;
-	sl->shared_socket_policy_map_idx = u->signed_socket_policy_map_idx;
-	policy_map_fd =
-		open_shared_policy_map(POLICY_PIN,
-				       BPF_MAP_TYPE_TASK_STORAGE,
-				       2 * sizeof(__u64),
-				       BPF_F_NO_PREALLOC);
-	if (policy_map_fd < 0) {
-		pr_err("upatch load: open shirudo_task_policy: %s",
-		       strerror(-policy_map_fd));
-		rep_fail(rep, "payload_load", "unknown", -policy_map_fd,
-			 "shirudo_task_policy binding failed");
+	/* signer_scope_check() refuses this first; never fall back to 0. */
+	if (sl->policy_slot < 0) {
+		rep_fail(rep, "payload_load", "scope_rejected", EACCES,
+			 "no policy slot to bind");
 		return 1;
 	}
-	socket_policy_map_fd =
-		open_shared_policy_map(SOCKET_POLICY_PIN,
-				       BPF_MAP_TYPE_SK_STORAGE, sizeof(__u64),
-				       BPF_F_NO_PREALLOC | BPF_F_CLONE);
-	if (socket_policy_map_fd < 0) {
-		int err = -socket_policy_map_fd;
-
-		pr_err("upatch load: open shirudo_sock_policy: %s",
-		       strerror(err));
-		rep_fail(rep, "payload_load", "unknown", err,
-			 "shirudo_sock_policy binding failed");
-		close(policy_map_fd);
-		return 1;
+	sl->slot_map_idx[POLICY_SLOT_TASK] = u->signed_policy_map_idx;
+	sl->slot_map_idx[POLICY_SLOT_SOCKET] = u->signed_socket_policy_map_idx;
+	sl->slot_map_idx[POLICY_SLOT_ID] = u->signed_slot_map_idx;
+	for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+		fd = policy_slot_map_open((__u32)sl->policy_slot, m);
+		if (fd < 0) {
+			pr_err("upatch load: open %s of policy slot %d: %s",
+			       what[m], sl->policy_slot, strerror(-fd));
+			if (strsprintf(why, sizeof(why), "%s binding failed",
+				       what[m]) < 0)
+				why[0] = '\0';
+			rep_fail(rep, "payload_load", "unknown", -fd, why);
+			return 1;
+		}
+		sl->slot_map_fd[m] = fd;
+		sl->cx->maps[sl->slot_map_idx[m]].map_fd = fd;
 	}
-	cx->maps[sl->shared_policy_map_idx].map_fd = policy_map_fd;
-	cx->maps[sl->shared_socket_policy_map_idx].map_fd =
-		socket_policy_map_fd;
-	sl->policy_map_fd = policy_map_fd;
-	sl->socket_policy_map_fd = socket_policy_map_fd;
 	return 0;
+}
+
+static void close_slot_maps(struct signed_load *sl)
+{
+	for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+		if (sl->slot_map_fd[m] >= 0)
+			close(sl->slot_map_fd[m]);
+		sl->slot_map_fd[m] = -1;
+	}
 }
 
 static int loader_run(struct signed_load *sl)
@@ -2875,10 +2925,7 @@ static int loader_run(struct signed_load *sl)
 		return 1;
 	}
 	if ((__s32)retval < 0) {
-		if (sl->policy_map_fd >= 0)
-			close(sl->policy_map_fd);
-		if (sl->socket_policy_map_fd >= 0)
-			close(sl->socket_policy_map_fd);
+		close_slot_maps(sl);
 		/*
 		 * The loader closed what it made before it failed; the
 		 * numbers left in the context name nothing of ours now.
@@ -2929,6 +2976,8 @@ static int signed_load_run(struct signed_load *sl)
 	if (refuse_unload_directive(sl) ||
 	    trust_anchor_keyring(&sl->keyring, &sl->serial, sl->rep) ||
 	    upatch_signed_name_check(sl) || upatch_payload_check(sl) ||
+	    signer_scope_check(u, sl->upatch_name, &sl->policy_slot,
+			       sl->rep) ||
 	    upatch_attach_prepare(sl) || loader_map_prepare(sl) ||
 	    loader_prog_load(sl))
 		return 1;
@@ -2938,8 +2987,8 @@ static int signed_load_run(struct signed_load *sl)
 	    loader_run(sl) || upatch_attach(sl))
 		return 1;
 
-	pin_upatch_maps(sl->cx->maps, u->hdr.nr_maps, sl->shared_policy_map_idx,
-			sl->shared_socket_policy_map_idx, sl->upatch_name);
+	pin_upatch_maps(sl->cx->maps, u->hdr.nr_maps, sl->slot_map_idx,
+			sl->upatch_name);
 
 	/*
 	 * After attach and pin, so the payload records a loaded upatch, and
@@ -2957,7 +3006,8 @@ static int signed_load_run(struct signed_load *sl)
 			 "cannot record the payload, the probed files or the uprobe path on the pin directory; the load was undone");
 		return 1;
 	}
-	apply_policy_labels(u, sl->root_fd);
+	if (u->signed_policy_labels)
+		apply_policy_labels(u, (__u32)sl->policy_slot, sl->root_fd);
 
 	pr_audit("upatch load: %s loaded, %u program%s, keyring %d",
 		 sl->upatch_name, u->hdr.nr_progs,
@@ -3010,8 +3060,8 @@ static int java_apply(const struct upatch *u, const char *label,
 {
 	char name[UPATCH_NAME_MAX + 1];
 	const void *jar;
+	int ret, slot;
 	__u32 len;
-	int ret;
 
 	if (!verify_only && upatch_is_unload(u)) {
 		pr_err("upatch load: %s is an unload directive; use `shirudo upatch unload`",
@@ -3028,7 +3078,8 @@ static int java_apply(const struct upatch *u, const char *label,
 			 "unsafe upatch name");
 		return 1;
 	}
-	if (java_verify(u, label, rep))
+	if (java_verify(u, label, rep) ||
+	    signer_scope_check(u, name, &slot, rep))
 		return 1;
 	if (verify_only)
 		return 0;
@@ -3064,11 +3115,12 @@ static int upatch_apply(struct upatch *u, const char *label, bool verify_only,
 		.root_fd			= root_fd,
 		.target_err			= target_err,
 		.map_fd				= -1,
+		.policy_slot			= -ENOENT,
 		.prog_fd			= -1,
-		.policy_map_fd			= -1,
-		.socket_policy_map_fd		= -1,
-		.shared_policy_map_idx		= UPATCH_MAPS_MAX,
-		.shared_socket_policy_map_idx	= UPATCH_MAPS_MAX,
+		.slot_map_fd			= { -1, -1, -1 },
+		.slot_map_idx			= { UPATCH_MAPS_MAX,
+						    UPATCH_MAPS_MAX,
+						    UPATCH_MAPS_MAX },
 	};
 	int ret;
 
@@ -4505,35 +4557,17 @@ static int cmd_upatch_unload(int argc, const char **argv)
 }
 
 /*
- * 1 when name runs: its pins, or the jar of its Java archive installed as
- * archived. A Java archive whose jar is missing or another is purged as an
- * archive alone, as a BPF one without pins is.
+ * The archive of name in the archive directory dir, open, once it is one
+ * a signer can be read from: it parses and its signed name is the one it
+ * is filed under. UPATCH_PURGE_NO_ARCHIVE when the name has none, -EXDEV
+ * for a mount over it.
  */
-static int purge_is_loaded(const char *name, __u32 type)
-{
-	__u8 payload[UPATCH_PAYLOAD_HASH_LEN];
-	int ret;
-
-	if (type != UPATCH_TYPE_JAVA)
-		return upatch_pinned(name);
-	ret = java_agent_payload(name, payload);
-	if (ret == -ESTALE || ret == -ENOENT)
-		return 0;
-	return ret ? ret : 1;
-}
-
-/*
- * The archive of name, open, once it is one a signer can be read from:
- * it parses and its signed name is the one it is filed under.
- * UPATCH_PURGE_NO_ARCHIVE when the name has none.
- */
-static int purge_archive_open(const char *persisted, const char *name,
-			      struct upatch *u)
+static int purge_archive_open(int dir, const char *name, struct upatch *u)
 {
 	char archive_name[UPATCH_NAME_MAX + 1];
 	int fd, ret;
 
-	fd = seal_open_read(persisted);
+	fd = upatch_archive_open_at(dir, name, false);
 	if (fd == -ENOENT)
 		return UPATCH_PURGE_NO_ARCHIVE;
 	if (fd < 0)
@@ -4552,24 +4586,32 @@ static int purge_archive_open(const char *persisted, const char *name,
 
 int upatch_purge_check(const char *name)
 {
-	char persisted[PATH_MAX];
 	struct upatch u;
-	int lock, ret;
+	int dir, lock, ret;
 
 	if (!upatch_name_valid(name))
 		return -EINVAL;
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		return -ENAMETOOLONG;
 	lock = eventlog_lock();
 	if (lock < 0)
 		return lock;
-	ret = purge_archive_open(persisted, name, &u);
+	/*
+	 * Pins a stopped load left record no payload the purge can match to
+	 * the archive, and would fail it after the key is gone.
+	 */
+	ret = undo_unmeasured(NULL, "purge", NULL);
+	if (ret) {
+		eventlog_unlock(lock);
+		return ret;
+	}
+	dir = upatch_archives_open(false);
+	ret = dir < 0 ? dir : purge_archive_open(dir, name, &u);
 	if (!ret) {
 		ret = cms_check_signers(upatch_signature(&u),
 					u.hdr.signature_len);
 		upatch_close(&u);
 	}
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	return ret;
 }
@@ -4613,20 +4655,36 @@ static int purge_no_signer(const char *name, int err)
 }
 
 /*
- * Take name away under the register lock: detach it when it is loaded,
- * then remove its archive. 1 when it detached something. op names what
- * takes it away in the messages, "purge" or "leave".
+ * The archive directory, opened by the caller before it read anything
+ * there, so that a mount over the directory fails before anything is
+ * measured or detached.
  */
-static int purge_remove_locked(const char *op, const char *name, __u32 type,
-			       const __u8 *payload, bool loaded,
+static int purge_archives_open(const char *op, const char *name)
+{
+	int dir = upatch_archives_open(false);
+
+	if (dir < 0)
+		pr_err("upatch %s: cannot open the archives of %s: %s", op,
+		       name, strerror(-dir));
+	return dir;
+}
+
+/*
+ * Take name away under the register lock: detach it when it is loaded,
+ * then remove its archive from dir, the archive directory, not from what
+ * a path names by the time of the unlink. 1 when it detached something.
+ * op names what takes it away in the messages, "purge" or "leave".
+ */
+static int purge_remove_locked(int dir, const char *op, const char *name,
+			       __u32 type, const __u8 *payload, bool loaded,
 			       const char *reason)
 {
-	char persisted[PATH_MAX];
+	char entry[NAME_MAX + 1];
 	int ret;
 
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		return -ENAMETOOLONG;
+	ret = upatch_archive_entry(entry, sizeof(entry), name, false);
+	if (ret)
+		return ret;
 	/* As for unload: the event first, then the detach it describes. */
 	if (loaded) {
 		ret = upatch_chain_event_locked(type, false, op, name,
@@ -4641,10 +4699,11 @@ static int purge_remove_locked(const char *op, const char *name, __u32 type,
 			return ret;
 		}
 	}
-	if (unlink(persisted) != 0 && errno != ENOENT) {
-		pr_err("upatch %s: could not remove %s: %s", op, persisted,
-		       strerror(errno));
-		return -errno;
+	ret = unlinkat(dir, entry, 0) && errno != ENOENT ? -errno : 0;
+	if (ret) {
+		pr_err("upatch %s: could not remove the archive of %s: %s", op,
+		       name, strerror(-ret));
+		return ret;
 	}
 	if (type == UPATCH_TYPE_JAVA)
 		java_options_sync(op);
@@ -4657,24 +4716,46 @@ static int purge_remove_locked(const char *op, const char *name, __u32 type,
 	return loaded ? 1 : 0;
 }
 
-static int upatch_purge_locked(const char *name, const struct cert *signer,
-			       const char *reason)
+/*
+ * 1 when name runs the payload of the archive u, whose signer the purge
+ * checked: its pins record that payload, or its jar is the archive's.
+ * Pins of another payload or of none have no signer the purge knows, so
+ * nothing is detached or removed. A Java jar that is missing or another
+ * runs nothing of the archive's, which then goes alone.
+ */
+static int purge_loaded(const char *name, const struct upatch *u)
+{
+	int ret;
+
+	if (u->hdr.type == UPATCH_TYPE_JAVA)
+		return java_agent_installed(name, u);
+	ret = upatch_loaded_as(name, u->hdr.type, u->hdr.payload_sha256);
+	if (ret)
+		return ret;
+	ret = upatch_pinned(name);
+	if (ret > 0) {
+		pr_err("upatch purge: %s runs another payload than its archive records; nothing detached or removed",
+		       name);
+		return -ESTALE;
+	}
+	return ret;
+}
+
+static int upatch_purge_locked(int dir, const char *name,
+			       const struct cert *signer, const char *reason)
 {
 	__u8 payload[UPATCH_PAYLOAD_HASH_LEN] = {};
-	char persisted[PATH_MAX];
 	int loaded, ret;
 	struct upatch u;
 	__u32 type;
 
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		return -ENAMETOOLONG;
-	ret = purge_archive_open(persisted, name, &u);
+	ret = purge_archive_open(dir, name, &u);
 	if (ret < 0)
 		return purge_no_signer(name, ret);
 	if (ret)
 		return ret;
 	ret = cms_signed_by(upatch_signature(&u), u.hdr.signature_len, signer);
+	loaded = ret == 1 ? purge_loaded(name, &u) : 0;
 	memcpy(payload, u.hdr.payload_sha256, sizeof(payload));
 	type = u.hdr.type;
 	upatch_close(&u);
@@ -4682,10 +4763,9 @@ static int upatch_purge_locked(const char *name, const struct cert *signer,
 		return purge_no_signer(name, ret);
 	if (ret != 1)
 		return UPATCH_PURGE_OTHER_SIGNER;
-	loaded = purge_is_loaded(name, type);
 	if (loaded < 0)
 		return loaded;
-	return purge_remove_locked("purge", name, type, payload, loaded,
+	return purge_remove_locked(dir, "purge", name, type, payload, loaded,
 				   reason);
 }
 
@@ -4699,7 +4779,7 @@ static int upatch_purge_locked(const char *name, const struct cert *signer,
 int upatch_purge(const char *name, const struct cert *signer,
 		 const char *reason)
 {
-	int lock, ret;
+	int dir, lock, ret;
 
 	if (!upatch_name_valid(name))
 		return -EINVAL;
@@ -4709,16 +4789,37 @@ int upatch_purge(const char *name, const struct cert *signer,
 		       strerror(-lock));
 		return lock;
 	}
-	ret = upatch_purge_locked(name, signer, reason);
+	dir = purge_archives_open("purge", name);
+	ret = dir < 0 ? dir : upatch_purge_locked(dir, name, signer, reason);
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	return ret;
 }
 
-int upatch_leave(const char *name, __u32 type,
+/*
+ * 1 when the archive of name records the tree with ID tree, 0 when it
+ * records another tree or none: root loaded it by hand, or another
+ * tree's add did.
+ */
+static int leave_archive_of(const char *name, const char *tree)
+{
+	char recorded[TREE_ID_MAX];
+	int ret;
+
+	ret = recorded_tree(name, false, recorded);
+	if (ret == -ENODATA || ret == -ENOENT)
+		return 0;
+	if (ret)
+		return ret;
+	return !strcmp(recorded, tree);
+}
+
+int upatch_leave(const char *tree, const char *name, __u32 type,
 		 const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
 {
+	int lock, ret, dir = -1;
 	bool loaded = false;
-	int lock, ret;
 
 	if (!upatch_name_valid(name))
 		return -EINVAL;
@@ -4740,8 +4841,15 @@ int upatch_leave(const char *name, __u32 type,
 	if (!ret)
 		ret = upatch_archived_as(name, payload);
 	if (ret == 1)
-		ret = purge_remove_locked("leave", name, type, payload, loaded,
-					  "tree_leave");
+		ret = leave_archive_of(name, tree);
+	if (ret == 1) {
+		dir = purge_archives_open("leave", name);
+		ret = dir < 0 ? dir :
+		      purge_remove_locked(dir, "leave", name, type, payload,
+					  loaded, "tree_leave");
+	}
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	return ret;
 }

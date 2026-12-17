@@ -53,7 +53,6 @@
 #include "util/options.h"
 #include "util/malloc.h"
 #include "util/paths.h"
-#include "util/initrd.h"
 #include "util/integrity.h"
 #include "util/format.h"
 #include "util/sysinfo.h"
@@ -185,7 +184,7 @@ static void gather_assets(struct asset_view *a)
 	struct stat st;
 
 	*a = (struct asset_view){};
-	a->cert = access(get_cert_path(), F_OK) == 0;
+	a->cert = access(RUNTIME_CERT_PATH, F_OK) == 0;
 	a->signing_key = access(SIGNING_KEY_PATH, F_OK) == 0;
 	if (stat(eventlog_path(), &st) == 0) {
 		a->eventlog = true;
@@ -618,7 +617,7 @@ static int keepalive_read_state(void *ctx, struct tree_state *state)
 
 static bool keepalive_pending(void *ctx)
 {
-	return access(BPM_TREE_PENDING_PATH, F_OK) == 0;
+	return tree_pending_found();
 }
 
 static bool keepalive_leaving(void *ctx)
@@ -937,6 +936,7 @@ struct status_cert {
 	__u8	sha256[32];
 	__u8	fingerprint[32];
 	bool	primary;
+	const struct key_scope	*scope;	/* of a trusted set member */
 	int	info_rc;
 	char	subject[STATUS_SUBJECT_MAX];
 	char	algorithm[32];
@@ -966,6 +966,7 @@ struct status_keyring {
 	size_t			n_unfrozen;
 	size_t			n_asymmetric;
 	bool			key_missing;
+	bool			members;	/* certs are the trusted set */
 };
 
 static void keyring_view_links(struct status_keyring *k,
@@ -1048,6 +1049,7 @@ static void keyring_view_bpf(struct status_keyring *k,
 		n_frozen = min(ident->n_keys, IDENTITY_KEYS_MAX);
 	keyring_view_links(k, ident->key_serials, n_frozen);
 	k->certs_rc = certs_rc;
+	k->members = true;
 	for (i = 0; certs_rc == 0 && i < certs->n; i++) {
 		struct status_cert *c = &k->certs[k->n_certs++];
 		const __u8 *der;
@@ -1056,6 +1058,7 @@ static void keyring_view_bpf(struct status_keyring *k,
 		memcpy(c->sha256, certs->certs[i].sha256, 32);
 		memcpy(c->fingerprint, certs->certs[i].fingerprint, 32);
 		c->primary = certs->certs[i].primary;
+		c->scope = certs->certs[i].scope;
 		c->link = -1;
 		c->info_rc = keys_cert_der(&certs->certs[i], &der, &len);
 		if (!c->info_rc)
@@ -1149,6 +1152,8 @@ static void keyring_emit_json(struct json_emit *e, const char *key,
 		json_kv_string(e, "fingerprint", fp_hex);
 		json_kv_string(e, "cert_sha256", sha_hex);
 		json_kv_bool(e, role, c->primary);
+		if (k->members)
+			keys_scope_json(e, c->scope);
 		if (c->info_rc) {
 			json_kv_null(e, "subject");
 			json_kv_null(e, "algorithm");
@@ -1229,6 +1234,8 @@ static void print_keyring_certs(const struct status_keyring *k,
 		else
 			printf("      %s, %s, not before %.*s\n", c->subject,
 			       c->algorithm, (int)CERT_DATE_LEN, c->not_before);
+		if (k->members && !c->primary)
+			keys_scope_print("      ", c->scope);
 		if (c->link >= 0)
 			print_link(k, (size_t)c->link, "      ");
 		else if (!k->links_rc)
@@ -1502,12 +1509,14 @@ static void status_read_keyrings(struct status_view *v)
 	v->keyring_mode = v->keyring_serial >= 0 ? "bpf" : "none";
 	v->keyring_present = v->keyring_serial >= 0;
 	/*
-	 * The certificates the keyring of that kind would have been given,
-	 * and how many keys the bpf keyring holds right now: the two part
-	 * when a certificate was added or revoked since the boot.
+	 * The set a load would be checked against, and how many keys the
+	 * bpf keyring holds right now: the two part when a signed config
+	 * added or revoked a certificate since the boot. Reading the
+	 * writable copy under /var/lib/shirudo/keys instead would report
+	 * members and scopes no check enforces.
 	 */
-	v->certs_rc = keys_load(KEYS_DIR, NULL,
-				!strcmp(v->keyring_mode, "bpf"), &v->certs);
+	v->certs_rc = keys_load_enforced(!strcmp(v->keyring_mode, "bpf"),
+					 &v->certs);
 	v->bpf.serial = v->keyring_serial;
 	v->bpf.pinned = v->keyring_pinned;
 	keyring_view_bpf(&v->bpf, &ident, &v->certs, v->certs_rc);
@@ -1630,13 +1639,13 @@ static void status_read_init(struct status_view *v)
  */
 static void status_read_tree(struct status_view *v)
 {
+	int ret;
+
 	v->tree_configured = tree_configured();
-	if (access(BPM_TREE_PENDING_PATH, F_OK)) {
-		v->tree_op_rc = errno == ENOENT ? 0 : -errno;
-		return;
-	}
-	v->tree_pending = true;
-	v->tree_op_rc = tree_pending_read(&v->tree_op);
+	ret = tree_pending_read(&v->tree_op);
+	/* As tree_pending_found(): only -ENOENT says nothing is pending. */
+	v->tree_pending = ret != -ENOENT;
+	v->tree_op_rc = v->tree_pending ? ret : 0;
 }
 
 static void status_read_tree_state(struct status_view *v)
@@ -1828,7 +1837,13 @@ static void status_gather(struct status_view *v, bool include_system)
 	v->lsm_attached = lsm_link_pinned();
 	status_read_keyrings(v);
 	v->is_operator = access(SIGNING_KEY_PATH, F_OK) == 0;
-	v->cert_present = access(get_cert_path(), F_OK) == 0;
+	/*
+	 * The primary of keys_load_enforced(), the set reported beside it,
+	 * in every state status runs in. get_cert_path() is init's
+	 * pre-flight path: with no config root open it names the writable
+	 * copy under /var/lib/shirudo/keys, which no load is checked against.
+	 */
+	v->cert_present = access(RUNTIME_CERT_PATH, F_OK) == 0;
 	v->is_target = v->cert_present || v->lsm_attached || v->keyring_present;
 	v->n_ups = scandir(BPFFS_UPATCHES_DIR, &v->ups, notdot, alphasort);
 	if (v->n_ups < 0)
@@ -2390,7 +2405,7 @@ static void print_tpm(const struct status_tpm *t)
 static void print_assets(const struct asset_view *assets)
 {
 	printf("\nAssets (%s):\n", VAR_LIB);
-	printf("  %-22s %s  (keys/cert.der)\n", "Certificate:",
+	printf("  %-22s %s  (" RUNTIME_CERT_PATH ")\n", "Certificate:",
 	       assets->cert ? "present" : "absent");
 	printf("  %-22s %s  (keys/signing_key.pem)\n", "Signing key:",
 	       assets->signing_key ? "present" : "absent");
@@ -2536,7 +2551,7 @@ int cmd_status(int argc, const char **argv)
 		__cleanup(otel_tenant_token_wipe) = {};
 	struct otel_opts otel_opts = {};
 	struct status_args a = {};
-	struct status_view v = {};
+	struct status_view *v;
 	int ret;
 
 	ret = status_parse_args(&a, argc, argv);
@@ -2550,25 +2565,30 @@ int cmd_status(int argc, const char **argv)
 			status_otel_endpoint_configured(&otel_cfg);
 	}
 
-	status_gather(&v, a.include_system);
+	/* The view outgrows the 128 KiB a stack frame may take. */
+	v = xcalloc(1, sizeof(*v));
+	if (!v)
+		return 1;
+	status_gather(v, a.include_system);
 	if (a.keepalive || (a.otel && otel_endpoint_configured))
-		ret = status_keepalive(&v.cin, &v.tpm.cst, &v.counts,
-				       v.config_state ? NULL :
-				       v.config_root_hex,
+		ret = status_keepalive(&v->cin, &v->tpm.cst, &v->counts,
+				       v->config_state ? NULL :
+				       v->config_root_hex,
 				       a.otel ? &otel_opts : NULL);
-	if (a.otel && !otel_endpoint_configured && v.config_state &&
-	    v.config_state != -ENODEV)
+	if (a.otel && !otel_endpoint_configured && v->config_state &&
+	    v->config_state != -ENODEV)
 		pr_warn("status: no keepalive is sent: with the config activation %s, no export endpoint is known, since a config image is used only when its activation record vouches for it; OTEL_EXPORTER_OTLP_ENDPOINT in /etc/shirudo/map-export.env still names one",
-			v.config_state == -EINPROGRESS ? "pending" :
+			v->config_state == -EINPROGRESS ? "pending" :
 			"unverifiable");
 	if (a.json_stdout) {
-		if (status_print_json(&v, &a))
+		if (status_print_json(v, &a))
 			ret = 1;
 	} else if (!a.keepalive && !a.otel) {
-		status_print_text(&v, &a);
+		status_print_text(v, &a);
 	}
-	if (a.check && !ret && !strcmp(status_verdict(&v.cin), "tampered"))
+	if (a.check && !ret && !strcmp(status_verdict(&v->cin), "tampered"))
 		ret = 1;
-	status_view_free(&v);
+	status_view_free(v);
+	xfree(v, sizeof(*v));
 	return ret;
 }

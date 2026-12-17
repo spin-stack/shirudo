@@ -94,7 +94,7 @@ enum upatch_section_tag {
 };
 
 #define UPATCH_POLICY_LABELS_MAGIC	0x4c504853u	/* "SHPL" le */
-#define UPATCH_POLICY_LABELS_VERSION	1u
+#define UPATCH_POLICY_LABELS_VERSION	2u
 #define UPATCH_MAPS_MAX			64u
 #define UPATCH_POLICY_NAME_MAX		64u
 #define UPATCH_POLICY_PATH_MAX		4096u
@@ -107,6 +107,7 @@ struct upatch_policy_label_header {
 	__le32	count;
 	__le32	policy_map_idx;
 	__le32	socket_policy_map_idx;
+	__le32	slot_map_idx;
 };
 
 struct upatch_policy_label_entry {
@@ -115,7 +116,7 @@ struct upatch_policy_label_entry {
 	char	path[UPATCH_POLICY_PATH_MAX];
 };
 
-BUILD_BUG_ON(sizeof(struct upatch_policy_label_header) != 20);
+BUILD_BUG_ON(sizeof(struct upatch_policy_label_header) != 24);
 BUILD_BUG_ON(sizeof(struct upatch_policy_label_entry) != 4168);
 
 struct upatch_signed_section {
@@ -186,11 +187,14 @@ struct upatch_decoder_blob {
 /*
  * The attach metadata of a LOAD upatch, its ATTACH section: how the
  * target attaches each program after the signed loader has created it.
- * Programs without a special attach kind use RAW_TRACEPOINT, preserving
- * the original attach_btf_id behavior. The program bytes are hash-locked
- * by the signed loader; the site a kprobe, uprobe, cgroup or netfilter
- * program attaches at, and the device classes an XDP or tcx program may
- * attach to, come from here, which is why it is signed.
+ * The program bytes are hash-locked by the signed loader; the site a
+ * kprobe, uprobe, cgroup or netfilter program attaches at, and the device
+ * classes an XDP or tcx program may attach to, come from here, which is
+ * why it is signed. The loader looks up the function, LSM hook or
+ * tracepoint of an fentry, fexit, fmod_ret, lsm or tp_btf program in the
+ * kernel's BTF by the name recorded here, and the target holds the link
+ * to that name. A upatch that records no such name has RAW_TRACEPOINT
+ * for these programs, or FMOD_RET with an empty target.
  */
 #define UPATCH_ATTACH_TARGET_MAX	128u
 #define UPATCH_PROG_MAGIC	0x4d475055u	/* "UPGM" le */
@@ -223,6 +227,10 @@ enum upatch_attach_kind {
 	UPATCH_ATTACH_KRETPROBE_MULTI = 13,
 	UPATCH_ATTACH_TCX_INGRESS = 14,
 	UPATCH_ATTACH_TCX_EGRESS = 15,
+	UPATCH_ATTACH_FENTRY = 16,
+	UPATCH_ATTACH_FEXIT = 17,
+	UPATCH_ATTACH_LSM = 18,
+	UPATCH_ATTACH_TP_BTF = 19,
 };
 
 /* Bit 4 is not a class: loopback has no native XDP, so nothing selects it. */
@@ -251,7 +259,7 @@ struct upatch_prog_entry {
 			__le32 reserved;
 		} device;
 	};
-	char		target[UPATCH_ATTACH_TARGET_MAX]; /* probe symbol or glob */
+	char		target[UPATCH_ATTACH_TARGET_MAX]; /* symbol, glob or BTF name */
 	char		map[UPATCH_PROG_MAP_MAX];
 };
 

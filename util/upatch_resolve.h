@@ -34,6 +34,13 @@ int upatch_each_link_info(const char *name,
 				    const struct bpf_link_info *info, void *ctx),
 			  void *ctx);
 
+/*
+ * The kernel's own BTF, read through bpf(): /sys/kernel/btf/vmlinux, the
+ * file libbpf reads it from, is the caller's to mount over, and libbpf
+ * falls back to files on disk without it.
+ */
+int kernel_vmlinux_btf(struct btf **vmlinux) __must_check;
+
 /* From the first link, or from an XDP program pin when it has none. */
 int upatch_first_prog_id(const char *name, __u32 *out);
 
@@ -62,6 +69,20 @@ struct upatch_link_misses {
  * "fentry", "fexit", "fmod_ret" or "lsm". NULL for a link of another type.
  */
 const char *upatch_tracing_link_kind(const struct bpf_link_info *info);
+
+/*
+ * The name the program behind a tracing link hooks in the kernel's BTF,
+ * vmlinux's or a module's, into out: the function of an fentry, fexit or
+ * fmod_ret program, the LSM hook of an lsm one without the bpf_lsm_ of
+ * its function. *vmlinux is the kernel's BTF, read on first use and
+ * kept for the next call; the caller frees it with btf__free(). -EXDEV
+ * for a link of another type, or of a program attached to anything but
+ * the kernel's BTF, as to another program; -E2BIG when the name does not
+ * fit.
+ */
+int upatch_tracing_link_hook(struct btf **vmlinux,
+			     const struct bpf_link_info *link,
+			     char *out, size_t cap);
 
 /*
  * Whether the runs the kernel skips of the program behind this link are
