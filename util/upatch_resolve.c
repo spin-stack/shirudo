@@ -348,7 +348,7 @@ static int kernel_btf_is_vmlinux(__u32 id)
 	return strcmp(name, "vmlinux") == 0;
 }
 
-int kernel_vmlinux_btf(struct btf **vmlinux)
+static int kernel_vmlinux_btf_find(struct btf **vmlinux)
 {
 	__u32 id = 0;
 	int ret;
@@ -364,6 +364,22 @@ int kernel_vmlinux_btf(struct btf **vmlinux)
 		return *vmlinux ? 0 : -errno;
 	}
 	return -EXDEV;
+}
+
+/*
+ * The kernel parses its own BTF, and gives it an id, when it verifies
+ * its first program: before one, as in an initrd where init loads the
+ * first, no id is the kernel's. A probe program, which nothing attaches,
+ * makes it parse.
+ */
+int kernel_vmlinux_btf(struct btf **vmlinux)
+{
+	int ret = kernel_vmlinux_btf_find(vmlinux);
+
+	if (ret != -EXDEV ||
+	    libbpf_probe_bpf_prog_type(BPF_PROG_TYPE_SOCKET_FILTER, NULL) != 1)
+		return ret;
+	return kernel_vmlinux_btf_find(vmlinux);
 }
 
 /*
