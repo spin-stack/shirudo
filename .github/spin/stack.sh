@@ -10,7 +10,8 @@
 # of the fork with every patch/* branch at hand, read from git rather than the
 # tree it switches away from:
 #
-#   git show origin/patch/fork:.github/spin/stack.sh | sh -s origin/main
+#   git show origin/patch/fork:.github/spin/stack.sh | sh -s origin/main \
+#       [origin/resolve/<branch>...]
 #
 #   fork      this script and the fork's own process: never goes upstream
 #   tpm       TPM sessions, the config's TPM-bound boot, the event log, TPM2-TSS
@@ -25,12 +26,28 @@
 # run again. rerere replays the resolution and the stack goes on, but only in
 # the clone that recorded it, so keep two branches' edits of one file apart
 # where they can be, as the unit LDFLAGS lines of Makefile.shirudo.
+#
+# A pull request whose change cannot keep apart supplies its resolution on
+# resolve/<its branch>, a merge of the stack the way shirudo-ci's check
+# builds it (shirudo-ci's README). Once that pull request merges, name the
+# branch after the base: rerere learns its resolution first, and the stack
+# takes it.
 set -eu
-base=${1:?usage: stack.sh <base, origin/main>}
+base=${1:?usage: stack.sh <base, origin/main> [<resolution>...]}
+shift
 patches="fork tpm boot bpf registry test"
 
 git config rerere.enabled true
 git config rerere.autoUpdate true
+for r; do
+	git switch -q --detach "$r^1"
+	if ! git merge -q --no-ff --no-edit "$r^2"; then
+		git rerere
+		git checkout "$r" -- .
+		git rerere
+	fi
+	git reset -q --hard
+done
 git switch -C spinbox "$base"
 for p in $patches; do
 	git merge --no-ff --no-edit -m "spinbox: stack patch/$p" "origin/patch/$p" &&
