@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t6157 -- the pre-flight of init checks a kernel option the threat model
-# assumes on the running kernel: module signatures. The test kernel,
-# which signs its modules, passes it.
+# t6157 -- the pre-flight of init checks kernel options the threat model
+# assumes on the running kernel: module signatures and a lockdown level
+# that leaves BPF programs bpf_probe_read_kernel(). The test kernel,
+# which signs its modules and runs no lockdown, passes both.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -31,6 +32,10 @@ print("missing")
 test_expect_success 'the test kernel passes the module signature check' '
 	"$SHIRUDO_BIN" init --check-only --json >"$W/preflight.json" &&
 	[ "$(check "$W/preflight.json" module_signatures)" = ok ]
+'
+
+test_expect_success 'the test kernel passes the lockdown check' '
+	[ "$(check "$W/preflight.json" kernel_lockdown)" = ok ]
 '
 
 test_done
