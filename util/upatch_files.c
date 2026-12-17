@@ -302,6 +302,14 @@ static int unrestored_dir(char *out, size_t cap, const char *name)
 	return path_join(out, cap, BPFFS_UNRESTORED_DIR, bpffs_name);
 }
 
+bool upatch_unrestored_marked(const char *name)
+{
+	char dir[PATH_MAX];
+
+	return !unrestored_dir(dir, sizeof(dir), name) &&
+	       getxattr(dir, XATTR_UNRESTORED_WHY, NULL, 0) >= 0;
+}
+
 /* The reason is the mark, so it goes on last. */
 int upatch_unrestored_note(const char *name, const char *path,
 			   const char *why)

@@ -284,6 +284,12 @@ signed config image.
        that is no jar, a jar without a ``Premain-Class``, ``--java``
        alone, rodata on a Java upatch and a header relabelled BPF are
        refused
+   * - ``t3015-tcx-metadata``
+     - Every device-class mask of ``tcx/ingress`` and ``tcx/egress``
+       signs with its direction and parses back, bit 4 fails, an object
+       input keeps it, and ``tc``, ``classifier``, ``action``,
+       ``tc/*``, a tcx section without a direction or a mask and a
+       malformed mask are refused
    * - ``t3101-target-fixtures``
      - Prebuilt fixtures load and unload, foreign and own-keyring
        fixtures are refused, a map fixture exports
@@ -422,6 +428,38 @@ signed config image.
        file by its signed path. The file rewritten in place, the
        patterns and the reasons a check cannot run are covered by the
        ``upatch_files`` and ``conditions`` unit cases
+   * - ``t3123-tcx``
+     - A ``tcx/egress/2`` upatch attaches to the host end of a veth pair
+       whose peer is in another namespace, alone on its egress chain and
+       not on ingress, drops a datagram with DSCP 21 and passes others,
+       names ``tcx/egress/<device>`` as its location, and leaves nothing
+       after unload. Root cannot take the program's descriptor by id
+       (``ObjGet``) or create, detach or replace a tcx link on the
+       device, and the chain stays as it was. Loaded with no device it
+       waits, ``status`` lists a device added later under
+       ``XdpCovered`` as ``not attached`` until ``upatch reconcile``
+       attaches it, and a second pass adds no pin or event. A device
+       that goes away loses its link pin, the program pin stays, and a
+       repeated ``init`` adds no event. A ``tcx/ingress/2`` upatch drops
+       a marked datagram the device receives and leaves its egress chain
+       empty. Root has no descriptor of the program, taken by id, to
+       hand ``cls_bpf`` in a tc netlink request (``ObjGet``), and
+       nothing drops after unload; the test kernel has no ``cls_bpf``,
+       so the request could not attach the program even with a
+       descriptor. One upatch with an XDP and a tcx program pins each
+       program under its own prefix and a link for each, drops by both,
+       and reconcile adds nothing. Two tcx upatches on one device both
+       run, the one loaded last at the head of the chain, and each
+       unload leaves the other. A device moved to another namespace keeps
+       its link and drops there, ``status`` names it by ifindex and
+       reconcile adds nothing; moved back it runs the same program on
+       the same link. A device created in this namespace with the
+       ifindex that link reports is listed as ``not attached`` and never
+       named as the link's device: ``status`` keeps ``ifindex:<n>``
+       before reconcile and after reconcile attaches that device too.
+       A chain query that fails on one device
+       is covered by the ``upatch_verify`` unit cases: the walk hands
+       that device's errno on and goes on to the others
 
 ``tpm`` (4)
 ~~~~~~~~~~~
@@ -630,7 +668,7 @@ signed config image.
        whose uprobe target the next boot does not find as built, one
        gone with the guest's ``/tmp`` and one on the root disk replaced
        by another build: ``init`` completes in the initrd without them,
-       their archives are gone, the journal names each with its reason,
+       their archives, which no tree recorded, are gone, the journal names each with its reason,
        and ``status`` lists both as not restored under
        ``BinariesCovered`` with the verdict ``degraded``; the unload
        directive of one and a load of the other take their entries away
@@ -840,6 +878,16 @@ signed config image.
        renamed or opened, and the second mount is not unmounted,
        remounted or mounted over; each refusal is counted, and nothing
        reaches the namespace of ``init``
+   * - ``t6160-cgroup-device``
+     - Unsigned cgroup device filters of runc's shape and constant ones
+       load, attach to a cgroup and decide its opens; a device program
+       with a call, a map load, a stack read, the context pointer in
+       its verdict, a jump back or CO-RE records is refused and counted
+       as ``LoadNotLoader``; a device program attaches as no other type
+   * - ``t6161-loader-map-by-id``
+     - A signed program's ``bpf()`` calls from kernel context open no
+       map by id: each ``BPF_MAP_GET_FD_BY_ID`` is refused and counted
+       as ``ObjGet``
 
 ``bpm`` (7)
 ~~~~~~~~~~~
@@ -960,7 +1008,8 @@ signed config image.
        is; the operation applies once the config reads
    * - ``t7105-bpm-tree-loaded``
      - An add whose upatch is already loaded with its payload counts as
-       installed; a direct load of it is still refused
+       installed, and the tree takes it over; a direct load of it is
+       still refused
    * - ``t7106-bpm-tree-outcomes``
      - The outcomes record: a line for an applied, an unmatched and a
        module-absent operation, one line for each ``seq`` after a sync
@@ -1137,10 +1186,34 @@ signed config image.
        holds from 4096 to 96, and the tree adds 97. A node that follows
        it loads 96; the sync stops at the last add under
        ``upatch_install``, again on the next run with nothing changed,
-       and a load by hand reports ``upatches_full``. An unload makes
-       room for the add, and a signed config that names another tree
-       takes the node off with every upatch unloaded and ``status``
-       ``ok``. The test prints how long the loads and the unloads took
+       and a load by hand reports ``upatches_full``. An unload by hand
+       of a upatch the tree loaded is refused ``tree_bound``, and a
+       signed config that names another tree takes the node off with
+       every upatch unloaded and ``status`` ``ok``. The test prints how long the loads and the unloads took
+   * - ``t7125-bpm-tree-bound``
+     - In ``functional/bpm-bound/``, a VM of its own, as the node starts
+       without a tree: a upatch no tree loaded unloads by hand; a tree's
+       ``add`` takes over the same payload loaded by hand and records
+       the tree on its archive, which root can neither change nor take
+       off; its unload directive by hand is refused ``tree_bound``, a
+       publication of another tree that deletes the same payload is
+       refused, and past the fork a publication of the source tree under
+       the same ID that deletes it is refused ``history_prefix``; the
+       delete of its own tree unloads it
+   * - ``t7126-bpm-tree-held``
+     - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
+       A tree loads a upatch whose uprobe target root then replaces with
+       another build. The second boot leaves it out and holds its
+       archive with the tree's record, which root can neither remove nor
+       rename; ``status`` lists it under ``BinariesCovered``, its unload
+       directive and a load by hand are refused ``tree_bound``, and a
+       sync leaves it held. With the build back, a sync does not load it
+       while the held archive is bound over itself or a labeled
+       directory over the archives, and the tree's delete stays pending
+       under either and under a file bound over the held archive. Once
+       nothing covers them, the next sync loads it again as the add the
+       tree's state holds and applies the delete, which drops the add,
+       and a later sync loads nothing back
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -1351,7 +1424,7 @@ OCI registry. The macOS workflow checks the Lima template with
 Unit suites and fuzz targets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The unit suites in :src:`testing/unit/` cover 49 of the modules in
+The unit suites in :src:`testing/unit/` cover 50 of the modules in
 :src:`util/`: ``attest``, ``bpm_cleanup``, ``bpm_install``, ``bpm_oci``,
 ``bpm_package``, ``bpm_state``,
 ``bpm_tree``, ``bpm_tree_overlap``, ``bpm_tree_state``, ``chain``,
@@ -1362,9 +1435,10 @@ The unit suites in :src:`testing/unit/` cover 49 of the modules in
 ``keepalive``, ``keepalive_quote``, ``kernel_build_id``,
 ``kernel_prereq``, ``kernel_release``, ``keys``, ``log``, ``measured``,
 ``options``,
-``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``tenant``,
-``timefmt``, ``tpm``, ``tree_service``, ``upatch``, ``upatch_decode``,
-``upatch_files``, ``upatch_maps``, ``upatch_pins``, ``upatch_resolve``,
+``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``tcx``,
+``tenant``, ``timefmt``, ``tpm``, ``tree_service``, ``upatch``,
+``upatch_decode``, ``upatch_files``, ``upatch_maps``, ``upatch_pins``,
+``upatch_resolve``,
 ``upatch_verify`` and ``xdp``, and
 ``overflow`` the arithmetic of
 :src:`include/shirudo/overflow.h`. ``jar`` covers the
@@ -1612,7 +1686,7 @@ Coverage by area
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
        ``t7101``, ``t7102``, ``t7103``, ``t7104``, ``t7105``, ``t7106``,
        ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
-       ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``.
+       ``t7125``, ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``.
        Fuzz: ``tree``, ``tree-service``,
        ``tree-state``, ``kconfig``. Unit: ``bpm_tree``,
        ``bpm_tree_overlap``, ``bpm_tree_state``, ``tree_service``,

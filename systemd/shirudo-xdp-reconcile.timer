@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Authors of shirudo
 
 [Unit]
-Description=shirudo: periodically attach XDP upatches to new network devices
+Description=shirudo: periodically attach XDP and tcx upatches to new network devices
 
 [Timer]
 OnBootSec=5s
