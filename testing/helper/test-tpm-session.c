@@ -75,7 +75,8 @@ static struct {
 	size_t response_len;
 	enum fault_mode mode;
 	__u32 command;
-	const struct replacement *replacement;
+	struct replacement replacement;
+	bool redefine;
 	__u32 transmitted;
 	bool selected;
 	bool hit;
@@ -148,13 +149,12 @@ static TSS2_RC receive(TSS2_TCTI_CONTEXT *context, size_t *size,
  */
 static TSS2_RC redefine_first(TSS2_TCTI_CONTEXT *context)
 {
-	const struct replacement *replacement = proxy.replacement;
 	int err;
 
-	proxy.replacement = NULL;
+	proxy.redefine = false;
 	TSS2_TCTI_TRANSMIT(context) = proxy.transmit;
 	TSS2_TCTI_RECEIVE(context) = proxy.receive;
-	err = redefine_behind(proxy.tpm, replacement);
+	err = redefine_behind(proxy.tpm, &proxy.replacement);
 	TSS2_TCTI_TRANSMIT(context) = transmit;
 	TSS2_TCTI_RECEIVE(context) = receive;
 	return err ? TSS2_TCTI_RC_GENERAL_FAILURE : TSS2_RC_SUCCESS;
@@ -176,7 +176,7 @@ static TSS2_RC transmit(TSS2_TCTI_CONTEXT *context, size_t size,
 		return forge_success(command, size);
 	if (proxy.selected && proxy.mode == REPLAY)
 		return TSS2_RC_SUCCESS;
-	if (proxy.selected && proxy.mode == REDEFINE && proxy.replacement) {
+	if (proxy.selected && proxy.mode == REDEFINE && proxy.redefine) {
 		ret = redefine_first(context);
 		if (ret)
 			return ret;
@@ -785,7 +785,8 @@ int main(int argc, char **argv)
 				   TPM_REGISTER_ATTRS | TPMA_NV_READ_STCLEAR,
 				   policy, WRITE_NONE);
 		intercept(t, TPM2_CC_NV_Extend, REDEFINE);
-		proxy.replacement = &replacement;
+		proxy.replacement = replacement;
+		proxy.redefine = true;
 		CHECK(tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init,
 				    event) < 0);
 		rc = captured_rc();
@@ -802,7 +803,8 @@ int main(int argc, char **argv)
 		CHECK(!tpm_nvpcr_extend(t, NVPCR_INDEX, nvpcr_authorize, event));
 		replacement_nvpcr(&replacement, TPMA_NV_READ_STCLEAR);
 		intercept(t, TPM2_CC_NV_Extend, REDEFINE);
-		proxy.replacement = &replacement;
+		proxy.replacement = replacement;
+		proxy.redefine = true;
 		CHECK(tpm_nvpcr_extend(t, NVPCR_INDEX, nvpcr_authorize,
 				       event) < 0);
 		rc = captured_rc();
