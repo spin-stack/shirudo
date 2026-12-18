@@ -429,7 +429,8 @@ Target userspace
        (``systemd-pcrphase`` in older dracut)
      - The dracut module ``90shirudo`` installs and enables
        ``shirudo-initrd.service``. ``shirudo-gen-initrd`` refuses an
-       initrd without ``systemd-pcrphase-initrd.service``.
+       initrd without ``systemd-pcrphase-initrd.service`` or the
+       libraries ``systemd-pcrextend`` loads.
    * - A unified kernel image booted through ``systemd-stub``
      - ``systemd-pcrphase-initrd.service`` measures ``enter-initrd`` into
        PCR 11 only under ``systemd-stub``. The register's write policy
@@ -490,6 +491,9 @@ Pre-flight checks
      - The kernel BTF has no ``__module_address``, so the kernel loads no
        modules, or has ``mod_verify_sig``, which only
        ``CONFIG_MODULE_SIG`` builds.
+   * - ``kernel_lockdown``
+     - ``/sys/kernel/security/lockdown`` does not mark
+       ``[confidentiality]``, or the kernel has no lockdown LSM.
    * - ``cert_on_disk``
      - The primary certificate exists, is a regular file and is not
        empty.
@@ -512,7 +516,7 @@ Run the checks as root on a target:
 .. code-block:: console
 
    target# shirudo init --check-only
-   Pre-flight checks (13):
+   Pre-flight checks (14):
      OK    the authenticated image settings load
      OK    init runs as root
      OK    the BPF LSM is active
@@ -520,6 +524,7 @@ Run the checks as root on a target:
      OK    the kernel has the signed-loader interface
      OK    the kernel has every LSM hook shirudo attaches to
      OK    the kernel checks module signatures or loads none
+     OK    kernel lockdown is not at confidentiality
      OK    the primary certificate exists
      OK    every trusted certificate holds an ML-DSA-87 key
      OK    the kernel can parse every trusted certificate

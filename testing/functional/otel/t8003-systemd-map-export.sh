@@ -84,7 +84,8 @@ test_expect_success 'target install stages exporter units using the runtime imag
 '
 
 test_expect_success 'every shipped rootfs service runs from the runtime image' '
-	for unit in shirudo shirudo-keepalive shirudo-map-export \
+	for unit in shirudo shirudo-handover shirudo-keepalive \
+		shirudo-map-export \
 		shirudo-xdp-reconcile shirudo-bpm-repo-update \
 		shirudo-bpm-tree-sync shirudo-enroll; do
 		f="../systemd/$unit.service.in"
