@@ -68,7 +68,7 @@ static int vmlinux_find(__u32 *found)
 int kernel_btf_vmlinux(const struct btf **btf, __u32 *id)
 {
 	struct btf *loaded;
-	__u32 found;
+	__u32 found = 0;
 	int ret;
 
 	if (!vmlinux) {
