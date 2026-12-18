@@ -43,6 +43,7 @@ AR      ?= ar
 LDFLAGS ?=
 SHIRUDO_BUNDLE_RPATH ?= 0
 CLANG   ?= clang
+LLVM_STRIP ?= llvm-strip
 # libbpf, its BPF-side headers and the BPF UAPI headers are vendored under
 # vendor/libbpf (refreshed on demand with make bpf-deps); nothing in
 # a normal build reaches outside the repository for them. vmlinux.h is
@@ -250,6 +251,9 @@ endif
 # -fno-jump-tables keeps a switch in branches: clang 23 otherwise reads
 # its results from a table in .rodata at an offset the verifier cannot
 # bound, and refuses the program.
+# -g is what makes clang emit the BTF libbpf loads with. The DWARF it
+# also emits is read by nothing, and is three quarters of each object
+# shirudo embeds, so the bpf/%.bpf.o rule strips it after the compile.
 CLANG_BPF := $(CLANG) -target bpf -mcpu=v4 -fno-jump-tables -O2 -g -Wall -Wextra \
              -Wvla -Wshadow \
              -Wtype-limits -Wimplicit-fallthrough \
@@ -546,6 +550,7 @@ bpf/%.bpf.o: bpf/%.c $(VMLINUX_H) $(BPF_LIBBPF_HEADERS) \
 	$(Q)$(CLANG_BPF) -Iinclude -Ibpf/lib -I$(dir $(VMLINUX_H)) -I$(LIBBPF_VENDOR) \
 	    -I$(BPF_UAPI_INCLUDE) \
 	    -c $< -o $@
+	$(Q)$(LLVM_STRIP) -g $@
 
 bpf/bpf2.bpf.o build/unit/identity: include/shirudo/pin_grant.h
 
