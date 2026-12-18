@@ -281,6 +281,7 @@ UTIL_SRCS := \
     util/harden.c \
     util/preflight.c \
     util/kernel_abi.c \
+    util/kernel_btf.c \
     util/kernel_prereq.c \
     util/log.c \
     util/io.c \
@@ -1492,7 +1493,7 @@ $(FUZZ_OUT)/fuzz-upatch-info: testing/fuzz/fuzz-upatch-info.c $(FUZZ_BASE) \
                               util/curl.c util/elf_target.c util/eventlog.c \
                               util/help.c util/identity.c util/initrd.c \
                               util/io.c util/jar.c util/java_agent.c util/java_attach.c \
-                              util/java_attach_wire.c util/kernel_abi.c \
+                              util/java_attach_wire.c util/kernel_abi.c util/kernel_btf.c \
                               util/keyring.c util/keys.c util/measured.c \
                               util/nv_writer.c \
                               util/options.c util/paths.c util/report.c \
