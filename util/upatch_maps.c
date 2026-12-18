@@ -32,6 +32,7 @@
 #include "json.h"
 #include "format.h"
 #include "hex.h"
+#include "kernel_btf.h"
 #include "malloc.h"
 #include "paths.h"
 #include "serializer.h"
@@ -51,16 +52,14 @@
 
 static void resolve_map_location(struct map_view *v)
 {
-	struct btf *vbtf;
+	const struct btf *vbtf;
 
 	if (!v)
 		return;
-	vbtf = btf__load_vmlinux_btf();
-	if (libbpf_get_error(vbtf))
+	if (kernel_btf_vmlinux(&vbtf, NULL))
 		vbtf = NULL;
 	upatch_resolve_location(vbtf, v->upatch,
 				v->location, sizeof(v->location));
-	btf__free(vbtf);
 }
 
 #define SERIAL_MAX_BYTES \

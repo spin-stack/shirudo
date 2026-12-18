@@ -51,6 +51,7 @@
 #include "util/java_agent.h"
 #include "util/json.h"
 #include "util/kernel_abi.h"
+#include "util/kernel_btf.h"
 #include "util/identity.h"
 #include "util/keyring.h"
 #include "util/tpm.h"
@@ -4909,7 +4910,7 @@ static int keep_link_misses(const struct upatch_link_misses *m, void *ctx)
 static int upatch_get_collect(const char *want, struct upatch_get_ctx *c)
 {
 	struct bpf_prog_info info = {};
-	struct btf *vbtf = NULL;
+	const struct btf *vbtf;
 	void *recs = NULL;
 	size_t recs_sz = 0;
 	__u32 len, nr, rec_size, btf_id;
@@ -4940,12 +4941,12 @@ static int upatch_get_collect(const char *want, struct upatch_get_ctx *c)
 
 	if (!c->prog_id)
 		return 0;
-	vbtf = btf__load_vmlinux_btf();
+	if (kernel_btf_vmlinux(&vbtf, NULL))
+		vbtf = NULL;
 	if (upatch_resolve_location(vbtf, want, c->location,
 				    sizeof(c->location)))
 		strscpy_literal(c->location, "?");
 	c->missed_ret = upatch_each_link_misses(vbtf, want, keep_link_misses, c);
-	btf__free(vbtf);
 
 	prog_fd = bpf_prog_get_fd_by_id(c->prog_id);
 	if (prog_fd < 0)
