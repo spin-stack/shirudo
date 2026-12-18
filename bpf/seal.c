@@ -58,7 +58,7 @@ static __always_inline int seal_caller(enum tamper_point point)
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
 	if (!id)
 		return -EACCES;
-	return shirudo_task_is_self(id) ? 0 :
+	return shirudo_task_is_self() ? 0 :
 	       shirudo_tamper_deny(point, -EACCES);
 }
 
@@ -68,7 +68,7 @@ static __always_inline bool seal_task_authorized(void)
 	__u32 zero = 0;
 
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
-	return id && shirudo_task_is_self(id);
+	return id && shirudo_task_is_self();
 }
 
 static __always_inline bool seal_marked(struct inode *inode)
@@ -817,7 +817,7 @@ int BPF_PROG(shirudo_seal_mmap_file, struct file *file,
 
 	if (ret)
 		return ret;
-	if (!id || !shirudo_task_is_self(id) ||
+	if (!id || !shirudo_task_is_self() ||
 	    shirudo_bootstrap_task() || !(prot & PROT_EXEC))
 		return 0;
 	if ((prot & PROT_WRITE) || !shirudo_file_runtime(file))
@@ -836,7 +836,7 @@ int BPF_PROG(shirudo_seal_file_mprotect, struct vm_area_struct *vma,
 	if (ret)
 		return ret;
 	old_flags = BPF_CORE_READ(vma, vm_flags);
-	if (!id || !shirudo_task_is_self(id) ||
+	if (!id || !shirudo_task_is_self() ||
 	    shirudo_bootstrap_task())
 		return 0;
 	if ((old_flags & VM_EXEC) && (prot & PROT_WRITE))
