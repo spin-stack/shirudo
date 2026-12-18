@@ -12,6 +12,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 
 /* Keep enough room for verbose accepted-program verifier traces. */
 #define VERIFIER_LOG_MAX	(16 * 1024 * 1024)
@@ -43,6 +44,14 @@ struct op_report {
 };
 
 int report_emit(const char *path, const struct op_report *r);
+
+/*
+ * Write doc to path, created with mode, as report_emit() writes a report,
+ * or to standard output for "-", whose write is checked too. what
+ * prefixes the messages.
+ */
+int report_write(const char *what, const char *path, const char *doc,
+		 mode_t mode);
 
 /*
  * The document report_emit() writes, for a kernel of that release, in
