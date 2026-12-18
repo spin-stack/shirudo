@@ -528,12 +528,13 @@ targets for 60 seconds on each push to ``main``, for 10 seconds on a
 pull request, in which each still runs its seeds, and for 10 minutes in
 a run started by hand.
 
-MemorySanitizer sees what libc writes only through the functions it
-intercepts, and ``scandirat()`` is not one of them. Under
-``SANITIZE=memory`` the unit harness wraps it and marks the entries it
-reads as written (:src:`testing/unit/unit.c`). A report on memory that
-libc allocated and the code under test reads means another function
-without an interceptor: wrap it there the same way.
+MemorySanitizer sees what libc or the kernel writes only through the
+functions it intercepts, and ``scandirat()`` and ``bpf()`` are not among
+them. Under ``SANITIZE=memory`` the unit harness wraps ``scandirat()`` and
+libbpf's ``bpf_btf_get_info_by_fd()`` and marks what they read as written
+(:src:`testing/unit/unit.c`). A report on memory that libc or the kernel
+wrote and the code under test reads means another function without an
+interceptor: wrap it there the same way.
 
 Run the fuzz targets
 --------------------

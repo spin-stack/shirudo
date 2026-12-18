@@ -1281,9 +1281,10 @@ build/unit-helpers/java-attach-jvm build/unit-helpers/java-attach-jvm-host: \
 UNIT_COVERAGE_CFLAGS = $(if $(filter --coverage,$(CFLAGS)),-DUNIT_GCOV)
 
 # MemorySanitizer has no interceptor for scandirat(), which the code
-# calls as scandirat64(): unit.c wraps it.
+# calls as scandirat64(), nor for bpf(): unit.c wraps the two calls.
 UNIT_MSAN_CFLAGS = $(if $(SANITIZE_MEMORY),-DUNIT_MSAN \
-		   -Wl$(comma)--wrap=scandirat64)
+		   -Wl$(comma)--wrap=scandirat64 \
+		   -Wl$(comma)--wrap=bpf_btf_get_info_by_fd)
 
 build/unit/%: testing/unit/%.c testing/unit/unit.c testing/unit/unit.h \
 		testing/unit/unit_msan.h $(UNIT_LIB) $(LIBBPF_A)
