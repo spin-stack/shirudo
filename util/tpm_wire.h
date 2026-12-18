@@ -37,9 +37,9 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_EK_NAME_LEN		(2 + TPM_SHA384_LEN)
 #define TPM_ALG_ECC		0x0023u
 #define TPM_ALG_ECDSA		0x0018u
-#define TPM_ALG_RSASSA		0x0014u
 #define TPM_ALG_NULL		0x0010u
 #define TPM_ALG_CFB		0x0043u
+#define TPM_ECC_NIST_P256	0x0003u
 #define TPM_ECC_NIST_P384	0x0004u
 #define TPM_P384_BYTES		48
 #define TPM_ST_ATTEST_NV	0x8014u
@@ -49,23 +49,55 @@ BUILD_BUG_ON_MSG(TPM_NAME_LEN != 2 + TPM_DIGEST_LEN,
 #define TPM_PCR_COUNT		(8 * TPM_PCR_SELECT_LEN)
 #define TPM_PCR_SELECTION_LEN	(7 + TPM_PCR_SELECT_LEN)
 #define TPM_NV_POLICY_REF		"shirudo-nv-writer-v1"
-#define TPM_WRITER_ATTRS		0x00040072u
 
-void tpm_writer_public(const __u8 modulus[TPM_NV_RSA_BYTES],
-		       __u8 out[TPM_NV_RSA_PUBLIC_AREA_LEN]);
+/*
+ * fixedTPM, fixedParent, sensitiveDataOrigin, userWithAuth, noDA and
+ * sign. Any process may use the writer, whose authorization is empty, so
+ * the TPM's dictionary-attack lockout guards nothing in it and would
+ * only refuse the register's extensions.
+ */
+#define TPM_WRITER_ATTRS		0x00040472u
+
+/*
+ * Records name the TPM they were written on by its endorsement key's
+ * name, which starts with its algorithm and so is never all zero bytes.
+ * Those stand for a record written before shirudo named the TPM, which
+ * may be of any TPM: two names differ only when both are set.
+ */
+static inline bool tpm_ek_name_set(const __u8 name[TPM_NAME_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < TPM_NAME_LEN; i++)
+		if (name[i])
+			return true;
+	return false;
+}
+
+static inline bool tpm_ek_names_differ(const __u8 a[TPM_NAME_LEN],
+				       const __u8 b[TPM_NAME_LEN])
+{
+	return tpm_ek_name_set(a) && tpm_ek_name_set(b) &&
+	       memcmp(a, b, TPM_NAME_LEN);
+}
+
+void tpm_writer_public(const __u8 point[TPM_NV_WRITER_BYTES],
+		       __u8 out[TPM_NV_WRITER_PUBLIC_AREA_LEN]);
+/* No point of the curve is all zero bytes, so those stand for no writer. */
+bool tpm_writer_public_set(const __u8 point[TPM_NV_WRITER_BYTES]);
 int tpm_nv_extend_cphash(const __u8 name[TPM_NAME_LEN],
 			 const __u8 event[32], __u8 out[32]) __must_check;
 int tpm_writer_auth_hash(const __u8 *nonce, size_t nonce_len,
 			 const __u8 cphash[32], __u8 out[32]) __must_check;
 int tpm_policy_signed(const __u8 prev[32],
-		      const __u8 writer_public[TPM_NV_RSA_BYTES],
+		      const __u8 writer_public[TPM_NV_WRITER_BYTES],
 		      __u8 out[32]) __must_check;
 int tpm_policy_command_code(const __u8 prev[TPM_DIGEST_LEN],
 			    __u32 command_code,
 			    __u8 out[TPM_DIGEST_LEN]) __must_check;
 int tpm_register_policy_final(const __u8 branch_written[32],
 			      const __u8 branch_init[32],
-			      const __u8 writer_public[TPM_NV_RSA_BYTES],
+			      const __u8 writer_public[TPM_NV_WRITER_BYTES],
 			      __u8 policy[32]) __must_check;
 
 /*
@@ -98,7 +130,7 @@ int tpm_policy_or(const __u8 a[TPM_DIGEST_LEN],
  */
 int tpm_register_policy(__u32 pcr_mask,
 			const __u8 *pcr_values, size_t n_values,
-			const __u8 writer_public[TPM_NV_RSA_BYTES],
+			const __u8 writer_public[TPM_NV_WRITER_BYTES],
 			__u8 branch_written[32],
 			__u8 branch_init[32],
 			__u8 policy[32]) __must_check;
