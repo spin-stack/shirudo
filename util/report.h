@@ -45,6 +45,12 @@ struct op_report {
 int report_emit(const char *path, const struct op_report *r);
 
 /*
+ * Write doc to path, as report_emit() writes a report, or to standard
+ * output for "-". what prefixes the messages.
+ */
+int report_write(const char *what, const char *path, const char *doc);
+
+/*
  * The document report_emit() writes, for a kernel of that release, in
  * *out, xmalloc'd to *cap bytes.
  */

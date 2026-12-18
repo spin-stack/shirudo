@@ -243,19 +243,34 @@ enum upatch_op_opt {
 	UPATCH_OP_EXPECT_CHAIN,
 	UPATCH_OP_EXPECT_VERSION_ID,
 	UPATCH_OP_REPORT,
+	UPATCH_OP_GET,		/* load alone */
 };
 
+#define UPATCH_OP_OPTS							\
+	[UPATCH_OP_EXPECT_CHAIN] = { "--expect-chain", 0, 0, "<register>",	\
+		"refuse unless the register holds this" },		\
+	[UPATCH_OP_EXPECT_VERSION_ID] = { "--expect-version-id", 0, 0,	\
+		"<version-id>", "refuse unless SHIRUDO_VERSION_ID is this" }, \
+	[UPATCH_OP_REPORT] = { "--report", 0, 0, "<path>",		\
+		"write the JSON report; - for standard output" }
+
 static const struct opt_spec upatch_op_opts[] = {
-	[UPATCH_OP_EXPECT_CHAIN] = { "--expect-chain", 0, 0, "<register>",
-		"refuse unless the register holds this" },
-	[UPATCH_OP_EXPECT_VERSION_ID] = { "--expect-version-id", 0, 0,
-		"<version-id>", "refuse unless SHIRUDO_VERSION_ID is this" },
-	[UPATCH_OP_REPORT] = { "--report", 0, 0, "<path>",
-		"write the JSON report; - for standard output" },
+	UPATCH_OP_OPTS,
+};
+
+static const struct opt_spec upatch_load_opts[] = {
+	UPATCH_OP_OPTS,
+	[UPATCH_OP_GET] = { "--get", 0, 0, "<path>",
+		"once loaded, write what `upatch get --json --show-full` "
+		"prints of it; - for standard output" },
 };
 
 static const struct help_section upatch_op_sections[] = {
 	HELP_OPTIONS("options:", upatch_op_opts),
+};
+
+static const struct help_section upatch_load_sections[] = {
+	HELP_OPTIONS("options:", upatch_load_opts),
 };
 
 static const struct help upatch_info_help = {
@@ -288,7 +303,7 @@ static const struct help upatch_list_help = {
 static const struct help upatch_load_help = {
 	.usage   = "shirudo upatch load [--expect-chain <register>]\n"
 		   "                           [--expect-version-id <version-id>]\n"
-		   "                           [--report <path>] <file>",
+		   "                           [--report <path>] [--get <path>] <file>",
 	.summary = "Load a signed .upatch into the kernel: verify its "
 		   "signature, run its\nloader, pin what it attached and "
 		   "extend this boot's TPM measurement\nregister (target).",
@@ -298,9 +313,10 @@ static const struct help upatch_load_help = {
 "  shirudo upatch load --expect-chain \\\n"
 "    c50b22ac27c5bb6a90ee5ff9b440fbbd5bb60b84a2aa7b395daec3f330886fcd \\\n"
 "    cve-2026-31431-af-alg-block.upatch\n"
-"  shirudo upatch load --report - cve-2026-31431-af-alg-block.upatch",
-	.sections   = upatch_op_sections,
-	.n_sections = ARRAY_SIZE(upatch_op_sections),
+"  shirudo upatch load --report - cve-2026-31431-af-alg-block.upatch\n"
+"  shirudo upatch load --get - cve-2026-31431-af-alg-block.upatch",
+	.sections   = upatch_load_sections,
+	.n_sections = ARRAY_SIZE(upatch_load_sections),
 };
 
 static const struct help upatch_unload_help = {
@@ -3456,11 +3472,15 @@ static int persist_upatch(const __u8 *buf, size_t len, const char *name)
 	return ret;
 }
 
+static int upatch_get_show(const char *cmd, const char *want, bool json,
+			   bool show_full, bool source, const char *path);
+
 struct op_args {
 	const char	*file;
 	const char	*expect_chain;
 	const char	*expect_version_id;
 	const char	*report;
+	const char	*get;
 	bool		skip_preflight;
 	bool		loaded_is_done;
 	const char	*tree;	/* the tree a sync applies the file for */
@@ -3480,7 +3500,10 @@ static int parse_op_args(int argc, const char **argv, const char *verb,
 
 	if (strsprintf(command, sizeof(command), "upatch %s", verb) < 0)
 		return EXIT_USAGE;
-	OPT_INIT(&p, command, upatch_op_opts, help, argc, argv, 1);
+	if (help == &upatch_load_help)
+		OPT_INIT(&p, command, upatch_load_opts, help, argc, argv, 1);
+	else
+		OPT_INIT(&p, command, upatch_op_opts, help, argc, argv, 1);
 	for (opt = opt_next(&p); opt != OPT_END; opt = opt_next(&p)) {
 		switch (opt) {
 		case UPATCH_OP_EXPECT_CHAIN:
@@ -3496,6 +3519,9 @@ static int parse_op_args(int argc, const char **argv, const char *verb,
 			break;
 		case UPATCH_OP_REPORT:
 			args->report = p.value;
+			break;
+		case UPATCH_OP_GET:
+			args->get = p.value;
 			break;
 		case OPT_ARG:
 			if (args->file) {
@@ -3514,6 +3540,11 @@ static int parse_op_args(int argc, const char **argv, const char *verb,
 	if (!args->file) {
 		opt_usage(&p, "takes %s", help == &upatch_load_help ?
 			  "<file>" : "<directive>");
+		return EXIT_USAGE;
+	}
+	if (args->get && args->report && !strcmp(args->get, "-") &&
+	    !strcmp(args->report, "-")) {
+		opt_usage(&p, "--report - and --get - both write standard output");
 		return EXIT_USAGE;
 	}
 	return 0;
@@ -4235,6 +4266,13 @@ done:
 	if (report)
 		report_emit(report, &rep);
 	report_free(&rep);
+	/*
+	 * Read back from the pins, as `upatch get` would, so that a caller
+	 * that checks what it loaded starts no second command for it.
+	 */
+	if (!ret && args->get &&
+	    upatch_get_show("upatch load", name, true, true, false, args->get))
+		ret = 1;
 	return ret;
 }
 
@@ -5710,8 +5748,9 @@ static void emit_programs_json(struct json_emit *e,
 	json_arr_close(e);
 }
 
-static int render_get_json(const struct upatch_get_ctx *c,
-			   const struct get_map_row *rows, size_t nm)
+static int render_get_json(const char *cmd, const struct upatch_get_ctx *c,
+			   const struct get_map_row *rows, size_t nm,
+			   const char *path)
 {
 	struct json_emit e = { .max = JSON_MAX_BYTES };
 	__s64 age = c->loaded_at[0] ? upatch_age_sec(c->loaded_at) : -1;
@@ -5762,27 +5801,75 @@ static int render_get_json(const struct upatch_get_ctx *c,
 	json_obj_close(&e);	/* upatch */
 	json_obj_close(&e);	/* root */
 	if (e.err) {
-		pr_err("upatch get: cannot encode the JSON: %s",
+		pr_err("%s: cannot encode the JSON: %s", cmd,
 		       strerror(-e.err));
 		ret = 1;
-	} else {
-		printf("%s\n", e.buf);
+	} else if (report_write(cmd, path, e.buf)) {
+		ret = 1;
 	}
 	xfree(e.buf, e.cap);
 	return ret;
 }
 
-static int cmd_upatch_get(int argc, const char **argv)
+/*
+ * What `upatch get` prints of want, already checked for a safe name. path
+ * takes the JSON form, as --report takes a report, and NULL is standard
+ * output.
+ */
+static int upatch_get_show(const char *cmd, const char *want, bool json,
+			   bool show_full, bool source, const char *path)
 {
 	struct map_summary *maps = NULL;
 	struct upatch_get_ctx ctx = {};
 	struct get_map_row *rows;
+	size_t nm = 0;
+	__u32 map_cap;
+	int ret;
+
+	ret = upatch_pinned(want);
+	if (ret <= 0) {
+		if (ret)
+			pr_err("%s: cannot read the pins of %s: %s", cmd,
+			       want, strerror(-ret));
+		else
+			pr_err("%s: %s is not loaded", cmd, want);
+		return 1;
+	}
+	ret = upatch_get_collect(want, &ctx);
+	if (ret != 0) {
+		pr_err("%s: cannot read %s: %s", cmd, want, strerror(-ret));
+		upatch_get_ctx_free(&ctx);
+		return 1;
+	}
+	upatch_maps_list_one(want, &maps, &nm);
+	map_cap = show_full ? 0 : MAP_ENTRIES_DEFAULT;
+	rows = nm ? xcalloc(nm, sizeof(*rows)) : NULL;
+	if (nm && !rows) {
+		pr_err("%s: out of memory", cmd);
+		ret = 1;
+	} else {
+		get_map_rows(&ctx, maps, nm, map_cap, rows);
+		if (json) {
+			ret = render_get_json(cmd, &ctx, rows, nm,
+					      path ? path : "-");
+		} else {
+			render_get_text(&ctx, rows, nm, source);
+			ret = ferror(stdout) ? 1 : 0;
+		}
+	}
+
+	get_map_rows_free(rows, nm);
+	map_summary_free(maps, nm);
+	upatch_get_ctx_free(&ctx);
+	return ret;
+}
+
+static int cmd_upatch_get(int argc, const char **argv)
+{
 	const char *want = NULL;
 	bool json = false, show_full = false, source = false;
 	struct opt_parser p;
-	size_t nm = 0;
-	__u32 map_cap;
-	int ret, opt;
+	int opt;
 
 	OPT_INIT(&p, "upatch get", upatch_get_opts, &upatch_get_help, argc,
 		 argv, 1);
@@ -5819,42 +5906,8 @@ static int cmd_upatch_get(int argc, const char **argv)
 		opt_usage(&p, "invalid name '%s'", want);
 		return EXIT_USAGE;
 	}
-
-	ret = upatch_pinned(want);
-	if (ret <= 0) {
-		if (ret)
-			pr_err("upatch get: cannot read the pins of %s: %s",
-			       want, strerror(-ret));
-		else
-			pr_err("upatch get: %s is not loaded", want);
-		return 1;
-	}
-	ret = upatch_get_collect(want, &ctx);
-	if (ret != 0) {
-		pr_err("upatch get: cannot read %s: %s", want, strerror(-ret));
-		upatch_get_ctx_free(&ctx);
-		return 1;
-	}
-	upatch_maps_list_one(want, &maps, &nm);
-	map_cap = show_full ? 0 : MAP_ENTRIES_DEFAULT;
-	rows = nm ? xcalloc(nm, sizeof(*rows)) : NULL;
-	if (nm && !rows) {
-		pr_err("upatch get: out of memory");
-		ret = 1;
-	} else {
-		get_map_rows(&ctx, maps, nm, map_cap, rows);
-		if (json) {
-			ret = render_get_json(&ctx, rows, nm);
-		} else {
-			render_get_text(&ctx, rows, nm, source);
-			ret = ferror(stdout) ? 1 : 0;
-		}
-	}
-
-	get_map_rows_free(rows, nm);
-	map_summary_free(maps, nm);
-	upatch_get_ctx_free(&ctx);
-	return ret;
+	return upatch_get_show("upatch get", want, json, show_full, source,
+			       NULL);
 }
 
 enum upatch_reconcile_opt {
