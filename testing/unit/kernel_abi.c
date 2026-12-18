@@ -12,6 +12,7 @@
 #include <shirudo/string.h>
 
 #include "kernel_abi.h"
+#include "kernel_btf.h"
 #include "loader.h"
 #include "unit.h"
 
@@ -412,7 +413,21 @@ static void needs_tpm_command(void)
 	check(NO_TPM_COMMAND, 0, "tpm_command LSM hook is missing");
 }
 
+/* Only root reads the BTF by ID: a refusal is not a kernel to replace. */
+static void unreadable_btf_without_root_names_root(void)
+{
+	char detail[KERNEL_ABI_DETAIL_MAX] = {};
+	const struct btf *btf;
+
+	if (kernel_btf_vmlinux(&btf, NULL) != -EPERM)
+		return;
+	EXPECT_EQ(kernel_abi_check(detail, sizeof(detail)), -EOPNOTSUPP);
+	EXPECT_STREQ(detail, "cannot read target kernel BTF: only root can "
+		     "read it (needs CAP_SYS_ADMIN)");
+}
+
 static const struct unit_case cases[] = {
+	UNIT_CASE(unreadable_btf_without_root_names_root),
 	UNIT_CASE(needs_tpm_command),
 	UNIT_CASE(accepts_the_required_prefix),
 	UNIT_CASE(accepts_fields_past_the_prefix),
