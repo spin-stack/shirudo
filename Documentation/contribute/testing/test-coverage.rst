@@ -1368,7 +1368,11 @@ missing or empty ``Premain-Class``, one outside the main section, and
 every truncation and byte flip of a jar. ``quote_check`` covers the rows of
 ``shirudo-quote-check`` in :src:`tools/quote-check/row.c`, on quotes a
 software P-384 key signs: every reject reason, the signer's qualified
-name, the empty PCR selection and the base64 of each field. The other
+name, the empty PCR selection and the base64 of each field.
+``libbpf_core`` holds the vendored libbpf's one-pass CO-RE candidate
+search to upstream's search of one type at a time, on flavored names,
+names of 63 characters and more, an enum beside an enum64, and every
+named type of the running kernel's BTF. The other
 modules are reached through the test helpers, the fuzz targets and the binaries
 the functional tests run.
 
