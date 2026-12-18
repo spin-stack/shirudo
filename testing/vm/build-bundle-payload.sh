@@ -651,7 +651,8 @@ def artifact(repository, path, payload_sha256):
 def operation(seq, op, name, artifact_info):
     unsigned = {"seq": seq, "op": op, "id": name, "selector": {},
                 "artifact": artifact_info}
-    return dict(unsigned, operation_digest=digest(compact(unsigned)))
+    canonical = json.dumps(unsigned, sort_keys=True, separators=(",", ":"))
+    return dict(unsigned, operation_digest=digest(canonical.encode()))
 
 add = artifact("shirudo/tree-match", match, match_payload)
 delete = artifact("shirudo/tree-match-unload", match_unload,
@@ -719,7 +720,8 @@ def write(path, body):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
 
-# The manifest in the form bpm tree append writes, the one a target takes.
+# The manifest in the form bpm tree append writes, the one a target takes:
+# its keys sorted.
 empty_config = b"{}"
 write(repo / "blobs" / digest(empty_config), empty_config)
 for name in ("own-1", "own-2", "own-3", "other", "source", "held-1",
@@ -744,7 +746,7 @@ for name in ("own-1", "own-2", "own-3", "other", "source", "held-1",
         ],
     }
     write(repo / "manifests" / name,
-          json.dumps(manifest, separators=(",", ":")).encode())
+          json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
 PY
 }
 
