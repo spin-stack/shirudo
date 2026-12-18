@@ -635,6 +635,8 @@ int main(int argc, char **argv)
 	struct tpm *t = NULL, *other = NULL;
 	struct tpm_attestation attestation;
 	__u8 expected[32], old_name[TPM_NAME_LEN], zero[32] = {};
+	__u8 unwritten[TPM_NAME_LEN], written[TPM_NAME_LEN];
+	__u8 register_unwritten[TPM_NAME_LEN];
 	struct replacement replacement;
 	bool register_defined = false;
 	bool nvpcr_defined = false;
@@ -680,10 +682,16 @@ int main(int argc, char **argv)
 	CHECK(!tpm_nv_set_writer(t, seed, public));
 	CHECK(!tpm_register_policy(CHAIN_PCR_MASK, values, 2, public,
 				   branch_written, branch_init, policy));
+	CHECK(!tpm_nv_name(TEST_INDEX, TPM_REGISTER_ATTRS, policy,
+			   TPM_NV_DIGEST_LEN, unwritten));
+	CHECK(!tpm_nv_name(TEST_INDEX, TPM_REGISTER_ATTRS | TPM_NV_WRITTEN,
+			   policy, TPM_NV_DIGEST_LEN, written));
+	CHECK(!tpm_nv_name(NV_INDEX, TPM_REGISTER_ATTRS, policy,
+			   TPM_NV_DIGEST_LEN, register_unwritten));
 	CHECK(!tpm_nv_info(t, TEST_INDEX, &info) && !info.defined);
 	CHECK(!tpm_nv_define(t, TEST_INDEX, policy, NULL, 0));
 	defined = true;
-	CHECK(!tpm_nv_extend_first(t, TEST_INDEX, CHAIN_PCR_MASK,
+	CHECK(!tpm_nv_extend_first(t, TEST_INDEX, unwritten, CHAIN_PCR_MASK,
 				   branch_written, branch_init, event));
 	CHECK(!tpm_nv_read(t, TEST_INDEX, before));
 	CHECK(!tpm_ak_create(t, &ak));
@@ -705,15 +713,18 @@ int main(int argc, char **argv)
 		if (unsalted)
 			t->session_key.handle = ESYS_TR_NONE;
 		intercept(t, TPM2_CC_NV_Extend, CAPTURE);
-		CHECK(!tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init, event));
+		CHECK(!tpm_nv_extend(t, TEST_INDEX, written, branch_written,
+				     branch_init, event));
 		CHECK(proxy.hit);
 		restore();
 		CHECK(!tpm_nv_read(t, TEST_INDEX, before));
 		intercept(t, TPM2_CC_NV_Extend, replay ? REPLAY : FORGE);
 		if (unsalted)
-			CHECK(!tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init, event));
+			CHECK(!tpm_nv_extend(t, TEST_INDEX, written, branch_written,
+					     branch_init, event));
 		else
-			CHECK(tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init, event) < 0);
+			CHECK(tpm_nv_extend(t, TEST_INDEX, written, branch_written,
+					    branch_init, event) < 0);
 		CHECK(proxy.hit);
 		restore();
 		t->session_key.handle = salting_key;
@@ -787,8 +798,8 @@ int main(int argc, char **argv)
 		intercept(t, TPM2_CC_NV_Extend, REDEFINE);
 		proxy.replacement = replacement;
 		proxy.redefine = true;
-		CHECK(tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init,
-				    event) < 0);
+		CHECK(tpm_nv_extend(t, TEST_INDEX, written, branch_written,
+				    branch_init, event) < 0);
 		rc = captured_rc();
 		restore();
 		CHECK(rc_fmt1(rc, TPM2_RC_POLICY_FAIL));
@@ -796,6 +807,29 @@ int main(int argc, char **argv)
 		      (info.attrs & TPMA_NV_READ_STCLEAR) && !info.written);
 		puts("register NV_Extend through a kept handle of an index "
 		     "redefined before it: TPM_RC_POLICY_FAIL; nothing written");
+	} else if (!strcmp(argv[1], "nv-stale-sign") ||
+		   !strcmp(argv[1], "nv-unkept-sign")) {
+		if (!strcmp(argv[1], "nv-unkept-sign")) {
+			tpm_close(t);
+			t = NULL;
+			CHECK(!tpm_open(&t));
+			CHECK(!tpm_nv_set_writer(t, seed, public));
+		}
+		replacement_public(&replacement, TEST_INDEX,
+				   TPM_REGISTER_ATTRS | TPMA_NV_AUTHWRITE,
+				   policy, WRITE_PASSWORD);
+		CHECK(!redefine_behind(t, &replacement));
+		intercept(t, TPM2_CC_NV_Extend, CAPTURE);
+		CHECK(tpm_nv_extend(t, TEST_INDEX, written, branch_written,
+				    branch_init, event) < 0);
+		rc = captured_rc();
+		restore();
+		CHECK(rc_fmt1(rc, TPM2_RC_POLICY_FAIL));
+		CHECK(!tpm_nv_read(t, TEST_INDEX, after) &&
+		      !memcmp(after, expected, 32));
+		puts("register NV_Extend signed for the checked name of an "
+		     "index redefined under the same policy: "
+		     "TPM_RC_POLICY_FAIL; the replacement keeps its value");
 	} else if (!strcmp(argv[1], "nv-stale-nvpcr")) {
 		replacement_nvpcr(&replacement, 0);
 		CHECK(!redefine_behind(t, &replacement));
@@ -832,7 +866,7 @@ int main(int argc, char **argv)
 		   !strcmp(argv[1], "clock") || !strcmp(argv[1], "policy-digest")) {
 		if (!strcmp(argv[1], "policy-digest")) {
 			intercept(t, TPM2_CC_PolicyGetDigest, CORRUPT_HMAC);
-			CHECK(tpm_nv_extend(t, TEST_INDEX, branch_written,
+			CHECK(tpm_nv_extend(t, TEST_INDEX, written, branch_written,
 					    branch_init, event) < 0 && proxy.hit);
 		} else if (!strcmp(argv[1], "nv-read")) {
 			intercept(t, TPM2_CC_NV_Read, CORRUPT);
@@ -853,8 +887,9 @@ int main(int argc, char **argv)
 	} else if (!strcmp(argv[1], "evidence")) {
 		CHECK(!tpm_nv_define(t, NV_INDEX, policy, NULL, 0));
 		register_defined = true;
-		CHECK(!tpm_nv_extend_first(t, NV_INDEX, CHAIN_PCR_MASK,
-					   branch_written, branch_init, event));
+		CHECK(!tpm_nv_extend_first(t, NV_INDEX, register_unwritten,
+					   CHAIN_PCR_MASK, branch_written,
+					   branch_init, event));
 		tpm_close(t);
 		t = NULL;
 		CHECK(!evidence_cases(event));
@@ -862,8 +897,9 @@ int main(int argc, char **argv)
 		CHECK(!attestation_key_case(t));
 		CHECK(!tpm_nv_define(t, NV_INDEX, policy, NULL, 0));
 		register_defined = true;
-		CHECK(!tpm_nv_extend_first(t, NV_INDEX, CHAIN_PCR_MASK,
-					   branch_written, branch_init, event));
+		CHECK(!tpm_nv_extend_first(t, NV_INDEX, register_unwritten,
+					   CHAIN_PCR_MASK, branch_written,
+					   branch_init, event));
 		tpm_close(t);
 		t = NULL;
 		CHECK(!evidence_verifies());
@@ -871,8 +907,9 @@ int main(int argc, char **argv)
 	} else if (!strcmp(argv[1], "challenge")) {
 		CHECK(!tpm_nv_define(t, NV_INDEX, policy, NULL, 0));
 		register_defined = true;
-		CHECK(!tpm_nv_extend_first(t, NV_INDEX, CHAIN_PCR_MASK,
-					   branch_written, branch_init, event));
+		CHECK(!tpm_nv_extend_first(t, NV_INDEX, register_unwritten,
+					   CHAIN_PCR_MASK, branch_written,
+					   branch_init, event));
 		tpm_close(t);
 		t = NULL;
 		CHECK(!credential_comes_back());

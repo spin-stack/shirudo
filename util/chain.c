@@ -473,7 +473,7 @@ int chain_init(const __u8 event[32],
 		}
 	}
 
-	ret = tpm_nv_extend_first(tpm, NV_INDEX,
+	ret = tpm_nv_extend_first(tpm, NV_INDEX, unwritten,
 				  CHAIN_PCR_MASK, branch_written,
 				  branch_init, event);
 	if (ret)
@@ -561,7 +561,7 @@ int chain_extend(const __u8 event[32], __u8 out_chain[32])
 		ret = -EKEYREJECTED;
 		goto out;
 	}
-	ret = tpm_nv_extend(tpm, NV_INDEX, branch_written,
+	ret = tpm_nv_extend(tpm, NV_INDEX, rec.name, branch_written,
 			    branch_init, event);
 	if (ret) {
 		ret = -EIO;
