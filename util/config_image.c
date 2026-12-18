@@ -158,15 +158,7 @@ static int open_part(const char *prefix, const char *suffix)
 
 	if (strsprintf(path, sizeof(path), "%s%s", prefix, suffix) < 0)
 		return -ENAMETOOLONG;
-	/*
-	 * Without O_NOATIME the first read dirties the inode, and the
-	 * fsync LOOP_CONFIGURE does on the backing file then waits for a
-	 * journal commit. Only the owner or CAP_FOWNER may ask for it.
-	 */
-	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK |
-			O_NOATIME);
-	if (fd < 0 && errno == EPERM)
-		fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
 	return fd < 0 ? -errno : fd;
 }
 
