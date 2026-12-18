@@ -44,6 +44,7 @@
 #include "util/json.h"
 #include "util/identity.h"
 #include "util/keepalive.h"
+#include "util/kernel_btf.h"
 #include "util/keepalive_quote.h"
 #include "util/image_bootstrap.h"
 #include "util/image_runtime.h"
@@ -1908,7 +1909,7 @@ static size_t build_upatches_table(const struct status_view *v,
 	struct dirent **ups = v->ups;
 	struct upatch_table_row *rows;
 	int n_ups = v->n_ups;
-	struct btf *vbtf;
+	const struct btf *vbtf;
 	int i;
 
 	*out = NULL;
@@ -1920,11 +1921,8 @@ static size_t build_upatches_table(const struct status_view *v,
 	if (v->java.n)
 		memcpy(&rows[n_ups], v->java.rows,
 		       v->java.n * sizeof(*rows));
-	/*
-	 * vmlinux BTF loaded once; per-upatch reload would burn syscalls
-	 * for no gain since every shirudo upatch attaches to vmlinux.
-	 */
-	vbtf = btf__load_vmlinux_btf();
+	if (kernel_btf_vmlinux(&vbtf, NULL))
+		vbtf = NULL;
 	for (i = 0; i < n_ups; i++) {
 		struct upatch_table_row *r = &rows[i];
 		struct map_summary *list = NULL;
@@ -1953,7 +1951,6 @@ static size_t build_upatches_table(const struct status_view *v,
 						   &r->missed_runs);
 		r->age_sec = upatch_age_sec(r->loaded_at);
 	}
-	btf__free(vbtf);
 	*out = rows;
 	return n_rows;
 }
