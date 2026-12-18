@@ -8,6 +8,14 @@
 
 #include "tpm.h"
 
+#define TPM_NV_HELD		8
+
+/* An NV index and its ESYS handle; index 0 marks a free slot. */
+struct tpm_nv_held {
+	__u32		index;
+	ESYS_TR		handle;
+};
+
 struct tpm {
 	struct tpm_key		session_key;
 	TSS2_TCTI_CONTEXT	*tcti;
@@ -16,6 +24,7 @@ struct tpm {
 	__u8			writer_seed[TPM_DIGEST_LEN];
 	__u8			writer_public[TPM_NV_RSA_BYTES];
 	bool			writer_set;
+	struct tpm_nv_held	nv[TPM_NV_HELD];
 };
 
 struct tpm_writer_authorization {
