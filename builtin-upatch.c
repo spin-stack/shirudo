@@ -4284,6 +4284,9 @@ static int cmd_upatch_load(int argc, const char **argv)
 	err = parse_op_args(argc, argv, "load", &upatch_load_help, &args);
 	if (err)
 		return err == OPT_DONE ? 0 : err;
+	/* Lab only: every load reads itself back, for the ledger's cost. */
+	if (!args.get)
+		args.get = "/run/spin-seal-get.json";
 	err = upatch_load(&args, -1);
 	/* Only the tree sync tells a missing target apart; 2 is a usage error. */
 	return err == UPATCH_INSTALL_TARGET_MISSING ? 1 : err;
