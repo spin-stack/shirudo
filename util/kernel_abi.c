@@ -25,6 +25,7 @@
 #include <shirudo/string.h>
 
 #include "kernel_abi.h"
+#include "kernel_btf.h"
 #include "loader.h"
 
 #define MAP_SHA_SIZE	32U
@@ -201,24 +202,28 @@ int kernel_abi_validate_btf(const struct btf *btf,
 	return 0;
 }
 
+static int btf_unreadable(char *detail, size_t detail_sz, int err)
+{
+	if (err == -EPERM)
+		return abi_fail(detail, detail_sz,
+				"cannot read target kernel BTF: %s",
+				kernel_btf_error(err));
+	return abi_fail(detail, detail_sz,
+			"cannot read target kernel BTF: %s; boot a shirudo-patched kernel",
+			kernel_btf_error(err));
+}
+
 int kernel_abi_check(char *detail, size_t detail_sz)
 {
-	struct btf *btf;
-	long err;
-	int ret;
+	const struct btf *btf;
+	int err;
 
 	if (detail && detail_sz)
 		detail[0] = '\0';
-	btf = btf__load_vmlinux_btf();
-	err = libbpf_get_error(btf);
+	err = kernel_btf_vmlinux(&btf, NULL);
 	if (err)
-		return abi_fail(detail, detail_sz,
-				"cannot read target kernel BTF: %s; boot a shirudo-patched kernel",
-				strerror((int)-err));
-
-	ret = kernel_abi_validate_btf(btf, detail, detail_sz);
-	btf__free(btf);
-	return ret;
+		return btf_unreadable(detail, detail_sz, err);
+	return kernel_abi_validate_btf(btf, detail, detail_sz);
 }
 
 /* The hook an lsm or lsm.s program attaches to, NULL for another kind. */

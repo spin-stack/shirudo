@@ -47,6 +47,7 @@
 #include "util/image_config.h"
 #include "util/image_guards.h"
 #include "util/image_runtime.h"
+#include "util/kernel_btf.h"
 #include "util/keyring.h"
 #include "util/keys.h"
 #include "util/loader.h"
@@ -504,6 +505,24 @@ static int seal_map_freeze(struct bpf_object *obj, const char *name)
 	return bpf_map_freeze(bpf_map__fd(map));
 }
 
+/* Each object would otherwise read and parse the kernel's BTF again. */
+static int object_use_kernel_btf(struct bpf_object *obj)
+{
+	const struct btf *btf;
+	int err;
+
+	err = kernel_btf_vmlinux(&btf, NULL);
+	if (err) {
+		pr_err("init: read the kernel's BTF: %s", kernel_btf_error(err));
+		return err;
+	}
+	err = bpf_object__set_vmlinux_btf(obj, btf);
+	if (err)
+		pr_err("init: give %s the kernel's BTF: %s",
+		       bpf_object__name(obj), strerror(-err));
+	return err;
+}
+
 /* Writable state and runtime processes always get the full seal. */
 static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		       struct bpf_link **links, struct bpf_link **image_links)
@@ -524,6 +543,8 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		return err;
 	}
 	err = share_policy_maps(policy, obj);
+	if (!err)
+		err = object_use_kernel_btf(obj);
 	if (!err)
 		err = bpf_object__load(obj);
 	if (!err)
@@ -1065,7 +1086,9 @@ static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 	err = label_kfuncs_set(obj);
 	if (err)
 		return err;
-	err = bpf_object__load(obj);
+	err = object_use_kernel_btf(obj);
+	if (!err)
+		err = bpf_object__load(obj);
 	if (err) {
 		pr_err("init: load the embedded LSM object: %s", strerror(-err));
 		return err;
