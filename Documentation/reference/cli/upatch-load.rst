@@ -23,12 +23,14 @@ Usage
 
    shirudo upatch load [--expect-chain <register>]
                        [--expect-version-id <version-id>]
-                       [--report <path>] <file>
+                       [--report <path>] [--get <path>] <file>
 
 Every option with a value takes it after ``=`` or as the next argument.
 ``--help`` anywhere on the line prints the help. Progress and error
-messages go to standard error, so with ``--report=-`` standard output
-carries only the report.
+messages go to standard error, so with ``--report=-`` or ``--get=-``
+standard output carries only that document. The two cannot name the
+same file, standard output included, and ``--get`` cannot name the
+``<file>`` loaded.
 
 Description
 -----------
@@ -82,6 +84,13 @@ Description
 #. It extends the register with the ``upatch_load`` event for the name and
    payload digest, and appends the event to the eventlog (``tpm_extend``
    phase).
+#. With ``--get``, it reads the upatch back from its pins and writes the
+   document :doc:`upatch-get` prints with ``--json --show-full``, so that
+   a caller that checks what it loaded runs no second command. The
+   report, written before, does not cover this step. ``load`` opens the
+   ``--get`` file, truncated, before the pre-flight, and refuses with
+   nothing loaded when it cannot (``parse`` phase, ``unknown``); a load
+   that fails later leaves it empty.
 
 A Java upatch (see :doc:`/upatches/write/java-agents`) takes these steps
 in place of loading, running and attaching a loader: ``load`` checks its
@@ -142,6 +151,15 @@ Options
      - none
      - Write the JSON report to ``<path>`` (mode 0644), or to standard
        output with ``-``. A path in sealed state is refused.
+   * - ``--get``
+     - ``<path>`` or ``-``
+     - none
+     - Once the upatch is loaded, write what ``upatch get <name> --json
+       --show-full`` prints of it, every map's entries included, to
+       ``<path>``, made mode 0600 before the load whether it was there
+       or not, or to standard output with ``-``. A path in sealed state is refused,
+       and so is a Java upatch, which has no pins to read
+       (``parser_rejected``).
 
 .. _upatch-report:
 
@@ -197,10 +215,15 @@ Exit status and failure categories
      - The upatch is loaded and measured.
    * - 1
      - Refused or failed. The report and the message name the category.
+       With ``--get``, also a upatch loaded and measured that could not
+       be read back or written: the report says ``ok``, and the message
+       says what failed.
    * - 2
      - A usage error: an unknown option or one given twice, a value
-       missing or empty, a second file, no file, or an
-       ``--expect-chain`` that is not 64 hexadecimal characters.
+       missing or empty, a second file, no file, an
+       ``--expect-chain`` that is not 64 hexadecimal characters,
+       ``--report`` and ``--get`` naming the same file, or ``--get``
+       naming ``<file>``.
 
 ``load`` reports these categories: ``version_mismatch``,
 ``kernel_abi_unsupported``, ``keyring_missing``, ``tampered``,
