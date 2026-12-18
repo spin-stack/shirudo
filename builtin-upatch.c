@@ -248,6 +248,7 @@ enum upatch_op_opt {
 	UPATCH_OP_REPORT,
 	/* Of a load alone. */
 	UPATCH_OP_NO_JAVA_ATTACH,
+	UPATCH_OP_GET,
 };
 
 static const struct opt_spec upatch_load_opts[] = {
@@ -259,6 +260,9 @@ static const struct opt_spec upatch_load_opts[] = {
 		"write the JSON report; - for standard output" },
 	[UPATCH_OP_NO_JAVA_ATTACH] = { "--no-java-attach", 0, 0, NULL,
 		"do not ask running JVMs to load a Java upatch's agent" },
+	[UPATCH_OP_GET] = { "--get", 0, 0, "<path>",
+		"once loaded, write what `upatch get --json --show-full` "
+		"prints of it; - for standard output" },
 };
 
 static const struct opt_spec upatch_unload_opts[] = {
@@ -309,7 +313,7 @@ static const struct help upatch_load_help = {
 	.usage   = "shirudo upatch load [--expect-chain <register>]\n"
 		   "                           [--expect-version-id <version-id>]\n"
 		   "                           [--report <path>] [--no-java-attach]\n"
-		   "                           <file>",
+		   "                           [--get <path>] <file>",
 	.summary = "Load a signed .upatch into the kernel: verify its "
 		   "signature, run its\nloader, pin what it attached and "
 		   "extend this boot's TPM measurement\nregister (target).",
@@ -320,6 +324,7 @@ static const struct help upatch_load_help = {
 "    c50b22ac27c5bb6a90ee5ff9b440fbbd5bb60b84a2aa7b395daec3f330886fcd \\\n"
 "    cve-2026-31431-af-alg-block.upatch\n"
 "  shirudo upatch load --report - cve-2026-31431-af-alg-block.upatch\n"
+"  shirudo upatch load --get - cve-2026-31431-af-alg-block.upatch\n"
 "  shirudo upatch load --no-java-attach java-base64.upatch",
 	.sections   = upatch_load_sections,
 	.n_sections = ARRAY_SIZE(upatch_load_sections),
@@ -3949,15 +3954,62 @@ static int persist_upatch(const __u8 *buf, size_t len, const char *name)
 	return seal_write_file(dst, buf, len, 0644);
 }
 
+static int upatch_get_show(const char *cmd, const char *want, bool json,
+			   bool show_full, bool source,
+			   struct seal_output *out);
+
 struct op_args {
 	const char	*file;
 	const char	*expect_chain;
 	const char	*expect_version_id;
 	const char	*report;
+	const char	*get;
 	bool		skip_preflight;
 	bool		no_java_attach;
 	bool		loaded_is_done;
 };
+
+/*
+ * The directory path names its file in, and the name in it: "." for a
+ * bare name. 0, or -1 for a directory that cannot be read.
+ */
+static int file_parent(const char *path, struct stat *dir, const char **name)
+{
+	char parent[PATH_MAX];
+	const char *slash = strrchr(path, '/');
+	size_t len;
+
+	if (!slash) {
+		*name = path;
+		return stat(".", dir);
+	}
+	*name = slash + 1;
+	len = slash > path ? (size_t)(slash - path) : 1;
+	if (len >= sizeof(parent))
+		return -1;
+	memcpy(parent, path, len);
+	parent[len] = '\0';
+	return stat(parent, dir);
+}
+
+/*
+ * Whether two paths of the command line name one file: the same string,
+ * standard output twice included, the same inode where both exist, or
+ * the same name in the same directory where they do not yet.
+ */
+static bool same_file(const char *a, const char *b)
+{
+	struct stat sa, sb;
+	const char *na, *nb;
+
+	if (!strcmp(a, "-") || !strcmp(b, "-") || !strcmp(a, b))
+		return !strcmp(a, b);
+	if (!stat(a, &sa) && !stat(b, &sb))
+		return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+	return !file_parent(a, &sa, &na) && !file_parent(b, &sb, &nb) &&
+	       sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino &&
+	       !strcmp(na, nb);
+}
 
 /*
  * The options and the file of a load or an unload from p, which the caller
@@ -3988,6 +4040,9 @@ static int parse_op_args(struct opt_parser *p, struct op_args *args)
 		case UPATCH_OP_NO_JAVA_ATTACH:
 			args->no_java_attach = true;
 			break;
+		case UPATCH_OP_GET:
+			args->get = p->value;
+			break;
 		case OPT_ARG:
 			if (args->file) {
 				opt_usage(p, "unexpected argument '%s'",
@@ -4005,6 +4060,14 @@ static int parse_op_args(struct opt_parser *p, struct op_args *args)
 	if (!args->file) {
 		opt_usage(p, "takes %s", p->help == &upatch_load_help ?
 			  "<file>" : "<directive>");
+		return EXIT_USAGE;
+	}
+	if (args->get && args->report && same_file(args->get, args->report)) {
+		opt_usage(p, "--report and --get name the same file");
+		return EXIT_USAGE;
+	}
+	if (args->get && same_file(args->get, args->file)) {
+		opt_usage(p, "--get names the upatch it loads");
 		return EXIT_USAGE;
 	}
 	return 0;
@@ -4378,6 +4441,8 @@ static int upatch_load(const struct op_args *args, int fd)
 	char name[UPATCH_NAME_MAX + 1] = {};
 	__u8 payload[UPATCH_PAYLOAD_HASH_LEN], live[UPATCH_PAYLOAD_HASH_LEN];
 	struct op_report rep = { .op = "upatch_load", .phase = "done" };
+	struct seal_output get = { .fd = -1, .dfd = -1 };
+	struct stat got, other;
 	struct upatch u = {};
 	bool measured, java_attach = false;
 	int err, lock = -1, ret = 1;
@@ -4414,11 +4479,57 @@ static int upatch_load(const struct op_args *args, int fd)
 			 "is an UNLOAD directive");
 		goto done;
 	}
+	if (args->get && u.hdr.type == UPATCH_TYPE_JAVA) {
+		pr_err("upatch load: %s is a Java upatch, which has no pins for --get to read back; nothing loaded",
+		       file);
+		rep_fail(&rep, "parse", "parser_rejected", 0,
+			 "--get reads back a BPF upatch alone");
+		goto done;
+	}
 	if (!upatch_name_valid(name)) {
 		pr_err("upatch load: refusing unsafe upatch name '%s'", name);
 		rep_fail(&rep, "parse", "parser_rejected", 0,
 			 "unsafe upatch name");
 		goto done;
+	}
+	/*
+	 * The read-back holds every map of the upatch: its file is made
+	 * private, and before the load, so that a path it cannot write
+	 * leaves nothing loaded.
+	 */
+	if (args->get && strcmp(args->get, "-")) {
+		err = seal_output_create(&get, args->get, 0600);
+		if (err) {
+			pr_err("upatch load: cannot open %s for --get: %s; nothing loaded",
+			       args->get, strerror(-err));
+			rep_fail(&rep, "parse", "unknown", -err,
+				 "cannot open the --get file");
+			get.fd = -1;
+			goto done;
+		}
+		/*
+		 * What the command line could not tell apart, the file now
+		 * open can: the report must be another file.
+		 */
+		if (report && strcmp(report, "-") &&
+		    !fstat(get.fd, &got) && !stat(report, &other) &&
+		    got.st_dev == other.st_dev && got.st_ino == other.st_ino) {
+			pr_err("upatch load: --report and --get name the same file; nothing loaded");
+			rep_fail(&rep, "parse", "unknown", EINVAL,
+				 "--report and --get name the same file");
+			report = NULL;
+			ret = EXIT_USAGE;
+			goto done;
+		}
+		/* A file that was there keeps its own mode until this. */
+		if (fchmod(get.fd, 0600)) {
+			err = -errno;
+			pr_err("upatch load: cannot make %s private for --get: %s; nothing loaded",
+			       args->get, strerror(-err));
+			rep_fail(&rep, "parse", "unknown", -err,
+				 "cannot make the --get file private");
+			goto done;
+		}
 	}
 
 	if (!args->skip_preflight &&
@@ -4535,6 +4646,17 @@ done:
 	if (report)
 		report_emit(report, &rep);
 	report_free(&rep);
+	/*
+	 * Read back from the pins, as `upatch get` would, so that a caller
+	 * that checks what it loaded starts no second command for it.
+	 */
+	if (!ret && args->get) {
+		if (upatch_get_show("upatch load", name, true, true, false,
+				    get.fd >= 0 ? &get : NULL))
+			ret = 1;
+	} else if (get.fd >= 0) {
+		seal_output_close(&get);
+	}
 	return ret;
 }
 
@@ -5953,13 +6075,14 @@ static void emit_programs_json(struct json_emit *e,
 	json_arr_close(e);
 }
 
-static int render_get_json(const struct upatch_get_ctx *c,
-			   const struct get_map_row *rows, size_t nm)
+static int render_get_json(const char *cmd, const struct upatch_get_ctx *c,
+			   const struct get_map_row *rows, size_t nm,
+			   struct seal_output *out)
 {
 	struct json_emit e = { .max = JSON_MAX_BYTES };
 	__s64 age = c->loaded_at[0] ? upatch_age_sec(c->loaded_at) : -1;
 	size_t k;
-	int ret = 0;
+	int err, ret = 0;
 
 	json_obj_open(&e);
 	json_kv_int(&e, "schema", 1);
@@ -6015,27 +6138,92 @@ static int render_get_json(const struct upatch_get_ctx *c,
 	json_obj_close(&e);	/* upatch */
 	json_obj_close(&e);	/* root */
 	if (e.err) {
-		pr_err("upatch get: cannot encode the JSON: %s",
+		pr_err("%s: cannot encode the JSON: %s", cmd,
 		       strerror(-e.err));
 		ret = 1;
-	} else {
-		printf("%s\n", e.buf);
+	} else if (out) {
+		err = seal_output_commit(out, e.buf, strlen(e.buf));
+		out = NULL;
+		if (err) {
+			pr_err("%s: write the --get file: %s", cmd,
+			       strerror(-err));
+			ret = 1;
+		}
+	} else if (report_write(cmd, "-", e.buf, 0)) {
+		ret = 1;
 	}
+	if (out)
+		seal_output_close(out);
 	xfree(e.buf, e.cap);
+	return ret;
+}
+
+/*
+ * What `upatch get` prints of want, already checked for a safe name. out,
+ * which this closes whatever happens, takes the JSON form, and NULL is
+ * standard output.
+ */
+static int upatch_get_show(const char *cmd, const char *want, bool json,
+			   bool show_full, bool source,
+			   struct seal_output *out)
+{
+	struct map_summary *maps = NULL;
+	struct upatch_get_ctx ctx = {};
+	struct get_map_row *rows;
+	size_t nm = 0;
+	__u32 map_cap;
+	int ret;
+
+	ret = upatch_pinned(want);
+	if (ret <= 0) {
+		if (ret)
+			pr_err("%s: cannot read the pins of %s: %s", cmd,
+			       want, strerror(-ret));
+		else
+			pr_err("%s: %s is not loaded", cmd, want);
+		if (out)
+			seal_output_close(out);
+		return 1;
+	}
+	ret = upatch_get_collect(want, &ctx);
+	if (ret != 0) {
+		pr_err("%s: cannot read %s: %s", cmd, want, strerror(-ret));
+		upatch_get_ctx_free(&ctx);
+		if (out)
+			seal_output_close(out);
+		return 1;
+	}
+	upatch_maps_list_one(want, &maps, &nm);
+	map_cap = show_full ? 0 : MAP_ENTRIES_DEFAULT;
+	rows = nm ? xcalloc(nm, sizeof(*rows)) : NULL;
+	if (nm && !rows) {
+		pr_err("%s: out of memory", cmd);
+		ret = 1;
+	} else {
+		get_map_rows(&ctx, maps, nm, map_cap, rows);
+		if (json) {
+			ret = render_get_json(cmd, &ctx, rows, nm, out);
+			out = NULL;
+		} else {
+			render_get_text(&ctx, rows, nm, source);
+			ret = ferror(stdout) ? 1 : 0;
+		}
+	}
+	if (out)
+		seal_output_close(out);
+
+	get_map_rows_free(rows, nm);
+	map_summary_free(maps, nm);
+	upatch_get_ctx_free(&ctx);
 	return ret;
 }
 
 static int cmd_upatch_get(int argc, const char **argv)
 {
-	struct map_summary *maps = NULL;
-	struct upatch_get_ctx ctx = {};
-	struct get_map_row *rows;
 	const char *want = NULL;
 	bool json = false, show_full = false, source = false;
 	struct opt_parser p;
-	size_t nm = 0;
-	__u32 map_cap;
-	int ret, opt;
+	int opt;
 
 	OPT_INIT(&p, "upatch get", upatch_get_opts, &upatch_get_help, argc,
 		 argv, 1);
@@ -6072,42 +6260,8 @@ static int cmd_upatch_get(int argc, const char **argv)
 		opt_usage(&p, "invalid name '%s'", want);
 		return EXIT_USAGE;
 	}
-
-	ret = upatch_pinned(want);
-	if (ret <= 0) {
-		if (ret)
-			pr_err("upatch get: cannot read the pins of %s: %s",
-			       want, strerror(-ret));
-		else
-			pr_err("upatch get: %s is not loaded", want);
-		return 1;
-	}
-	ret = upatch_get_collect(want, &ctx);
-	if (ret != 0) {
-		pr_err("upatch get: cannot read %s: %s", want, strerror(-ret));
-		upatch_get_ctx_free(&ctx);
-		return 1;
-	}
-	upatch_maps_list_one(want, &maps, &nm);
-	map_cap = show_full ? 0 : MAP_ENTRIES_DEFAULT;
-	rows = nm ? xcalloc(nm, sizeof(*rows)) : NULL;
-	if (nm && !rows) {
-		pr_err("upatch get: out of memory");
-		ret = 1;
-	} else {
-		get_map_rows(&ctx, maps, nm, map_cap, rows);
-		if (json) {
-			ret = render_get_json(&ctx, rows, nm);
-		} else {
-			render_get_text(&ctx, rows, nm, source);
-			ret = ferror(stdout) ? 1 : 0;
-		}
-	}
-
-	get_map_rows_free(rows, nm);
-	map_summary_free(maps, nm);
-	upatch_get_ctx_free(&ctx);
-	return ret;
+	return upatch_get_show("upatch get", want, json, show_full, source,
+			       NULL);
 }
 
 enum upatch_reconcile_opt {

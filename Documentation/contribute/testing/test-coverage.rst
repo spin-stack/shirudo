@@ -253,8 +253,10 @@ unit tests offline with the pinned Rust toolchain.
      - Covers
    * - ``t3001-upatch-parse``
      - Malformed ``.upatch`` containers are refused, files over 16 MiB
-       without mapping them, and a load refused for a name that is no
-       UTF-8 still writes its report.
+       without mapping them, a load refused for a name that is no
+       UTF-8 still writes its report and no ``--get`` document, and
+       ``--get`` naming the ``--report`` file or the upatch loaded is a
+       usage error.
    * - ``t3002-upatch-decoders``
      - Decoder metadata, Lua sandbox limits, refusal of bytecode, a
        decoder of a upatch named with 255 characters, one decoder per map.
@@ -335,7 +337,9 @@ unit tests offline with the pinned Rust toolchain.
      - Load, the payload xattr on the pin, unload.
    * - ``t3106-upatch-get``
      - ``upatch get``: its fields, the programs table, ``--source`` and
-       the JSON.
+       the JSON, and ``upatch load --get`` writing the same document to
+       a file it made 0600 from 0644, and refusing a path it cannot write before
+       it loads.
    * - ``t3107-uprobe-multi``
      - A live ``uprobe.multi`` load, refusal after a build ID change, a
        live ``uretprobe.multi`` load that runs and unloads, a live
