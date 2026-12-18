@@ -10,9 +10,9 @@ WORK=$(mktemp -d) || exit 1
 cleanup() {
 	for mode in unsalted-control nv-extend nv-replay nv-stale-read \
 		    nv-stale-info nv-stale-certify nv-stale-extend \
-		    nv-stale-nvpcr pcr-extend nv-read pcr-read clock \
-		    policy-digest identity evidence keys \
-		    challenge; do
+		    nv-stale-sign nv-unkept-sign nv-stale-nvpcr pcr-extend \
+		    nv-read pcr-read clock policy-digest identity evidence \
+		    keys challenge; do
 		rm -f "$WORK/$mode/permanent" "$WORK/$mode/volatile" "$WORK/$mode/NVChip"
 		rmdir "$WORK/$mode"
 	done
@@ -23,8 +23,9 @@ cleanup() {
 trap cleanup EXIT
 
 for mode in unsalted-control nv-extend nv-replay nv-stale-read \
-	    nv-stale-info nv-stale-certify nv-stale-extend nv-stale-nvpcr \
-	    pcr-extend nv-read pcr-read clock policy-digest identity; do
+	    nv-stale-info nv-stale-certify nv-stale-extend nv-stale-sign \
+	    nv-unkept-sign nv-stale-nvpcr pcr-extend nv-read pcr-read clock \
+	    policy-digest identity; do
 	export SHIRUDO_TPM_TCTI="cmd:exec $(pwd)/helper/tpmsim-cmd $WORK/$mode"
 	test_expect_success "TPM session: $mode" '
 		./helper/test-tpm-session "$mode"

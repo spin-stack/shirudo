@@ -484,7 +484,10 @@ signed config image.
        replies, forged NV, PCR, clock and policy-digest readbacks, the
        read, public-area read, certification, register extension and
        NvPCR extension refused through the NV handle a connection keeps
-       after another connection redefined the index, and
+       after another connection redefined the index, the register
+       extension refused when the index was redefined under the same
+       policy before the NV writer signed, with its handle kept or
+       looked up afresh, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
        with an empty or SHA-256 response HMAC; malformed lengths are refused.

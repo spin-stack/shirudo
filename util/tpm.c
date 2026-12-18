@@ -923,26 +923,19 @@ TSS2_RC tpm_writer_authorize(struct tpm *t, ESYS_TR key, ESYS_TR session,
 }
 
 static int policy_writer_signed(struct tpm *t, ESYS_TR session,
-				__u32 index, const __u8 event[32])
+				const __u8 name[TPM_NAME_LEN],
+				const __u8 event[32])
 {
 	struct tpm_writer_authorization authorization = {};
 	__u8 signature[TPM_NV_RSA_BYTES] = {};
 	__u8 public[TPM_NV_RSA_BYTES];
 	ESYS_TR key = ESYS_TR_NONE;
-	struct tpm_nv_info nv;
 	TSS2_RC ret;
 	int err;
 
 	if (!t->writer_set)
 		return -EKEYREJECTED;
-	err = tpm_nv_info(t, index, &nv);
-	if (err)
-		return err;
-	if (!nv.defined || nv.name_len != TPM_NAME_LEN) {
-		pr_err("tpm: NV writer requires a defined register");
-		return -ENODEV;
-	}
-	err = tpm_writer_prepare(t, session, nv.name, event, &authorization);
+	err = tpm_writer_prepare(t, session, name, event, &authorization);
 	if (err)
 		return err;
 	err = tpm_writer_primary(t, t->writer_seed, t->writer_public, public, &key);
@@ -993,7 +986,8 @@ int tpm_policy_session_finish(struct tpm *t, ESYS_TR session,
  * Compare the session digest with the software policy to detect drift.
  */
 static int policy_session_register(struct tpm *t, bool init,
-				   __u32 index, const __u8 event[32],
+				   const __u8 name[TPM_NAME_LEN],
+				   const __u8 event[32],
 				   __u32 pcr_mask,
 				   const __u8 branch_written[32],
 				   const __u8 branch_init[32],
@@ -1030,7 +1024,7 @@ static int policy_session_register(struct tpm *t, bool init,
 				    ESYS_TR_NONE, ESYS_TR_NONE, &branches);
 	}
 	if (ret == TSS2_RC_SUCCESS) {
-		err = policy_writer_signed(t, *session, index, event);
+		err = policy_writer_signed(t, *session, name, event);
 		if (err) {
 			session_flush(t, *session);
 			*session = ESYS_TR_NONE;
@@ -1084,6 +1078,7 @@ static int nv_extend_session(struct tpm *t, __u32 index,
 }
 
 int tpm_nv_extend_first(struct tpm *t, __u32 index,
+			const __u8 name[TPM_NAME_LEN],
 			__u32 pcr_mask,
 			const __u8 branch_written[32],
 			const __u8 branch_init[32],
@@ -1092,8 +1087,8 @@ int tpm_nv_extend_first(struct tpm *t, __u32 index,
 	ESYS_TR session = ESYS_TR_NONE;
 	int err;
 
-	err = policy_session_register(t, true, index, event, pcr_mask, branch_written,
-				      branch_init, &session);
+	err = policy_session_register(t, true, name, event, pcr_mask,
+				      branch_written, branch_init, &session);
 	if (err)
 		return err;
 	err = nv_extend_session(t, index, session, event);
@@ -1173,6 +1168,7 @@ int tpm_nvpcr_extend(struct tpm *t, __u32 index,
 }
 
 int tpm_nv_extend(struct tpm *t, __u32 index,
+		  const __u8 name[TPM_NAME_LEN],
 		  const __u8 branch_written[32],
 		  const __u8 branch_init[32],
 		  const __u8 event[32])
@@ -1180,7 +1176,7 @@ int tpm_nv_extend(struct tpm *t, __u32 index,
 	ESYS_TR session = ESYS_TR_NONE;
 	int err;
 
-	err = policy_session_register(t, false, index, event, 0, branch_written,
+	err = policy_session_register(t, false, name, event, 0, branch_written,
 				      branch_init, &session);
 	if (err)
 		return err;
