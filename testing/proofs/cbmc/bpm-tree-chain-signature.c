@@ -180,6 +180,10 @@ void json_obj_open(struct json_emit *e)
 {
 }
 
+void json_obj_open_key(struct json_emit *e, const char *key)
+{
+}
+
 void json_obj_close(struct json_emit *e)
 {
 }

@@ -727,11 +727,37 @@ static size_t tree_operation_bound(const struct tree_operation *op)
 }
 
 /*
- * The operation digest covers the canonical operation without the digest
- * field itself: artifact, id, op, selector and seq.
+ * The five keys in the order digests were taken in before the RFC 8785
+ * form. A node folds its history over the digests of the operations it
+ * processed, so the ones of a tree published then never change.
  */
-int tree_operation_digest(const struct tree_operation *op,
-			  char out[72])
+static int tree_emit_earlier_keys(struct json_emit *e,
+				  const struct tree_operation *op)
+{
+	const struct tree_artifact *a = &op->artifact;
+	int ret;
+
+	if (!tree_operation_text(op))
+		return -EINVAL;
+	json_kv_int(e, "seq", op->seq);
+	json_kv_string(e, "op", op->op);
+	json_kv_string(e, "id", op->id);
+	ret = tree_emit_selector(e, &op->selector);
+	if (ret)
+		return ret;
+	json_obj_open_key(e, "artifact");
+	json_kv_string(e, "repository", a->repository);
+	json_kv_string(e, "manifest_digest", a->manifest_digest);
+	json_kv_string(e, "layer_digest", a->layer_digest);
+	json_kv_string(e, "payload_sha256", a->payload_sha256);
+	json_obj_close(e);
+	return 0;
+}
+
+static int tree_keys_digest(const struct tree_operation *op,
+			    int (*emit_keys)(struct json_emit *,
+					     const struct tree_operation *),
+			    char out[72])
 {
 	size_t body_cap = tree_operation_bound(op);
 	struct json_emit e;
@@ -744,7 +770,7 @@ int tree_operation_digest(const struct tree_operation *op,
 		return -ENOMEM;
 	e = (struct json_emit){ .buf = body, .cap = body_cap };
 	json_obj_open(&e);
-	ret = tree_emit_operation_keys(&e, op);
+	ret = emit_keys(&e, op);
 	json_obj_close(&e);
 	if (!ret)
 		ret = e.err;
@@ -754,6 +780,16 @@ int tree_operation_digest(const struct tree_operation *op,
 		sha256_digest_encode(digest, out);
 	xfree(body, body_cap);
 	return ret;
+}
+
+/*
+ * The operation digest covers the canonical operation without the digest
+ * field itself: artifact, id, op, selector and seq.
+ */
+int tree_operation_digest(const struct tree_operation *op,
+			  char out[72])
+{
+	return tree_keys_digest(op, tree_emit_operation_keys, out);
 }
 
 /* An emitter with room for pub's operations and extra bytes more. */
@@ -893,6 +929,10 @@ int tree_operation_validate(const struct tree_operation *op)
 	    sha256_digest_decode(op->artifact.payload_sha256, digest))
 		return -EINVAL;
 	if (tree_operation_digest(op, expected))
+		return -EINVAL;
+	if (!strcmp(op->operation_digest, expected))
+		return 0;
+	if (tree_keys_digest(op, tree_emit_earlier_keys, expected))
 		return -EINVAL;
 	return strcmp(op->operation_digest, expected) ? -EKEYREJECTED : 0;
 }

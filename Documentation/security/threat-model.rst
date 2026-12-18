@@ -1565,21 +1565,22 @@ to the node's history. A node that joined through a snapshot past a
 segment's base has no root there, and the check of the operations alone
 holds that segment: its base root and its operations fold to the root
 the node joined with only when they are the tree's. It takes a
-publication only under the manifest that
-``bpm tree append`` writes for its two layers, byte for byte, or, for a
-segment fetched by digest, for its document layer alone, so that the
-manifest digest it records and a successor names follows from the
-layers: a registry that serves them under a different manifest, which
-would leave a node with one digest refusing the other for good, is
-refused before the node records anything. A node behind the head the
-tag names walks back through the open segment and the sealed segments
-by digest, each held to the digest the publication after it names and
-naming the one before it, up to a limit of 65,536 operations, or
-1,048,576 for a node that has processed none. It checks no signature of
-a segment: the digests carry the signature at the tag down the chain,
-so the registry can serve no segment that the signed publication at the
-tag does not name. Each segment it passes must start before the one
-after it, which a segment without operations cannot, so the walk
+publication only under the manifest that ``bpm tree append`` writes for
+its two layers, byte for byte, or the one it wrote before the RFC 8785
+form, or, for a segment fetched by digest, for its document layer alone,
+so that the manifest digest it records and a successor names is one of
+two that follow from the layers: a registry that serves them under a
+different manifest, which would leave a node with one digest refusing
+the other for good, is refused before the node records anything. A node
+behind the head the tag names walks back through the open segment and
+the sealed segments by digest, each held to the digest the publication
+after it names and naming the one before it, up to a limit of 65,536
+operations, or 1,048,576 for a node that has processed none. It checks
+no signature of a segment: the digests carry the signature at the tag
+down the chain, so the registry can serve no segment that the signed
+publication at the tag does not name. Each segment it passes must start
+before the one after it, which a segment without operations cannot, so
+the walk
 fetches at most one segment per operation of that distance. A registry
 can neither splice another history in nor keep a node walking without
 end. Nothing at the tag, or a 404 for a layer the manifest there names,
@@ -1657,7 +1658,7 @@ of the transport (:ref:`U3 <tm-u3>`).
 :Counters: none
 :Tests: ``t7005``, ``t7008``, ``t7014``, ``t7101``, ``t7102``,
    ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
-   ``t7111``, ``t7117``, ``t7118``, ``t7119``, ``t7125``, ``t7127``,
+   ``t7016``, ``t7111``, ``t7117``, ``t7118``, ``t7119``, ``t7125``, ``t7127``,
    ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
