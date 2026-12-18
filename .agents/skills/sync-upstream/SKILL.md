@@ -65,11 +65,15 @@ In spin-stack/machine, in a worktree of its own, following its
    and run `boot:shirudo` and `boot:shirudo-upgrade`: a machine the newest
    release installed, its upatches archived, boots on the new build. A
    fresh root cannot show a broken upgrade.
-2. After publish, machine's `refresh.yml` proposes the new commit within
-   the hour (`gh workflow run refresh.yml -R spin-stack/machine` does it
-   now), and the pull request merges itself once its checks pass. One it
-   leaves open has a kernel patch that moved or a check that failed:
-   finish it and merge it.
+2. Publish starts `.github/workflows/machine.yml`, which has machine's
+   `refresh.yml` propose the new commit. The pull request merges itself
+   once its checks pass. One it leaves open has a kernel patch that moved
+   or a check that failed: finish it and merge it. To start it by hand:
+
+   ```sh
+   gh workflow run refresh.yml -R spin-stack/machine -f shirudo=true
+   ```
+
 3. A release of machine is a deployment: leave it to the owner.
 
 ## Report
