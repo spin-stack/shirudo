@@ -564,6 +564,11 @@ Each program entry is 160 bytes:
      - tp_btf
      - ``tp_btf/<tracepoint>``
 
+The tools write kinds 128 to 133. A reader also takes 14 to 19 for them,
+in the same order, for a upatch signed with those numbers that a host has
+in its archive. Kind 14 is usdt when its ``target`` names a probe, and tcx
+ingress when its ``target`` is empty.
+
 :doc:`/upatches/write/attach-kinds` describes how the target attaches each kind.
 XDP retains the 160-byte entry and UPGM version 1; readers that do not
 know kind 8 refuse it. Its ``target`` and ``map`` are empty. A reader

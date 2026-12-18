@@ -263,6 +263,14 @@ enum upatch_attach_kind {
 	UPATCH_ATTACH_TP_BTF = 133,
 };
 
+/*
+ * The numbers TCX_INGRESS to TP_BTF had before usdt took 14. A host
+ * restores the upatches signed with them from its archive at every boot,
+ * so a reader still takes them.
+ */
+#define UPATCH_ATTACH_EARLIER_FIRST	14u	/* TCX_INGRESS */
+#define UPATCH_ATTACH_EARLIER_LAST	19u	/* TP_BTF */
+
 /* Bit 4 is not a class: loopback has no native XDP, so nothing selects it. */
 enum upatch_xdp_device_class {
 	UPATCH_XDP_NETWORK = 1,

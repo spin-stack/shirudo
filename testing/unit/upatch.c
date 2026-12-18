@@ -118,6 +118,42 @@ static void btf_hooks_refuse_no_name_and_an_offset(void)
 	EXPECT_FALSE(specs);
 }
 
+/* An archived upatch is restored with the numbers it was signed with. */
+static void earlier_kind_numbers_still_parse(void)
+{
+	static const struct {
+		const char *target;
+		__u64 offset;
+		__u32 number, kind;
+	} earlier[] = {
+		{ "", UPATCH_XDP_VIRTUAL, 14, UPATCH_ATTACH_TCX_INGRESS },
+		{ "", UPATCH_XDP_VM, 15, UPATCH_ATTACH_TCX_EGRESS },
+		{ "do_nanosleep", 0, 16, UPATCH_ATTACH_FENTRY },
+		{ "do_nanosleep", 0, 17, UPATCH_ATTACH_FEXIT },
+		{ "file_open", 0, 18, UPATCH_ATTACH_LSM },
+		{ "sched_switch", 0, 19, UPATCH_ATTACH_TP_BTF },
+	};
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(earlier); i++) {
+		one_attach(buf, earlier[i].number, earlier[i].target, earlier[i].offset);
+		ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+		EXPECT_UEQ(specs[0].kind, earlier[i].kind);
+		EXPECT_STREQ(specs[0].target, earlier[i].target);
+		prog_specs_free(specs, 1);
+		specs = NULL;
+	}
+	/* A usdt entry without its record, and a number neither set has. */
+	one_attach(buf, UPATCH_ATTACH_USDT, "libc:setjmp", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, 14, "", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, 20, "do_nanosleep", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+}
+
 /* What a build that recorded no BTF name wrote still parses, as it did. */
 static void earlier_btf_hooks_name_none(void)
 {
@@ -1011,6 +1047,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(prog_specs_refuse_another_header_count),
 	UNIT_CASE(btf_hooks_carry_their_name),
 	UNIT_CASE(btf_hooks_refuse_no_name_and_an_offset),
+	UNIT_CASE(earlier_kind_numbers_still_parse),
 	UNIT_CASE(earlier_btf_hooks_name_none),
 	UNIT_CASE(kprobe_multi_names_are_parsed_in_order),
 	UNIT_CASE(kprobe_multi_refuses_a_malformed_list),
