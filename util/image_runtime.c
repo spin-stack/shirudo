@@ -94,6 +94,7 @@ static struct image_context image = {
 	.candidate_device = { .data_loop_fd = -1, .hash_loop_fd = -1 },
 };
 
+void span(const char *what);
 static int load_runtime_config(bool trusted_boot);
 static int current_config(void);
 
@@ -442,6 +443,7 @@ static int mount_runtime(bool trusted_boot)
 	ret = config_image_open_root(image.bootstrap.runtime,
 				     image.bootstrap.runtime_root,
 				     &opened);
+	span("mr: config_image_open_root");
 	if (!ret) {
 		step = "prepare runtime mountpoint";
 		ret = mkdir_owned(RUNTIME_DIR);
@@ -452,6 +454,7 @@ static int mount_runtime(bool trusted_boot)
 				       &device);
 		created = !ret;
 	}
+	span("mr: dm_verity_create");
 	if (ret == -EEXIST) {
 		step = "inspect runtime dm-verity mapping";
 		ret = dm_verity_inspect("shirudo-runtime", &opened.image,
@@ -466,11 +469,13 @@ static int mount_runtime(bool trusted_boot)
 	if (!ret) {
 		step = "verify runtime image";
 		ret = dm_verity_verify(&device, &opened);
+	span("mr: dm_verity_verify");
 	}
 	if (!ret) {
 		step = "mount runtime image";
 		ret = dm_verity_mount(&device, RUNTIME_DIR,
 				      true);
+	span("mr: dm_verity_mount");
 	}
 	if (!ret && !trusted_boot)
 		ret = shirudo_runtime_entry_bind(RUNTIME_DIR, &device);
@@ -487,6 +492,7 @@ static int mount_runtime(bool trusted_boot)
 	if (!ret) {
 		step = "load runtime config";
 		ret = load_runtime_config(trusted_boot);
+		span("mr: load_runtime_config");
 		if (ret && umount2(RUNTIME_DIR, MNT_DETACH))
 			pr_warn("image: cannot unmount the runtime: %s",
 				strerror(errno));
@@ -751,11 +757,13 @@ static int prepare_config(struct image_context *current,
 	    !image_path_valid(target->prefix))
 		return -EPERM;
 	ret = config_image_open(target->prefix, &current->candidate);
+	span("pc: config_image_open");
 	if (ret)
 		return ret;
 	if (memcmp(target->root_hash, current->candidate.image.root_hash, 32))
 		return -EKEYREJECTED;
 	ret = verify_config_root(&current->candidate, current);
+	span("pc: verify_config_root");
 	if (ret)
 		return ret;
 	ret = mapping_name(target->root_hash, name);
@@ -763,15 +771,18 @@ static int prepare_config(struct image_context *current,
 		return ret;
 	ret = dm_verity_inspect(name, &current->candidate.image,
 				device);
+	span("pc: dm_verity_inspect");
 	if (ret == -EKEYREJECTED && !dm_verity_remove_incomplete(name))
 		ret = -ENXIO;
 	if (ret == -ENXIO || ret == -ENODEV || ret == -ENOENT) {
 		ret = dm_verity_create(&current->candidate, name,
 				       device);
 		created = !ret;
+	span("pc: dm_verity_create");
 	}
 	if (!ret)
 		ret = dm_verity_verify(device, &current->candidate);
+	span("pc: dm_verity_verify");
 	if (!ret && !trusted_boot)
 		ret = device_observed(current->candidate_device.device,
 				      current->candidate.image.root_hash,
@@ -779,11 +790,13 @@ static int prepare_config(struct image_context *current,
 	if (ret)
 		goto out;
 	ret = mount_candidate(current);
+	span("pc: mount_candidate");
 	if (ret)
 		goto out;
 	ret = mount_flags(current->candidate_fd, false);
 	if (!ret)
 		ret = image_config_validate(current->candidate_fd);
+	span("pc: image_config_validate");
 	if (!ret && !trusted_boot)
 		ret = candidate_keys(current->candidate_fd, purpose);
 out:
@@ -997,28 +1010,35 @@ int image_boot_keys(struct trusted_set *set)
 	/* These temporary mounts are released before loading the guards. */
 	image.boot_keys_open = true;
 	ret = mount_runtime(true);
+	span("ibk: mount_runtime");
 	if (ret)
 		return boot_keys_error("mount runtime", ret);
 	ret = enroll_config_keys();
+	span("ibk: enroll_config_keys");
 	if (ret)
 		return boot_keys_error("enroll config certificate", ret);
 	ret = open_update();
+	span("ibk: open_update");
 	if (ret)
 		return boot_keys_error("open config update state", ret);
 	ret = boot_target(&image.boot_target);
+	span("ibk: boot_target");
 	if (ret)
 		return boot_keys_error("select boot config", ret);
 	ret = prepare_config(&image, &image.boot_target, CONFIG_PREPARE_BOOT);
+	span("ibk: prepare_config");
 	if (ret)
 		return boot_keys_error("prepare boot config", ret);
 	ret = keys_validate_image_set(RUNTIME_CERT_PATH,
 				      image.candidate_fd, set);
+	span("ibk: keys_validate_image_set");
 	if (ret)
 		return boot_keys_error("validate BPF trust set", ret);
 	/* Guard loaders need the initial signer until activation. */
 	strscpy_literal(primary.path, RUNTIME_CERT_PATH);
 	ret = keys_digest_file(primary.path, primary.sha256,
 			       primary.fingerprint);
+	span("ibk: keys_digest_file");
 	if (ret)
 		return boot_keys_error("digest primary certificate", ret);
 	for (i = 0; i < set->n; i++)

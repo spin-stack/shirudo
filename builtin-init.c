@@ -67,7 +67,8 @@
 
 #include <time.h>
 /* lab only: wall per phase, and the monotonic clock to align with a trace */
-static void span(const char *what)
+void span(const char *what);
+void span(const char *what)
 {
 	static double last;
 	struct timespec ts;
@@ -192,7 +193,9 @@ static int init_bpf_keyring(key_serial_t ring,
 			       strerror(-ret));
 			return ret;
 		}
+		span("kr: keys_cert_der");
 		key = keyring_bpf_add_cert(der, der_sz);
+		span("kr: keyring_bpf_add_cert");
 		if (key >= 0) {
 			pr_info("init: bpf keyring %d: %s enrolled as key %d",
 				(int)ring, set->certs[i].path, (int)key);
@@ -214,6 +217,7 @@ static int init_bpf_keyring(key_serial_t ring,
 	}
 	if (!sealed) {
 		ret = keyring_bpf_seal();
+		span("kr: keyring_bpf_seal");
 		if (ret == -EEXIST) {
 			pr_err("init: bpf keyring %d carries a restriction init did not install (tampered)",
 			       (int)ring);
@@ -226,6 +230,7 @@ static int init_bpf_keyring(key_serial_t ring,
 		}
 	}
 	ret = keyring_holds_set(ring, set);
+	span("kr: keyring_holds_set");
 	if (ret < 0) {
 		pr_err("bpf keyring: compare: %s", strerror(-ret));
 		return ret;
@@ -257,7 +262,9 @@ static int init_keyring(void)
 	key_serial_t ring;
 	int ret;
 
+	span("kr: enter");
 	ring = keyring_bpf_serial();
+	span("kr: keyring_bpf_serial");
 	if (ring <= 0) {
 		ret = ring ? ring : -ENOKEY;
 		pr_err("bpf keyring lookup: %s", strerror(-ret));
@@ -270,10 +277,13 @@ static int init_keyring(void)
 			return -EKEYREJECTED;
 		return 0;
 	}
+	span("kr: identity_read");
 	ret = image_boot_keys(&set);
+	span("kr: image_boot_keys");
 	if (ret)
 		return ret;
 	ret = init_bpf_keyring(ring, &set);
+	span("kr: init_bpf_keyring");
 	if (ret && ret != -EEXIST)
 		return ret;
 	enrolled = set;

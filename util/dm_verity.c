@@ -646,6 +646,7 @@ static int loop_check(int loop_fd, int file_fd, __u64 bytes)
 }
 
 /* Direct reads verify all logical data, including blocks outside live files. */
+void span(const char *what);
 int dm_verity_verify(const struct dm_verity *device,
 		     const struct config_image_open *image)
 {
@@ -703,6 +704,7 @@ int dm_verity_verify(const struct dm_verity *device,
 		ret = -ESTALE;
 		goto out;
 	}
+	span("dv: checks");
 	while (offset < bytes) {
 		count = sizeof(buffer);
 		if (count > bytes - offset)
@@ -720,6 +722,7 @@ int dm_verity_verify(const struct dm_verity *device,
 		}
 		offset += n;
 	}
+	span(bytes > (1 << 24) ? "dv: read >16M" : bytes > (1 << 20) ? "dv: read >1M" : "dv: read small");
 	ret = dm_verity_inspect(device->name, &image->image, &checked);
 	if (!ret && (checked.device != device->device ||
 		     checked.data_device != device->data_device ||
