@@ -75,7 +75,18 @@ static void span(const char *what)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	now = ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
-	pr_info("span: %-28s %7.2f ms  at %.3f", what, last ? now - last : 0.0, now);
+	{
+		char line[160];
+		int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC), n;
+
+		n = strsprintf(line, sizeof(line), "shirudo-span: %s %.2f at %.3f\n",
+			     what, last ? now - last : 0.0, now);
+		if (fd >= 0 && n > 0) {
+			if (write(fd, line, n) < 0)
+				n = 0;
+			close(fd);
+		}
+	}
 	last = now;
 }
 
