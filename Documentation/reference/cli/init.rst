@@ -134,7 +134,8 @@ passing means, "the BPF LSM is active"; ``--json`` by the name in the
 table.
 
 ``--check-only`` changes no persistent or enforcement state. It reads the
-TPM and probes the keyring as described.
+TPM and probes the keyring as described. It needs root: the kernel lets
+only root read its BTF by ID, and without it the BTF checks fail.
 
 Options
 -------
