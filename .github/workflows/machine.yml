@@ -1,0 +1,38 @@
+name: machine
+
+# Tells spin-stack/machine that spinbox moved. Its refresh.yml then proposes
+# the new commit in a pull request that merges itself once machine's checks
+# pass. A dispatch that is lost is caught by that workflow's own schedule.
+on:
+  push:
+    branches:
+      - spinbox
+
+permissions: {}
+
+concurrency:
+  group: machine
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    name: Propose spinbox to machine
+    if: github.repository == 'spin-stack/shirudo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      # The release app, on machine alone and only to start a workflow.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: Iv23licJKNgsPIM00SD0
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: spin-stack
+          repositories: machine
+          permission-actions: write
+
+      - name: Dispatch machine's refresh
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh workflow run refresh.yml -R spin-stack/machine -f shirudo=true
