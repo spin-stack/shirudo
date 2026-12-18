@@ -159,7 +159,16 @@ static int open_part(const char *prefix, const char *suffix)
 	if (strsprintf(path, sizeof(path), "%s%s", prefix, suffix) < 0)
 		return -ENAMETOOLONG;
 	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
-	return fd < 0 ? -errno : fd;
+	if (fd < 0)
+		return -errno;
+	/*
+	 * Without O_NOATIME the first read dirties the inode, and the
+	 * fsync LOOP_CONFIGURE does on the backing file then waits for a
+	 * journal commit. Only the owner or CAP_FOWNER may set it; the
+	 * read is the same without it, so a refusal is ignored.
+	 */
+	fcntl(fd, F_SETFL, O_NONBLOCK | O_NOATIME);
+	return fd;
 }
 
 static int read_root(const char *prefix, __u8 root[32])
