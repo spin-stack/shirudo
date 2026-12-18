@@ -886,8 +886,8 @@ static __always_inline bool shirudo_umount_reaches(struct mount *m,
  * Whether unmounting m unmounts the bpffs mount init made or one above
  * it. The root of the namespace has no parent to be unmounted from.
  */
-static __always_inline bool shirudo_umount_takes_bpffs(struct mount *m,
-						       struct mount *bpffs)
+__noinline int shirudo_umount_takes_bpffs(struct mount *m __arg_untrusted,
+					  struct mount *bpffs __arg_untrusted)
 {
 	struct mount *a = bpffs, *parent;
 	int i;
@@ -942,9 +942,13 @@ static __always_inline int shirudo_mount_next_sibling(struct mount *t,
  * along, and refuse one that reaches the recorded mount or one above
  * it. The namespace lock is not held here, so a tree that cannot be
  * walked within the bounds is refused rather than taken for safe.
+ *
+ * The walks are global functions: the verifier checks each once, on
+ * mounts it takes for untrusted pointers, where inline it went through
+ * their loops again at every call and iteration that reached them.
  */
-static __always_inline bool shirudo_umount_takes(struct mount *t,
-						 struct mount *bpffs)
+__noinline int shirudo_umount_takes(struct mount *t __arg_untrusted,
+				    struct mount *bpffs __arg_untrusted)
 {
 	struct mount *m = t;
 	__u64 next;
@@ -969,10 +973,16 @@ static __always_inline bool shirudo_umount_takes(struct mount *t,
 	return true;
 }
 
-/* A recursive bind preserves the mounted subtree root and its child mountpoints. */
-static __always_inline struct mount *
-shirudo_mount_find_child(struct mount *parent, struct mount *skip,
-			 struct mount *original, bool same_mountpoint)
+/*
+ * A recursive bind preserves the mounted subtree root and its child
+ * mountpoints: the address of the child of parent that copies original,
+ * 0 for none. A global function returns no pointer.
+ */
+__noinline __u64
+shirudo_mount_find_child(struct mount *parent __arg_untrusted,
+			 struct mount *skip __arg_untrusted,
+			 struct mount *original __arg_untrusted,
+			 bool same_mountpoint)
 {
 	__u64 head = shirudo_mount_children(parent), next;
 	struct super_block *sb = BPF_CORE_READ(original, mnt.mnt_sb);
@@ -982,21 +992,21 @@ shirudo_mount_find_child(struct mount *parent, struct mount *skip,
 	int i;
 
 	if (!sb || !root || (same_mountpoint && !mp))
-		return NULL;
+		return 0;
 
 	next = (__u64)BPF_CORE_READ(parent, mnt_mounts.next);
 	bpf_for(i, 0, MOUNT_CHILDREN_MAX) {
 		if (!next || next == head)
-			return NULL;
+			return 0;
 		child = shirudo_mount_child(next);
 		if (child != skip &&
 		    BPF_CORE_READ(child, mnt.mnt_sb) == sb &&
 		    BPF_CORE_READ(child, mnt.mnt_root) == root &&
 		    (!same_mountpoint || BPF_CORE_READ(child, mnt_mp) == mp))
-			return child;
+			return (__u64)child;
 		next = (__u64)BPF_CORE_READ(child, mnt_child.next);
 	}
-	return NULL;
+	return 0;
 }
 
 /*
@@ -1058,7 +1068,8 @@ shirudo_root_switch_copy(struct mount *t, int flags,
 		if (level < 0 || level >= MOUNT_CHAIN_MAX)
 			break;
 		orig = (struct mount *)chain[level];
-		copy = shirudo_mount_find_child(copy, i ? NULL : t, orig, i != 0);
+		copy = (struct mount *)shirudo_mount_find_child(copy, i ? NULL : t,
+								orig, i != 0);
 		if (!copy)
 			return NULL;
 	}
