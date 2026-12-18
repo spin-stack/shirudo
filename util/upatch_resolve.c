@@ -435,7 +435,7 @@ static int location_copy(char *out, size_t cap, const char *text)
 }
 
 /* pinfo is the program's info when the caller has read it already. */
-static int link_location(struct btf *vbtf, int link_fd,
+static int link_location(const struct btf *vbtf, int link_fd,
 			 const struct bpf_link_info *linfo,
 			 const struct bpf_prog_info *pinfo, char *out, size_t cap)
 {
@@ -492,7 +492,7 @@ static int link_location(struct btf *vbtf, int link_fd,
 	return location_copy(out, cap, prefix);
 }
 
-int upatch_resolve_location(struct btf *vbtf, const char *name,
+int upatch_resolve_location(const struct btf *vbtf, const char *name,
 			    char *out, size_t cap)
 {
 	struct bpf_link_info linfo = {};
@@ -555,7 +555,7 @@ __u64 upatch_link_missed(const struct bpf_link_info *info)
 }
 
 /* 1 for a link of a kind whose skipped runs the kernel does not count. */
-static int link_misses(struct btf *vbtf, const char *name, __u32 index,
+static int link_misses(const struct btf *vbtf, const char *name, __u32 index,
 		       int fd, bool with_location,
 		       struct upatch_link_misses *m)
 {
@@ -594,7 +594,7 @@ static int link_misses(struct btf *vbtf, const char *name, __u32 index,
 }
 
 struct misses_walk {
-	struct btf	*vbtf;
+	const struct btf *vbtf;
 	const char	*name;
 	bool		with_location;
 	int		(*cb)(const struct upatch_link_misses *m, void *ctx);
@@ -638,7 +638,7 @@ static int walk_link_misses(const char *name, struct misses_walk *w)
 	return upatch_each_link(name, read_link_misses, w);
 }
 
-int upatch_each_link_misses(struct btf *vbtf, const char *name,
+int upatch_each_link_misses(const struct btf *vbtf, const char *name,
 			    int (*cb)(const struct upatch_link_misses *m, void *ctx),
 			    void *ctx)
 {

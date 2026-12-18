@@ -48,7 +48,7 @@ int upatch_first_prog_id(const char *name, __u32 *out);
  * vbtf may be NULL; the location then degrades to the bare prefix. On
  * failure out is empty.
  */
-int upatch_resolve_location(struct btf *vbtf, const char *name,
+int upatch_resolve_location(const struct btf *vbtf, const char *name,
 			    char *out, size_t cap);
 
 /*
@@ -101,7 +101,7 @@ __u64 upatch_link_missed(const struct bpf_link_info *info);
  * with its -errno, as does a non-zero return of cb. vbtf names the
  * location as for upatch_resolve_location().
  */
-int upatch_each_link_misses(struct btf *vbtf, const char *name,
+int upatch_each_link_misses(const struct btf *vbtf, const char *name,
 			    int (*cb)(const struct upatch_link_misses *m, void *ctx),
 			    void *ctx);
 
