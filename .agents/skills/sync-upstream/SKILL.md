@@ -61,16 +61,22 @@ something at run time:
 In spin-stack/machine, in a worktree of its own, following its
 `AGENTS.md`:
 
-1. After publish, `task dev -- bump shirudo` pins `spinbox`'s commit and
-   compares the kernel patches. Before it, set `pin:` of shirudo in
-   `versions.yaml` to the commit `check` pushed as `sync/spinbox`, and do
-   not commit that.
-2. Build shirudo and run `boot:shirudo`.
-3. Run `boot:shirudo-upgrade`: a machine the newest release installed, its
-   upatches archived, boots on the new build. A fresh root cannot show a
-   broken upgrade. compat runs both on the pull request.
-4. Open the pull request, get it green and merge it. A release of machine
-   is a deployment: leave it to the owner.
+1. Before publish, set `pin:` of shirudo in `versions.yaml` to the commit
+   `check` pushed as `sync/spinbox`, and do not commit that. Build shirudo
+   and run `boot:shirudo` and `boot:shirudo-upgrade`: a machine the newest
+   release installed, its upatches archived, boots on the new build. A
+   fresh root cannot show a broken upgrade.
+2. Publish starts `.github/workflows/machine.yml`, as every push of
+   `spinbox` does, which has machine's `refresh.yml` propose the new
+   commit. The pull request merges itself once its checks pass. One it
+   leaves open has a kernel patch that moved or a check that failed:
+   finish it and merge it. To start it by hand:
+
+   ```sh
+   gh workflow run refresh.yml -R spin-stack/machine -f shirudo=true
+   ```
+
+3. A release of machine is a deployment: leave it to the owner.
 
 ## Report
 
