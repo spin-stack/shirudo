@@ -747,6 +747,8 @@ struct bpf_object {
 	 * it at load time.
 	 */
 	struct btf *btf_vmlinux;
+	/* btf_vmlinux is the caller's, not freed with the object */
+	bool btf_vmlinux_borrowed;
 	/* Path to the custom BTF to be used for BPF CO-RE relocations as an
 	 * override for vmlinux BTF.
 	 */
@@ -9709,8 +9711,10 @@ static void bpf_object_cleanup_btf(struct bpf_object *obj, bool force)
 	zfree(&obj->btf_modules);
 
 	/* clean up vmlinux BTF */
-	btf__free(obj->btf_vmlinux);
+	if (!obj->btf_vmlinux_borrowed)
+		btf__free(obj->btf_vmlinux);
 	obj->btf_vmlinux = NULL;
+	obj->btf_vmlinux_borrowed = false;
 }
 
 static void bpf_object_post_load_cleanup(struct bpf_object *obj, bool force)
@@ -9859,6 +9863,17 @@ static int bpf_object_load(struct bpf_object *obj, int extra_log_level, const ch
 		return libbpf_err(err);
 	}
 
+	return 0;
+}
+
+int bpf_object__set_vmlinux_btf(struct bpf_object *obj, const struct btf *btf)
+{
+	if (!obj || !btf)
+		return libbpf_err(-EINVAL);
+	if (obj->state >= OBJ_PREPARED || obj->btf_vmlinux)
+		return libbpf_err(-EBUSY);
+	obj->btf_vmlinux = (struct btf *)btf;
+	obj->btf_vmlinux_borrowed = true;
 	return 0;
 }
 
