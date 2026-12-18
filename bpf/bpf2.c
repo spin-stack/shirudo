@@ -886,10 +886,10 @@ static __always_inline bool shirudo_umount_reaches(struct mount *m,
  * Whether unmounting m unmounts the bpffs mount init made or one above
  * it. The root of the namespace has no parent to be unmounted from.
  */
-static __always_inline bool shirudo_umount_takes_bpffs(struct mount *m,
-						       struct mount *bpffs)
+__noinline int shirudo_umount_takes_bpffs(__u64 m_addr, __u64 bpffs_addr)
 {
-	struct mount *a = bpffs, *parent;
+	struct mount *m = (struct mount *)m_addr;
+	struct mount *a = (struct mount *)bpffs_addr, *parent;
 	int i;
 
 	bpf_for(i, 0, MOUNT_DEPTH_MAX) {
@@ -942,16 +942,18 @@ static __always_inline int shirudo_mount_next_sibling(struct mount *t,
  * along, and refuse one that reaches the recorded mount or one above
  * it. The namespace lock is not held here, so a tree that cannot be
  * walked within the bounds is refused rather than taken for safe.
+ *
+ * Both walks are global functions: the verifier checks each once on its
+ * own, where inline it checked their nested loops at every call.
  */
-static __always_inline bool shirudo_umount_takes(struct mount *t,
-						 struct mount *bpffs)
+__noinline int shirudo_umount_takes(__u64 t_addr, __u64 bpffs_addr)
 {
-	struct mount *m = t;
+	struct mount *t = (struct mount *)t_addr, *m = t;
 	__u64 next;
 	int i, ret;
 
 	bpf_for(i, 0, MOUNT_WALK_MAX) {
-		if (shirudo_umount_takes_bpffs(m, bpffs))
+		if (shirudo_umount_takes_bpffs((__u64)m, bpffs_addr))
 			return true;
 		next = (__u64)BPF_CORE_READ(m, mnt_mounts.next);
 		if (!next)
@@ -1084,10 +1086,10 @@ static __always_inline int shirudo_umount_above(struct vfsmount *mnt,
 	if (!bpffs)
 		return 0;
 	t = shirudo_mount_of(mnt);
-	if (!shirudo_umount_takes(t, bpffs))
+	if (!shirudo_umount_takes((__u64)t, (__u64)bpffs))
 		return 0;
 	copy = shirudo_root_switch_copy(t, flags, rec, bpffs);
-	if (copy && !shirudo_umount_takes(t, copy) &&
+	if (copy && !shirudo_umount_takes((__u64)t, (__u64)copy) &&
 	    __sync_val_compare_and_swap(&rec->mount, (__u64)bpffs,
 					(__u64)copy) == (__u64)bpffs) {
 		rec->initrd_root_id = 0;
