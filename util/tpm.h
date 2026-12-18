@@ -96,12 +96,19 @@ int tpm_nvpcr_extend(struct tpm *t, __u32 index,
 /* -ENOENT: not defined; -ENODATA: defined but not written this boot. */
 int tpm_nv_read(struct tpm *t, __u32 index,
 		__u8 out[TPM_DIGEST_LEN]);
+/*
+ * Extend the register under its write policy. The NV writer signs name,
+ * the register's name the caller checked, into the command's cpHash:
+ * the TPM refuses the extension unless index carries that name.
+ */
 int tpm_nv_extend_first(struct tpm *t, __u32 index,
+			const __u8 name[TPM_NAME_LEN],
 			__u32 pcr_mask,
 			const __u8 branch_written[32],
 			const __u8 branch_init[32],
 			const __u8 event[32]);
 int tpm_nv_extend(struct tpm *t, __u32 index,
+		  const __u8 name[TPM_NAME_LEN],
 		  const __u8 branch_written[32],
 		  const __u8 branch_init[32],
 		  const __u8 event[32]);
