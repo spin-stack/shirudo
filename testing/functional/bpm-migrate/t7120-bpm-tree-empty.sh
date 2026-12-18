@@ -4,9 +4,9 @@
 #
 # t7120 -- a node follows a tree that bpm tree create published without
 # operations. Told by its signed config to follow it, the node leaves the
-# tree it is on, of which t7118 unloaded what it had loaded, and joins the
-# empty one at sequence number 0: it records the tree and its first
-# generation, measures the leave and nothing else, and loads nothing. A
+# tree it is on, unloading what that tree loaded, and joins the empty one
+# at sequence number 0: it records the tree and its first generation,
+# measures the unloads and the leave, and loads nothing. A
 # second sync changes nothing. Once bpm tree append has added the first
 # operation, the node applies it as sequence number 1, its status and
 # evidence hold, and a delete takes the upatch out again. The bundle
@@ -22,7 +22,8 @@ FIXTURES=${SHIRUDO_TEST_FIXTURES_DIR:?target fixture directory is not set}
 SOURCE="$FIXTURES/segments-oci"
 EVENTLOG=/var/lib/shirudo/eventlog
 NAME=shirudo-test-seg-match
-PIN=/run/shirudo/bpffs/upatches/$NAME
+PINS=/run/shirudo/bpffs/upatches
+PIN=$PINS/$NAME
 NONCE=0102030405060708
 WORK=$(mktemp -d)
 SERVED="$WORK/registry"
@@ -92,6 +93,10 @@ done
 
 test_expect_success 'the node leaves its tree for one without operations' '
 	root=$(tree_state_field projection_root) &&
+	for name in shirudo-test-tree-match shirudo-test-tree-skip; do
+		[ ! -e "$PINS/$name/link" ] ||
+			echo "upatch_unload $name tree_leave" || return 1
+	done >"$WORK/expected" &&
 	before=$(wc -l <"$EVENTLOG") &&
 	tree_configure empty &&
 	tree_sync "$WORK/joined.json" &&
@@ -105,9 +110,7 @@ test_expect_success 'the node leaves its tree for one without operations' '
 	} &&
 	[ ! -e "$PIN" ] &&
 	events_from "$before" >"$WORK/events" &&
-	cat >"$WORK/expected" <<-EOF &&
-	tree_leave shirudo-test-tree 3 $root
-	EOF
+	echo "tree_leave shirudo-test-tree 3 $root" >>"$WORK/expected" &&
 	diff -u "$WORK/expected" "$WORK/events" >&2
 '
 

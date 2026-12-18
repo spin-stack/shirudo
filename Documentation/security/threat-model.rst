@@ -372,6 +372,10 @@ Assets
        directory
      - ``lsm/inode_setxattr`` and ``lsm/inode_removexattr`` in the
        private bpffs (T4).
+   * - Tree binding of a upatch
+     - The ``security.bpf.shirudo.tree`` xattr on the archive of each
+       upatch a tree sync loaded
+     - The seal (T3, T4).
    * - Measurement register
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (T5).
@@ -525,9 +529,9 @@ ADV-F, holder of a compromised or revoked signing key
    loads any loader it signed, until a config that revokes the key is
    activated there (R13). It unloads any upatch whose payload digest it
    knows (R1). Its loaders run ``bpf()`` calls from kernel context,
-   which both gates admit, so it can open shirudo's maps and attach
-   programs that write them: the maps are frozen against ``bpf()``
-   writes, not against programs. A upatch does what its author wrote,
+   which both gates admit but for opening a map by id (T13), so it can
+   attach programs that write shirudo's maps: the maps are frozen
+   against ``bpf()`` writes, not against programs. A upatch does what its author wrote,
    disabling enforcement included. Keys it vouched for stay admitted
    where a config lists them (U13). Tree publications require a
    non-revoked member of the active config's BPF signer set.
@@ -578,12 +582,31 @@ loader needs its metadata map, and ``BPF_MAP_CREATE`` needs runtime
 authority (``MapCreate``), as do filling and freezing the map
 (``MapWrite``) and the routes to an existing one (T13).
 The programs a verified loader loads run in kernel context, and both
-hooks admit calls whose ``kernel`` argument is set.
+hooks admit calls whose ``kernel`` argument is set, but for
+``BPF_MAP_GET_FD_BY_ID`` (T13).
 
 A modified loader, one signed by a foreign key, or one whose certificate
 the keyring does not hold fails in the kernel's signature check, before
 ``lsm/bpf_prog_load``, with the kernel's own error such as ``ENOKEY`` or
 ``EKEYREJECTED``. Those refusals move no counter.
+
+One unsigned program passes both hooks: a cgroup device filter, which
+container runtimes and systemd build at run time and no operator signs.
+``lsm/bpf_prog_load`` reads its instructions, the kernel's copy, before
+the verifier runs, and admits it only in the forms those filters use:
+loads of the context through ``r1``, ALU, forward jumps and the exit,
+with no call, no 64-bit immediate, no stack and no read of ``r1`` where it
+may still be the context pointer, and no BTF, CO-RE records,
+``fd_array``, program flags or token (``LoadNotLoader`` otherwise). The
+program type alone would bring the base helpers, ``bpf_probe_read_kernel()``
+among them, and the common kfuncs, ``bpf_rdonly_cast()`` among them,
+which read kernel memory; without a call or an immediate it reaches no
+helper, kfunc, map or symbol, and its verdict depends on the device and
+the access alone. ``lsm/bpf`` lets ``BPF_PROG_ATTACH`` and
+``BPF_PROG_DETACH`` through for ``BPF_CGROUP_DEVICE`` only, for which the
+kernel takes a program of that type alone, and shirudo signs none, so
+no signed program moves. Such a filter only narrows what a cgroup may
+open (R30).
 
 The gates cover ``bpf()`` from userspace. In-kernel BPF users, classic
 BPF and programs loaded before ``init`` are outside them (R18, R7), and
@@ -598,8 +621,9 @@ any loader the key ever signed passes (R16).
    keyring
 :Counters: ``LoadNotLoader``, ``LoadUnsigned``, ``LoadUnverified``,
    ``LoadKeyringKind``, ``LoadKeyring``, ``MapCreate``, ``MapWrite``
-:Tests: ``t6102``, ``t6103``, ``t6104``, ``t6107``, ``t6108``, ``t6138``
-:Residual: R7, R16, R18
+:Tests: ``t6102``, ``t6103``, ``t6104``, ``t6107``, ``t6108``, ``t6138``,
+   ``t6160``
+:Residual: R7, R16, R18, R30
 
 .. _tm-t2:
 
@@ -615,8 +639,9 @@ references, or to take one of its own that outlives them.
 
 ``lsm/bpf`` refuses to every userspace caller, shirudo included, the
 commands that detach or replace a link or a program:
-``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``, ``BPF_PROG_ATTACH``,
-``BPF_PROG_DETACH``, ``BPF_BTF_LOAD``, the map deletions, and every
+``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``, ``BPF_PROG_ATTACH`` and
+``BPF_PROG_DETACH`` of any attach type but ``BPF_CGROUP_DEVICE`` (T1),
+``BPF_BTF_LOAD``, the map deletions, and every
 command it does not classify, including commands a newer kernel adds
 (``BpfCommand``). It leaves ``BPF_LINK_CREATE``,
 ``BPF_RAW_TRACEPOINT_OPEN`` and ``BPF_OBJ_PIN`` to tasks with runtime
@@ -632,9 +657,12 @@ refuses ``BPF_OBJ_GET``, ``BPF_MAP_GET_FD_BY_ID`` and
 ``lsm/file_open`` in the ``bpf2`` object refuses them the opening of any
 non-directory inode in the private bpffs (``ObjGet``). Directories stay
 listable. ``BPF_PROG_GET_FD_BY_ID`` and ``BPF_BTF_GET_FD_BY_ID`` stay
-open for other program types. ``lsm/bpf_prog`` refuses an XDP descriptor
-to a task without runtime authority (``ObjGet``), including acquisition by
-ID, because netlink accepts it outside the ``bpf()`` attach guard. Other
+open for other program types. ``lsm/bpf_prog`` refuses an XDP,
+``sched_cls`` or ``sched_act`` descriptor to a task without runtime
+authority (``ObjGet``), including acquisition by ID, because netlink
+accepts it outside the ``bpf()`` attach guard: rtnetlink an XDP program,
+``cls_bpf`` and ``act_bpf`` a tc one, which would run a signed tc
+program on a device or hook its signer never selected. Other
 shipped types attach nowhere without the commands above or the ioctl
 below (R18).
 
@@ -741,10 +769,11 @@ caller's network namespace, and a kprobe through the PMU that sysfs
 names. The load compares the link the kernel reports with the signed
 attach metadata before it pins the link, and refuses
 ``attach_scope_mismatch``.
-XDP discovery requires the initial network namespace, classifies devices
-from kernel interfaces and expands the signed device-class mask there.
-It selects one endpoint per veth pair and checks device class, peer scope
-and the returned link's ifindex around attachment.
+XDP and tcx discovery requires the initial network namespace, classifies
+devices from kernel interfaces and expands the signed device-class mask
+there. It selects one endpoint per veth pair and checks device class,
+peer scope and the returned link's ifindex, and for tcx its direction,
+around attachment.
 
 .. rst-class:: facts
 
@@ -763,7 +792,7 @@ and the returned link's ifindex around attachment.
    ``PinXattr``, ``BpffsUmount``, ``BpffsUmountAbove``, ``BpffsMount``
 :Tests: ``t6105``, ``t6106``, ``t6107``, ``t6108``, ``t6109``,
    ``t6116``, ``t6119``, ``t6120``, ``t6121``, ``t6138``, ``t6155``,
-   ``t6158``, ``t3111``
+   ``t6158``, ``t3111``, ``t3123``
 :Residual: R1, R2, R3, U17
 
 .. _tm-t3:
@@ -1080,6 +1109,50 @@ With no pins, it removes the name's archive only when the archive's
 bytes are the expected payload. A directive therefore removes the
 upatch its signer made it for and no other.
 
+A directive names no tree, and the delete one tree publishes is the
+same file as the delete of another tree that loaded the same payload.
+A tree sync that loads a upatch, or finds the payload it adds already
+loaded, records the tree's ID on the upatch's archive in the xattr
+``security.bpf.shirudo.tree``, which the seal keeps from root
+(``SealXattr``). An unload of a upatch whose archive records a tree goes
+on only when the node's tree sync applies a delete and the tree ID it
+holds is the recorded one; ``shirudo upatch unload`` by hand, a ``bpm``
+package removal and the delete of another tree are refused
+``tree_bound``. A tree add of a payload another tree loaded is refused
+``already_loaded``, and a load by hand or a ``bpm`` install over the
+archive of a upatch a tree loaded is refused ``tree_bound``: it would
+write the archive anew without the record.
+
+The pins live in ``/run`` and the archive with its record on the state
+disk, from which boot restore loads the upatch again. A restore that
+does not find a uprobe target of a tree's upatch as built (R21) leaves
+the upatch out of that boot but does not remove its archive: it renames
+it to ``<name>.upatch.held``, a rename that keeps the inode and the
+record. Every ``bpm tree sync`` of that tree loads it again as the
+tree's add, a measured load that checks the uprobe targets as any load
+does, so the upatch never attaches to another build. The seal keeps
+root from removing or renaming the held archive, a load by hand from
+replacing it, and only the tree's delete removes it. No path names a
+file for this: a load, an unload, boot restore and the sync reach the
+archive, the held archive, the record on either and the tree's
+``state.json`` through directories they open below the state root init
+recorded, each on its parent's mount (R22). A mount over the archive
+directory or a file in it fails such a lookup with ``EXDEV`` instead of
+leading to another labeled inode, and a file counts as gone only when
+the sealed directory holds no entry of its name. A delete counts as
+applied only once the archive and the held archive are gone: one it
+cannot reach or remove, under a mount or otherwise, refuses the delete
+and the next sync applies it again, which is root withholding a delete
+(R8). The tree's ``state.json`` records each upatch its applied adds
+hold, with the payload, in the same write that moves the cursor, and a
+sync loads a held archive again only for an add the state holds with
+that payload. The write that applies a delete drops its add, so once a
+delete is applied nothing loads its upatch again. Boot restore marks a
+held archive as not restored at every boot, and status reports it
+under ``BinariesCovered`` until the tree's sync loads it. Across reboots
+the record and the tree's state are only as good as the state disk,
+which root can swap or write offline (R19).
+
 The Lua decoders that map export runs with runtime authority ride in a
 signed section too. Export reads them from the archived artifact only
 when its bytes hash to the payload digest on the pin directory, so a
@@ -1090,18 +1163,22 @@ test makes the two differ, which takes runtime authority.
 
 :Adversary: ADV-B, root on the target without the signing key
 :Enforced at: ``lsm/bpf_prog_load``, ``lsm/inode_setxattr``,
-   ``lsm/inode_removexattr``
+   ``lsm/inode_removexattr``; the seal's inode hooks for the tree
+   binding
 :Refusal: the kernel's signature error for a modified loader;
-   ``payload_mismatch`` and ``parser_rejected`` from ``shirudo upatch``
-:Counters: ``PinXattr`` for a forged payload binding; none for a
-   modified loader, which the kernel refuses first
-:Tests: ``t2002``, ``t3104``, ``t6117``, ``t6138``
+   ``payload_mismatch``, ``tree_bound`` and ``parser_rejected`` from
+   ``shirudo upatch``
+:Counters: ``PinXattr`` for a forged payload binding, ``SealXattr`` for
+   a forged tree binding; none for a modified loader, which the kernel
+   refuses first
+:Tests: ``t2002``, ``t3104``, ``t6117``, ``t6138``, ``t7125``,
+   ``t7126``
 :Proofs: ``upatch-header``, ``upatch-signed-sections``,
    ``upatch-signed-name``, ``upatch-name``, ``upatch-prog-specs``,
    ``upatch-prog-uprobes``, ``upatch-uprobe-targets``,
    ``upatch-prog-kprobes``, ``upatch-decoders``,
    ``upatch-policy-labels``
-:Residual: R1, R16
+:Residual: R1, R16, R19, R21
 
 .. _tm-t5:
 
@@ -1340,7 +1417,9 @@ through the sealed segments by digest, each signed and naming the one
 before it, up to a limit of 65,536 operations, or 1,048,576 for a node
 that has processed none, so a registry can neither splice another
 history in nor keep a node walking without end. A delete applies
-the signed unload directive whose name equals the operation's id. An
+the signed unload directive whose name equals the operation's id, to a
+upatch no tree loaded or one the archive of which records the node's
+tree ID (T4). An
 operation's ``fixes``, which the backend reads and the operation digest
 does not cover, the target's parser skips: a malformed one cannot make
 it refuse a publication.
@@ -1364,7 +1443,7 @@ environment of the bpm units selects parts of the transport (U3).
 :Counters: none
 :Tests: ``t7005``, ``t7008``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
    ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7111``, ``t7117``,
-   ``t7118``, ``t7119``, ``t8005``
+   ``t7118``, ``t7119``, ``t7125``, ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
    ``bpm-oci-descriptor``, ``bpm-semver-model``, ``Shirudo.SemVer``,
@@ -1632,6 +1711,13 @@ descriptor. A process whose executable is not on the runtime image
 therefore neither reads nor drains the maps, and reads the identity
 only through a runtime command such as ``shirudo status``.
 
+A signed loader, or the test-run program of a load, runs its ``bpf()``
+calls in kernel context, in the shirudo task that ``lsm/bpf_map``
+admits. Of the routes to a descriptor, ``bpf_sys_bpf()`` offers it only
+``BPF_MAP_GET_FD_BY_ID``, and ``lsm/bpf`` refuses that command from
+kernel context (``ObjGet``). A upatch, an imported one included, opens
+no map by id, shirudo's policy maps among them.
+
 The boundary is the command interface: root can run the runtime binary,
 and an export by ``shirudo upatch map`` drains a serializer unless
 ``--peek`` is given (R2).
@@ -1642,7 +1728,7 @@ and an export by ``shirudo upatch map`` drains a serializer unless
 :Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open``
 :Refusal: ``EACCES`` from ``bpf()`` and from opening a pin
 :Counters: ``ObjGet``, ``MapFdWrite``, ``MapWrite``, ``ProgRun``
-:Tests: ``t6107``, ``t6108``, ``t6109``, ``t6110``
+:Tests: ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
 :Residual: R2
 
 T14 Substituting the TPM
@@ -1761,19 +1847,53 @@ R1 Unload runs in userspace, and directives are reusable
    The kernel's ``bpf_sys_bpf()`` cannot detach a link or remove a pin,
    so a signed unload directive authorizes and shirudo removes the pins
    in userspace. The directive's target name and expected payload are
-   signed, so root cannot aim it at another upatch. Root keeps the
-   moment: every directive ever published is root's to apply at any
-   time. A directive is not bound to the signer of the load either. Any
-   key in the ``.bpf`` keyring that signed a directive with the right
-   name and payload digest, both visible in ``shirudo status`` and the
-   eventlog, unloads the upatch. Two paths unload without a directive,
-   both on the word of a signed config: a revocation purges what the
-   revoked key signed, and a config whose ``upatch-tree.conf`` names
-   another tree by ``tree_id`` makes the target leave its tree, which
-   unloads what that tree loaded (``t7118``). Detection: every
-   application is an unload event in the register, with the reason
-   ``key_revoke`` or ``tree_leave`` when no directive was applied, and a
-   leave adds a ``tree_leave`` event. Mitigation: D5.
+   signed, so root cannot aim it at another upatch. A directive is bound
+   neither to the signer of the load nor to a tree. For a upatch no tree
+   loaded, root keeps the moment: every directive ever published is
+   root's to apply at any time, and any key in the ``.bpf`` keyring that
+   signed a directive with the right name and payload digest, both
+   visible in ``shirudo status`` and the eventlog, unloads it. A upatch a
+   tree loaded is unloaded by a directive only as a delete of a tree with
+   that tree's ID, applied by the node's own tree sync (T4), so root
+   keeps the moment of those deletes, as of every operation a registry
+   withholds (R8).
+   It cannot have one count as applied while the upatch's archive
+   stays, nor bring the upatch back once one is: the delete reaches the
+   archive and the tree's state through directories that refuse a mount
+   on the way (R22), and the state drops the add in the write that
+   applies the delete. Two paths unload without a directive, both on the
+   word of a signed config: a revocation purges what the revoked key
+   signed, and a config whose ``upatch-tree.conf`` names another tree by
+   ``tree_id`` makes the target leave its tree, which unloads what that
+   tree loaded (``t7118``). Two exceptions take it off without either: a
+   reboot onto a state disk root changed (R19), and a reboot onto a
+   uprobe target root replaced, which leaves it out until the build is
+   back and the tree's next sync loads it again (R21).
+   The tree ID is all that tells two trees apart, and it is one
+   setting for the whole installation (``upatch-tree.conf``). A tree
+   and a copy forked from it under the same ID share their history up
+   to the fork, and a sync accepts the publications of either until the
+   node has processed an operation of one past the fork that the other
+   does not hold (T7). This holds in both directions: root on the
+   source can serve it the clone's publication, and root on the clone
+   the source's. The tenant can bring it about. A control plane that
+   gives a clone the upatch policies of its own size publishes the
+   clone's deletes right after the operations it replays, under the
+   source's ID; root on the source serves that publication from a
+   registry of its own and drops what the clone left out. The window
+   stays open until each side processes an operation of its own past
+   the fork, which for a source happens only when its policies change,
+   and every node made from a shared snapshot or prebuild shares it.
+   Neither the node nor shirudo can tell a copy of a disk from its
+   source: both hold the same sealed state. Closing it takes a tree ID
+   for each node that root cannot change and a signed rebind for a
+   clone, `spin-stack/shirudo#79
+   <https://github.com/spin-stack/shirudo/issues/79>`__. Detection:
+   every application is an unload event in the register, with the
+   reason ``key_revoke`` or ``tree_leave`` when no directive was
+   applied, a leave adds a ``tree_leave`` event, and every tree
+   operation applied a ``tree_op`` event with its sequence number and
+   digest. Mitigation: D5.
 
 R2 The command interface of the runtime binary is the boundary
    Root can run any command of the runtime binary. It can load any
@@ -2058,16 +2178,17 @@ R17 Telemetry has no proof of origin
 
 R18 BPF outside the gates
    ``lsm/bpf`` and ``lsm/bpf_prog_load`` admit every call whose
-   ``kernel`` argument is set. That includes in-kernel light skeletons
+   ``kernel`` argument is set, but for ``BPF_MAP_GET_FD_BY_ID``
+   (T13). That includes in-kernel light skeletons
    loaded through ``kern_sys_bpf()``, such as the ``bpf_preload`` module,
    which a signed module can bring in (A4). Classic BPF, for seccomp
    filters and ``SO_ATTACH_FILTER``, does not use ``bpf()``. Program
-   descriptors other than XDP stay open to root, and the attach paths outside
-   ``bpf()`` that take one, socket options and netlink among them,
-   accept only program types those paths support. The operator's build
-   refuses sections of those types except XDP, whose descriptors
-   ``lsm/bpf_prog`` guards; the kernel does not refuse these types in a
-   signed loader.
+   descriptors other than XDP and tc stay open to root, and the attach
+   paths outside ``bpf()`` that take one, socket options and netlink
+   among them, accept only program types those paths support. The
+   operator's build refuses sections of those types except XDP and tcx,
+   whose descriptors ``lsm/bpf_prog`` guards; the kernel does not refuse
+   these types in a signed loader.
 
 R19 Raw device and offline writes bypass the seal
    The seal guards file operations. A write to the block device under
@@ -2097,9 +2218,12 @@ R21 upatches can be neutralized by changing their targets
    ``uprobe``, ``uretprobe``, ``uprobe.multi`` or ``uretprobe.multi``
    target names with a new inode. The next boot restore probes the
    file the path names then. When that file is gone or has another
-   build ID, the restore leaves the upatch out and removes its archive
-   instead of failing ``init``, which would lock the host out of every
-   command for a file root can replace at will. A reboot onto a
+   build ID, the restore leaves the upatch out instead of failing
+   ``init``, which would lock the host out of every command for a file
+   root can replace at will, and removes its archive. The archive of a
+   upatch a tree loaded is held instead (T4): the tree's sync loads it
+   again once the file is the build again, and the upatch is out only
+   until then. A reboot onto a
    replaced binary therefore takes the upatch off the target, and
    nothing on the target refuses it: the ``init`` event's set, the
    keepalive's digest and count of the loaded upatches and the evidence
@@ -2125,8 +2249,9 @@ R21 upatches can be neutralized by changing their targets
    a debugfs write, which ``bpf2``'s lockdown refuses (A4). The module
    and debugfs cases are readings of the kernel source and are not
    tested; ``t5108`` replaces a probed binary, ``t3122`` reads the
-   condition and ``t5109`` reboots with one probed binary gone and
-   another replaced by another build.
+   condition, ``t5109`` reboots with one probed binary gone and
+   another replaced by another build, and ``t7126`` reboots a tree's
+   upatch onto another build and has the tree's sync load it again.
 
    XDP coverage is reconciled, not continuous. A device added after load
    runs without the upatch until ``upatch reconcile`` next runs, and is
@@ -2150,12 +2275,18 @@ R21 upatches can be neutralized by changing their targets
    lookup would otherwise stop ``init``, so it sits out with a warning
    and ``status`` lists it as ``not classified`` under every XDP
    upatch. A veth end moved to another namespace
-   keeps its link, so a pair can hold two attachments, one of them running
-   in that namespace. Reconcile adds no register event: TPM evidence covers
+   keeps its XDP or tcx link, so a pair can hold two attachments, one of
+   them running in that namespace. Reconcile adds no register event: TPM evidence covers
    the signed class mask and loaded artifact, not the device inventory or
    which devices are covered. ``t3111`` and ``t3112`` exercise selection,
-   reconcile and unload; driver behavior across a namespace move is
-   tested only for veth.
+   reconcile and unload, ``t3123`` the same for tcx, a move to another
+   namespace and back included; driver behavior
+   across a namespace move is tested only for veth. tcx coverage is
+   reconciled the same way, but a tcx program is never kept off a device:
+   its chain takes any number of programs, so a device stays uncovered
+   only until reconcile runs, while root stops it, or while the kernel
+   refuses to list its chain, which ``status`` names under
+   ``XdpCovered``.
 
    Every XDP program is loaded with multi-buffer support and a selected
    device must report it. At boot restore one that does not fails
@@ -2211,7 +2342,21 @@ R22 Labeled inodes are interchangeable
    another (``t7115``, ``t7116``). BPM reads and replaces its package
    state file relative to the verified BPM directory as well. ``bpm tree
    sync`` still names the artifact it checks and then loads by its path
-   in the cache.
+   in the cache. What keeps a tree's upatch until that tree's delete
+   (T4) is looked up the same way: a load writes the archive and its
+   tree record, an unload reads and removes the archive and the held
+   archive, boot restore holds an archive and marks a held one, and
+   ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json`` and
+   loads a held archive again, each relative to directories opened below
+   the verified state root that reject a mount crossing. A mount over
+   the archive directory, over a file in it or over the held archive
+   then fails the lookup with ``EXDEV``, and an entry counts as gone
+   only when the sealed directory holds none of its name (``t7126``).
+   Some reads of the archive directory still go by path: boot restore's
+   scan of the archives, ``shirudo upatch list``, the archive count in
+   ``status``, a revocation purge and a Java agent's jar, and of the
+   tree's files ``pending.json``, ``tree-eventlog``, ``outcomes``, the
+   status files and the artifact cache.
 
 R23 Policy labels follow the inode
    A policy label is an xattr of the executable's inode, applied at
@@ -2363,6 +2508,17 @@ R29 Tree sync takes an answer from the network with runtime authority
    nothing of the answer to the target's state: the tree ID a target
    records is the one of the signed publication. Detection: the
    ``assignment_`` phases of a failed sync in the journal.
+
+R30 Root decides which devices a cgroup opens
+   Root, or a privileged container, which holds ``CAP_BPF`` and
+   ``CAP_NET_ADMIN`` in the initial user namespace, can load a cgroup
+   device filter and attach it to any cgroup, shirudo's units' among
+   them, or detach another's. A filter refuses; it cannot grant what
+   the kernel's other checks refuse, read memory or leave a trace, so
+   the effect is a denial of service, such as refusing ``/dev/tpmrm0`` to
+   ``shirudo``, or a container or unit left without its device rules,
+   which is root against that container. Detection: ``bpftool cgroup
+   tree``; none from shirudo.
 
 Threats to resolve
 ------------------
