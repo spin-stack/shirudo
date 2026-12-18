@@ -1,41 +1,40 @@
 ---
 name: sync-upstream
-description: Brings the fork spin-stack/shirudo up to shirudo-dev/shirudo's main, rebases its patch/* branches, rebuilds and publishes spinbox, and moves spin-stack/machine to it. Use when asked to sync with upstream, to update or rebase the patch branches, to regenerate spinbox, or to take a new shirudo into machine.
+description: Brings the fork spin-stack/shirudo up to shirudo-dev/shirudo's main by merging it into spinbox, checks and publishes the result, and follows it into spin-stack/machine. Use when asked to sync with upstream, to update spinbox, or to take a new shirudo into machine.
 ---
 
 # Sync with upstream
 
 `.github/spin/sync.sh` does the mechanical part and says what stopped
 it. This page is the part it cannot do: what to review, and what comes
-after it. Its header and the one of `stack.sh` describe the branches.
+after it.
 
-Run it from a checkout of `spinbox` or `patch/fork`. It works in its own
-clone, `~/.cache/spin-sync/shirudo`, so no checkout changes.
+Run it from a checkout of `spinbox`. It works in its own clone,
+`~/.cache/spin-sync/shirudo`, so no checkout changes. Sync often: the
+conflicts grow with the commits upstream brings at once.
 
 ## Steps
 
-1. `sh .github/spin/sync.sh status` lists the files each branch and
+1. `sh .github/spin/sync.sh status` lists the files the fork and
    upstream both changed. It refuses when the fork's `main` holds a
-   commit of its own: move that commit to its area's branch first, and
-   ask the owner before `main` is moved back.
-2. `sh .github/spin/sync.sh rebase`. At a conflict, read the upstream
-   commit before resolving (`git log -p origin/main..refs/sync/upstream --
-   <file>`), continue the rebase in the clone, and run it again.
-3. Review what it lists as changed, dropped or added. A dropped commit
-   must be one upstream took. Then go through "What a clean merge hides".
-4. Commit each adaptation on the `sync/<area>` branch it belongs to, as
-   the `commits` skill says, and run `rebase` again. Run `check-style.sh`
-   on those commits and the proofs they reach (the `proofs` skill):
-   `check` does neither, since the branches hold published commits whose
-   trailers checkpatch refuses.
+   commit of its own: bring that commit to `spinbox` first, and ask the
+   owner before `main` is moved back.
+2. `sh .github/spin/sync.sh merge`. At a conflict, read the upstream
+   commit before resolving (`git log -p origin/spinbox..refs/sync/upstream --
+   <file>`), commit the merge in the clone, and run it again.
+3. A change upstream took from the fork is in both: keep upstream's form.
+   Then go through "What a clean merge hides".
+4. Commit each adaptation on `sync`, on top of the merge, as the `commits`
+   skill says. Run `check-style.sh` and `build-commits.sh` on those commits
+   and the proofs they reach (the `proofs` skill): `check` does not.
 5. `sh .github/spin/sync.sh check` runs shirudo-ci's jobs in its image
    here and the CI suite, with the VM tiers, on GitHub. A job that passed
    is not run again on the same commit.
 6. Test the checked commit in machine, as below, before publishing.
-7. `sh .github/spin/sync.sh publish` moves `main`, every `patch/*` and
-   `spinbox` in one atomic push. It rewrites shared branches: it needs
-   the owner's word for this sync. Never change or disable a ruleset to
-   get it through; report the refusal.
+7. `sh .github/spin/sync.sh publish` moves `main` and `spinbox` forward in
+   one atomic push. It needs the owner's word for this sync, since machine
+   takes what it publishes. Never change or disable a ruleset to get it
+   through; report the refusal.
 
 ## What a clean merge hides
 
@@ -61,20 +60,21 @@ something at run time:
 In spin-stack/machine, in a worktree of its own, following its
 `AGENTS.md`:
 
-1. After publish, `task dev -- bump shirudo` pins `spinbox`'s commit and
-   compares the kernel patches. Before it, set `pin:` of shirudo in
-   `versions.yaml` to the commit `check` pushed as `sync/spinbox`, and do
-   not commit that.
-2. Build shirudo and run `boot:shirudo`.
-3. Run `boot:shirudo-upgrade`: a machine the newest release installed, its
-   upatches archived, boots on the new build. A fresh root cannot show a
-   broken upgrade. compat runs both on the pull request.
-4. Open the pull request, get it green and merge it. A release of machine
-   is a deployment: leave it to the owner.
+1. Before publish, set `pin:` of shirudo in `versions.yaml` to the commit
+   `check` pushed as `sync/spinbox`, and do not commit that. Build shirudo
+   and run `boot:shirudo` and `boot:shirudo-upgrade`: a machine the newest
+   release installed, its upatches archived, boots on the new build. A
+   fresh root cannot show a broken upgrade.
+2. After publish, machine's `refresh.yml` proposes the new commit within
+   the hour (`gh workflow run refresh.yml -R spin-stack/machine` does it
+   now), and the pull request merges itself once its checks pass. One it
+   leaves open has a kernel patch that moved or a check that failed:
+   finish it and merge it.
+3. A release of machine is a deployment: leave it to the owner.
 
 ## Report
 
-Say which commit of upstream the fork is on, the commits dropped and
-adapted, what `check` and the machine boots showed, the proofs that did
+Say which commit of upstream the fork is on, the conflicts resolved and
+the adaptations, what `check` and the machine boots showed, the proofs that did
 not run or finish, and anything already published that the new version
 refuses.
