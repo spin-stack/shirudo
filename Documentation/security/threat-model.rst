@@ -1630,7 +1630,13 @@ TPM replies, including the extension acknowledgments and NV, PCR and
 clock readbacks, are authenticated. A device that forwards the key
 creation but suppresses an extension cannot produce a valid success
 response or fabricate the readback. Session failures are not retried as
-measurements.
+measurements. A connection keeps the name of an NV index that its
+session read returned. A command on an index whose name has since
+changed fails its session HMAC, and a register extension also fails the
+cpHash the NV writer signed; a public area read that fails this way
+looks the index up once more. An index redefined with an identical
+public area and written state has the same name, so the session does
+not tell the two apart.
 
 Initial enrollment trusts the authenticated initrd and the kernel TPM
 device it opens (A1, A6, A8). An unreadable frozen identity, a missing pin
