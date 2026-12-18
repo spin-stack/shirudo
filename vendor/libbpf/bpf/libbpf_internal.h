@@ -728,6 +728,9 @@ int bpf_core_add_cands(struct bpf_core_cand *local_cand,
 		       const char *targ_btf_name,
 		       int targ_start_id,
 		       struct bpf_core_cand_list *cands);
+int bpf_core_add_cands_all(const struct bpf_core_cand *local_cands, size_t cnt,
+			   const struct btf *targ_btf, const char *targ_btf_name,
+			   int targ_start_id, struct bpf_core_cand_list *cands);
 void bpf_core_free_cands(struct bpf_core_cand_list *cands);
 
 struct usdt_manager *usdt_manager_new(struct bpf_object *obj);
