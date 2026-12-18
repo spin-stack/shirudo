@@ -24,7 +24,7 @@ BODY_KEYS = [
     "base_root", "projection_root", "mask", "set_sha256", "count", "not_ok",
 ]
 CANONICAL_KEYS = ["seq", "op", "id", "selector", "artifact"]
-TAMPER_COUNTERS = 43
+TAMPER_COUNTERS = 44
 INTEGRITY_COUNTERS = 22
 ALL_OK = 0x5555
 
@@ -52,9 +52,9 @@ MASKS = [
 
 # The body the example pages print for node A after release 1.1.0: six
 # conditions and no image keys.
-PAGE_BODY_LEN = 802
+PAGE_BODY_LEN = 804
 PAGE_BODY_SHA256 = \
-    "2e2a4ae6919b10ab71ac0f11857dadca0eb1dcc2f6c280c0c70f1a72fbf5ce59"
+    "4aa4a29e196d4ec9196ae349a39507e2f270e763565693d28788c36a6fbe3c42"
 PAGE_COND = 0x555
 
 VERSION_ID = "d6d918ad22ff597579e6678bef75adca84d30f9661e0b7bbdbf534eebc138c1f"

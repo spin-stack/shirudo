@@ -121,20 +121,37 @@ file but itself, and the flag in its memory means a probe on it.
 Policy bits
 -----------
 
-An executable may carry ``security.bpf.shirudo.policy``, an 8-byte native
-``__u64`` bitset. During exec, ``bprm_check_security`` ORs the bitsets
-from the original file and each interpreter into a task-local candidate
-in ``shirudo_task_policy``. ``bprm_committed_creds`` commits that value only after
-exec succeeds. The candidate starts with the task's committed bits, so
+Policy state is kept per slot, one for each signer whose scope names a
+``policy`` line and slot 0 for the keys without a scope
+(:ref:`signer-scope`). A load binds the task and socket storage maps of
+its signer's slot, so one signer's program reads and writes its own
+task and socket bits and never another's. Only the seal reaches every slot, through
+``shirudo_task_slots`` and ``shirudo_sock_slots``.
+
+An executable may carry ``security.bpf.shirudo.policy``, an array of
+native ``__u64`` bitsets, one per slot from slot 0 on; an 8-byte value
+holds slot 0 alone. During exec, ``bprm_check_security`` ORs each slot's
+bitset from the original file and each interpreter into a task-local
+candidate in that slot's task storage map. A slot that has no maps this
+boot is passed over: no load binds it. ``bprm_committed_creds`` commits
+those values only after exec succeeds. The candidate starts with the task's committed bits, so
 policy accumulates across execs as well as interpreter handlers. A failed
 exec leaves the committed value unchanged. A fork or clone inherits the
-committed bits. The xattr remains on the inode. Only a task with runtime
-authority may set, update or remove it. An absent policy or a file system
+committed bits. The xattr remains on the inode. Through the xattr
+calls only a task with runtime authority may set, update or remove it.
+``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` and
+``bpf_inode_init_xattr()`` skip those hooks, so ``lsm/bpf_prog_load``
+refuses every program that calls them once the seal has loaded
+(``LoadLabelKfunc``). An absent policy or a file system
 without xattrs contributes zero bits; invalid lengths and other read
 errors refuse the exec.
 
-``socket_post_create`` snapshots a task's committed bits into
-``shirudo_sock_policy`` when it creates a socket. A socket with no policy
+The seal keeps, in task storage no upatch binds, the slots that hold
+bits for each task, and the five hooks visit those slots alone. A task
+without policy bits costs each hook one lookup.
+
+``socket_post_create`` snapshots a task's committed bits of each slot
+into that slot's socket storage map when it creates a socket. A socket with no policy
 uses no storage and reads as zero. If nonzero policy storage cannot be
 allocated, socket creation fails. The map uses ``BPF_F_CLONE`` so an
 accepted socket inherits the listener's snapshot, even when the task

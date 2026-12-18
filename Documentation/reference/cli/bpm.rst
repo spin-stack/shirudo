@@ -44,8 +44,14 @@ Usage
    shirudo bpm push <file.bee> oci://<registry>/<repository>
                     [--keys-dir <dir> | --index-cert <cert.der> --index-key <signing_key.pem>]
                     [--new-index]
+   shirudo bpm import oci://<registry>/<repository>:<version>
+                      --package-digest sha256:<manifest>
+                      --index-cert <cert.der> --signer-cert <cert.der>
+                      -o <file.bee> [--keys-dir <dir>] [--key-fd <n>]
+                      [--report <path>]
+   shirudo bpm index list oci://<registry>/<namespace> --index-cert <cert.der>
    shirudo bpm build [<context>] --version <version> [--file <file.bee>]
-                     [--keys-dir <dir>] [--vmlinux <vmlinux.h>]
+                     [--keys-dir <dir>] [--key-fd <n>] [--vmlinux <vmlinux.h>]
                      [--rodata-input <name>=<path>]...
                      [--sysroot <dir>] [--uprobe-file <path>=<file>]...
    shirudo bpm install <source>/<name>[@<version>]
@@ -102,7 +108,7 @@ Usage
      - any host
      - no
      - no
-   * - ``push``, ``build``
+   * - ``push``, ``build``, ``import``, ``index list``
      - operator host, helper
      - no
      - no
@@ -123,7 +129,8 @@ and ``bpm tree`` show them only where the helper resolves. Every host
 takes their names, and without the helper they fail with 127.
 
 Subcommand names may be abbreviated at every level, from ``bpm`` to
-``bpm config register`` (see :doc:`shirudo`).
+``bpm config register`` (see :doc:`shirudo`), but for the word after
+``index``.
 
 config register
 ---------------
@@ -200,7 +207,12 @@ tree sync
 ``/etc/shirudo/bpm/upatch-tree.conf`` without one, names (``endpoint``
 and ``reference``), or the one a tree service names when the file's
 ``endpoint`` is ``shirudo://``. Without that file it exits with 0 at
-once, without reading its options.
+once, without reading its options. It exits with 0 as well, and
+applies nothing, when the registry answers 404 for the manifest at the
+reference, or for a layer that manifest names, and the node has no
+``state.json``: the tree has not published yet, as ``tree append``
+takes it, and there is nothing to apply. With ``state.json``, the node
+was shown a publication there, and either 404 fails the sync.
 
 #. It finishes a leave that an earlier sync recorded in
    ``/var/lib/shirudo/bpm/tree-leaving.json`` and did not finish, also
@@ -351,6 +363,10 @@ package as the next operations of the signed tree at
    * - ``--key``, ``--cert``
      - from the keys directory
      - Signing key and certificate.
+   * - ``--key-fd``
+     - none
+     - The signing key, read from the inherited descriptor ``<n>`` as
+       :doc:`build` describes. Not with ``--key``.
    * - ``--previous-cert``
      - the signing certificate
      - Certificate that verifies the existing publication. Use the old
@@ -649,6 +665,86 @@ be told from one that never had any, and the index signed then would
 leave out every package listed before. Pass ``--new-index`` for the first
 package of a namespace alone.
 
+import
+------
+
+``import`` takes a package another publisher pushed, checks it against
+that publisher's signed index and certificate, and signs its upatches
+again with your key, so that a target that trusts only your key loads
+them. Each upatch keeps its loader and data, and so the payload sha256
+the publisher signed. It runs as a normal user and changes nothing in
+the registry. In order, it:
+
+#. Fetches ``<namespace>/bpm-index:stable`` of the reference, refuses it
+   unless ``--index-cert`` signed it, and takes the entry of the
+   repository and version. The entry's ``manifest_digest`` must be
+   ``--package-digest``.
+#. Fetches the manifest by that digest and the package layer the entry
+   pins, of its ``package_digest`` and ``package_size``.
+#. Refuses the package unless its name and version are the entry's and
+   its ``cert.der`` has the public key of ``--signer-cert``, then
+   verifies every ``upatches/<x>.upatch`` and ``upatches/<x>.unload.upatch``
+   against that certificate. Each load needs its unload directive beside
+   it, and the other way round. A load must carry a signed name, its
+   header must name it as the signed one does, since a target refuses a
+   load whose two names differ, and no two loads of the package may
+   carry one name. It reads the helpers and kfuncs the programs of each
+   load call, and refuses a load that calls a helper this
+   ``shirudo-build`` has no name for or a kfunc that its loader looks
+   up by no name.
+#. Signs each load again with the key on ``--key-fd`` or the key of
+   ``--keys-dir``, else
+   ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``, and signs a new
+   unload directive for the name and payload of each, as read from the
+   bytes that were verified. It replaces
+   ``cert.der`` with that key's certificate and the publisher's
+   fingerprint in ``build-environment.json`` with its fingerprint. Every
+   other member is copied as it is.
+#. Writes the package to ``-o`` and, with ``--report``, the JSON report
+   of :ref:`bpm-import-report` to that path, or to standard output for
+   ``-``. Without ``--report`` it prints the path of the package. A
+   ``--report`` that names the file ``-o`` names, under any spelling of
+   its directory, is a usage error.
+
+Nothing is signed until every check has passed, and a refused import
+writes neither the package nor the report. A refusal exits with 1: an
+index the certificate did not sign or without its signature, an index
+that does not list the reference or pins another manifest, a manifest,
+package or upatch that does not match the index or the certificates,
+and a package whose archive holds a member other than a file or a
+directory, a path out of the package, two members on one path or more
+than a package holds. Every member is read before the package is
+extracted. Any other failure exits with 3: a registry out of reach,
+one that answers with an error or has no index at the namespace, a file
+or key that cannot be read, and a system call that fails. The keys you
+import with are yours to choose: a key of their own keeps imported
+upatches apart from the ones you build. The policy state of a upatch
+with policy labels belongs to the policy slot of the key that signed
+it, so give each publisher a key whose scope names a slot of its own
+(:ref:`signer-scope`). Options take the value as the
+next argument or after ``=``.
+
+index list
+----------
+
+``index list`` prints what a publisher's signed index lists, so that you
+can choose the version and the ``--package-digest`` of an ``import``
+before you run it. It fetches ``<namespace>/bpm-index:stable`` of
+``oci://<registry>/<namespace>`` and refuses it unless ``--index-cert``
+signed it, as the first step of ``import`` does. It takes no key, runs
+as a normal user and writes nothing, to the registry or to a file. It
+reads the registry variables that ``import`` reads.
+
+It prints one JSON object and a newline, the listing of
+:ref:`bpm-index-listing`. A failure prints nothing on standard output
+and ``bpm index list: <error>`` on standard error, after a message that
+names it. A refusal exits with 1: ``the published repository index is
+not signed by <certificate>`` for an index another key signed, and
+``<registry>/<namespace>/bpm-index:stable does not hold one index
+document and one signature`` for a manifest without the signature
+layer. Any other failure exits with 3, among them ``does not exist``
+for a namespace without an index.
+
 build
 -----
 
@@ -659,6 +755,10 @@ build
   ``<context>`` defaulting to the current directory.
 - The keys directory is ``--keys-dir`` (a leading ``~`` is expanded), else
   ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``.
+- ``--key-fd <n>`` reads the signing key in PEM from the inherited
+  descriptor ``<n>``, as :doc:`build` describes, and the keys directory
+  then gives the certificate alone, so a signer that holds its key in
+  memory writes no key file.
 - ``vmlinux.h`` is ``--vmlinux``, else ``./vmlinux.h`` or
   ``./vendor/linux/vmlinux.h`` in the current directory, else the search
   of :doc:`build` in the Beefile's directory.
@@ -729,7 +829,9 @@ an entry without the seal label stops it too.
 
 ``install``, ``upgrade`` and ``uninstall`` finish a pending package
 change under the BPM lock before starting another. A stop during
-download or extraction discards the incomplete version on retry.
+download or extraction discards the incomplete version on retry, and so
+does a refused install, along with the package's directory when no other
+version is in it.
 Before changing the loaded set, BPM records which version it is about
 to unload or load. The next command resumes that phase with the files
 already on disk. If applying an install or upgrade fails, BPM records the
@@ -787,12 +889,18 @@ Exit status
        register add`` or ``remove`` and ``key add`` on a target with a
        config image, ``config register add`` for a certificate it
        refuses, and ``config register remove`` for a source that is not
-       registered.
+       registered. For ``import`` and ``index list``, only a refusal of
+       what the registry serves.
    * - 2
      - A usage error, printed as ``bpm <subcommand>: <what is wrong>``:
        an unknown subcommand, action or option, an option given twice, a
        value missing, empty or out of range, or an argument missing or
        one too many.
+   * - 3
+     - ``import`` or ``index list`` failed for another reason than a
+       refusal: the registry is out of reach, answers with an error or
+       has no index at the namespace, or a file, the key or a system
+       call fails.
    * - 127
      - A helper subcommand cannot execute ``shirudo-build``.
 
@@ -855,6 +963,21 @@ Print every segment of that tree, oldest first:
 .. code-block:: console
 
    operator$ shirudo bpm tree show oci://quay.io/example/tree --cert ~/shirudo-keys/cert.der --walk
+
+Import version 1.0.0 of a package another publisher pushed, verified
+against that publisher's index and signing certificates, and sign it
+with your key:
+
+.. code-block:: console
+
+   operator$ shirudo bpm import oci://quay.io/vendor/kernel-obs:1.0.0 --package-digest sha256:<manifest> --index-cert vendor-index.der --signer-cert vendor.der --keys-dir ~/shirudo-keys -o kernel-obs-1.0.0.bee --report kernel-obs.json
+
+List the packages that publisher's index holds, with the manifest digest
+of each, before you import one:
+
+.. code-block:: console
+
+   operator$ shirudo bpm index list oci://quay.io/vendor --index-cert vendor-index.der
 
 Print the fingerprint of the certificate a package carries:
 

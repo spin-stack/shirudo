@@ -78,7 +78,14 @@ struct task_policy {
 BUILD_BUG_ON(sizeof(struct device_authority) != 48);
 BUILD_BUG_ON(sizeof(struct task_authority) != 8);
 BUILD_BUG_ON(sizeof(struct identity) != 344);
+/* The value of policy.h's shirudo_policy_slot. */
+struct policy_slot {
+	__u32	slot;
+	__u32	bound;
+};
+
 BUILD_BUG_ON(sizeof(struct task_policy) != 16);
+BUILD_BUG_ON(sizeof(struct policy_slot) != 8);
 
 /* The bpffs mount init made, which the unmount guard keeps mounted. */
 struct mount_record {
@@ -131,6 +138,40 @@ bool guard_name_matches(const char *name, const char *full);
  */
 int guard_map_check(int fd, const struct guard_map *expected, __u32 *id);
 
+/*
+ * The maps init makes for slot 0 and each policy slot the config image
+ * names, which a load of a upatch with policy labels binds in place of
+ * the ones policy.h declares: the slot's task and socket storage, and
+ * its number, which programs can only read. Each name and pin of the
+ * table takes "_<slot>".
+ */
+enum policy_slot_map {
+	POLICY_SLOT_TASK,
+	POLICY_SLOT_SOCKET,
+	POLICY_SLOT_ID,
+	POLICY_SLOT_MAPS,
+};
+
+extern const struct guard_map policy_slot_maps[POLICY_SLOT_MAPS];
+
+/*
+ * The pin and the name of a map of slot. -EINVAL for no slot, -E2BIG
+ * when out is short.
+ */
+int policy_slot_pin(char *out, size_t size, __u32 slot,
+		    enum policy_slot_map map);
+int policy_slot_map_name(char *out, size_t size, __u32 slot,
+			 enum policy_slot_map map);
+
+/*
+ * The map of slot init pinned, checked against policy_slot_maps and, for
+ * POLICY_SLOT_ID, for slot as its bound value: -ENOENT for a slot
+ * without maps this boot, -EPROTO for a map of another shape or value,
+ * or the kernel's error. Never descriptor 0, which a loader's context
+ * takes for none.
+ */
+int policy_slot_map_open(__u32 slot, enum policy_slot_map map);
+
 /* 1 when enforcement is active, 0 before init, otherwise -errno. */
 int enforcement_active(void);
 
@@ -156,8 +197,9 @@ int identity_check_state_root(const struct identity *id, int fd);
  * The directory rel, its components separated by '/', below the state
  * root, open. With enforcement active the walk starts at
  * state_root_open() and takes each component on its parent's mount and
- * with its label, so a mount on the way is -EXDEV and -ENOENT means
- * the sealed directory holds no such entry; create makes a component
+ * with its label, so a mount on the way is -EXDEV, a state root that
+ * does not resolve is -ESTALE, and -ENOENT means the sealed directory
+ * holds no such entry; create makes a component
  * that is not there. Before enforcement, by its path.
  */
 int state_dir_open(const char *rel, bool create);

@@ -57,6 +57,7 @@ struct upatch {
 	__u32				signed_policy_labels_len;
 	__u32				signed_policy_map_idx;
 	__u32				signed_socket_policy_map_idx;
+	__u32				signed_slot_map_idx;
 	const __u8			*signed_type;	/* __le32 */
 	const __u8			*signed_jar;
 	__u32				signed_jar_len;
@@ -194,6 +195,14 @@ static inline bool kind_is_kprobe_multi(__u32 kind)
 	return kind == UPATCH_ATTACH_KPROBE_MULTI || kind == UPATCH_ATTACH_KRETPROBE_MULTI;
 }
 
+/* The kinds whose target the signed loader looks up in the kernel's BTF. */
+static inline bool kind_has_btf_target(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_FENTRY || kind == UPATCH_ATTACH_FEXIT ||
+	       kind == UPATCH_ATTACH_FMOD_RET || kind == UPATCH_ATTACH_LSM ||
+	       kind == UPATCH_ATTACH_TP_BTF;
+}
+
 static inline bool kind_is_tcx(__u32 kind)
 {
 	return kind == UPATCH_ATTACH_TCX_INGRESS || kind == UPATCH_ATTACH_TCX_EGRESS;
@@ -221,6 +230,9 @@ bool policy_path_valid(const char *path, size_t size);
  * pattern for name_glob_match(), else NULL: the path then names one file.
  */
 const char *policy_path_pattern(const char *path);
+
+/* The name of an attach kind as `upatch get` prints it, or "unknown". */
+const char *upatch_attach_kind_name(__u32 kind);
 
 /*
  * Whether the len bytes at sym can be one name of a kprobe multi target:
@@ -312,8 +324,9 @@ struct cert;
  * stays because another key signed it, UPATCH_PURGE_NO_ARCHIVE when the
  * name has none, UPATCH_PURGE_NO_SIGNER when it stays because no signer
  * can be read from it and nothing runs under its name, -errno on
- * failure. An -ENOENT is a failure like any other: the register lock or
- * a pin was not there.
+ * failure: -ESTALE when pins of another payload than the archive's run
+ * under the name, -EXDEV for a mount over the archives. An -ENOENT is a
+ * failure like any other: the register lock or a pin was not there.
  */
 #define UPATCH_PURGE_OTHER_SIGNER	2
 #define UPATCH_PURGE_NO_ARCHIVE		3
@@ -325,22 +338,24 @@ int upatch_purge(const char *name, const struct cert *signer,
  * Whether upatch_purge() could tell who signed the archive of name: 0,
  * UPATCH_PURGE_NO_ARCHIVE without an archive, -errno for one that does
  * not parse, is filed under another name than it signs or has no
- * signer, and when the register lock cannot be taken.
+ * signer, and when the register lock cannot be taken. It first undoes
+ * what a stopped load or unload left, as every upatch command does.
  */
 int upatch_purge_check(const char *name);
 
 /*
  * Detach, unpin and unarchive the upatch name of this type and payload
- * without a directive, because the node leaves the upatch tree that
- * loaded it: 1 when the unload was measured, 0 when the name holds
- * another payload or none, which the tree did not load, or only an
- * archive of this payload, which goes without an unload, -errno on
- * failure, as when what the name holds cannot be read. What this boot's
- * records do not cover is undone first, as a load and an unload do it,
- * so that a leave stopped between an unload's event and its detach does
- * not measure that unload twice.
+ * without a directive, because the node leaves the upatch tree with ID
+ * tree that loaded it: 1 when the unload was measured, 0 when the name
+ * holds another payload or none, or an archive that records another tree
+ * or none, which the tree did not load, or only an archive of this
+ * payload, which goes without an unload, -errno on failure, as when what
+ * the name holds cannot be read. What this boot's records do not cover
+ * is undone first, as a load and an unload do it, so that a leave
+ * stopped between an unload's event and its detach does not measure that
+ * unload twice.
  */
-int upatch_leave(const char *name, __u32 type,
+int upatch_leave(const char *tree, const char *name, __u32 type,
 		 const __u8 payload[UPATCH_PAYLOAD_HASH_LEN]);
 
 #endif /* SHIRUDO_UTIL_UPATCH_H */

@@ -47,6 +47,7 @@
 #include "util/paths.h"
 #include "util/seal.h"
 #include "util/upatch.h"
+#include "util/upatch_verify.h"
 
 static X509 *read_cert_der(const char *path)
 {
@@ -513,6 +514,7 @@ static void keyring_absent(const struct keys_anchor *a, key_serial_t ret,
 
 static const struct help_item keys_subcmds[] = {
 	{ "add", "add a vouched certificate to a keys directory (operator)" },
+	{ "cert", "write the certificate for a key held elsewhere (operator)" },
 	{ "revoke", "refused: a signed config image revokes a signer" },
 	{ "vouch", "sign a vouch for a certificate (operator)" },
 };
@@ -541,7 +543,8 @@ static const struct help keys_help = {
 		   "[--keys-dir <dir>]\n"
 		   "       shirudo keys revoke [<fingerprint>]\n"
 		   "       shirudo keys vouch <cert.der> [-o <file>] "
-		   "[--keys-dir <dir>]",
+		   "[--keys-dir <dir>]\n"
+		   "       shirudo keys cert <public-key.der> -o <cert.der>",
 	.summary = "Show the key material this host holds: the certificate "
 		   "and signing key of\nthe keys directory, the trusted set "
 		   "a target enrolls, and the .bpf and\n.dm-verity keyrings "
@@ -714,6 +717,12 @@ static int keys_add(int argc, const char **argv)
 		goto out;
 	}
 	hex_encode(by, 32, by_hex);
+	if (!keys_may_vouch(keys_member(&set, by))) {
+		pr_err("keys add: %s is vouched for by %s, whose scope allows no vouching",
+		       fp_hex, by_hex);
+		ret = -EKEYREJECTED;
+		goto out;
+	}
 	if (!strcmp(keys_dir, KEYS_DIR)) {
 		ret = check_voucher_live(&set, by);
 		if (ret) {
@@ -865,6 +874,25 @@ static int archive_upatch_name(const char *file, char name[UPATCH_NAME_MAX + 1])
 }
 
 /*
+ * The archives' file names, read from the archive directory below the
+ * sealed state root: a directory root mounts over it would hide what a
+ * revocation must purge. The count, 0 without the directory.
+ */
+static int archives_scan(struct dirent ***names)
+{
+	int dir, n;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir == -ENOENT ? 0 : dir;
+	n = scandirat(dir, ".", names, upatch_select, alphasort);
+	if (n < 0)
+		n = -errno;
+	close(dir);
+	return n;
+}
+
+/*
  * A revocation purges what its key signed, and cannot say what that is
  * while one archive names no signer. Unlinking a key and measuring it
  * are not undone, so every archive is checked before the first of them.
@@ -874,9 +902,12 @@ int keys_revoke_check(void)
 	struct dirent **names = NULL;
 	int n, i, ret = 0;
 
-	n = scandir(UPATCHES_DIR, &names, upatch_select, alphasort);
-	if (n < 0)
-		return errno == ENOENT ? 0 : -errno;
+	n = archives_scan(&names);
+	if (n < 0) {
+		pr_err("keys revoke: cannot list %s: %s; nothing revoked",
+		       UPATCHES_DIR, strerror(-n));
+		return n;
+	}
 	for (i = 0; i < n; i++) {
 		char name[UPATCH_NAME_MAX + 1];
 		int err;
@@ -923,12 +954,12 @@ static int purge_signed_by(const __u8 *der, size_t der_sz, bool boot,
 	*unloaded = 0;
 	if (cert_read_der(der, der_sz, &cert))
 		return -EINVAL;
-	n = scandir(UPATCHES_DIR, &names, upatch_select,
-		    alphasort);
+	n = archives_scan(&names);
 	if (n < 0) {
-		ret = errno == ENOENT ? 0 : -errno;
+		pr_err("keys revoke: cannot list %s: %s", UPATCHES_DIR,
+		       strerror(-n));
 		cert_free(&cert);
-		return ret;
+		return n;
 	}
 	for (i = 0; i < n; i++) {
 		char name[UPATCH_NAME_MAX + 1];
@@ -1040,6 +1071,13 @@ static int keys_vouch(int argc, const char **argv)
 			     argc - 1, argv + 1);
 }
 
+static int keys_cert(int argc, const char **argv)
+{
+	return build_forward("keys cert",
+			     (const char *const[]){ "keys", "cert", NULL },
+			     argc - 1, argv + 1);
+}
+
 static int keys_show(int argc, const char **argv);
 
 int cmd_keys(int argc, const char **argv)
@@ -1064,6 +1102,8 @@ int cmd_keys(int argc, const char **argv)
 		return keys_add(argc - 1, argv + 1);
 	if (!strcmp(sub, "revoke"))
 		return keys_revoke(argc - 1, argv + 1);
+	if (!strcmp(sub, "cert"))
+		return keys_cert(argc - 1, argv + 1);
 	return keys_vouch(argc - 1, argv + 1);
 }
 
@@ -1160,14 +1200,17 @@ static int keys_show(int argc, const char **argv)
 					json_kv_null(&je, "voucher");
 				else
 					json_kv_string(&je, "voucher", voucher);
+				keys_scope_json(&je, set.certs[i].scope);
 				json_obj_close(&je);
 				continue;
 			}
-			if (set.certs[i].primary)
+			if (set.certs[i].primary) {
 				printf("  %s  primary\n", fp);
-			else
+			} else {
 				printf("  %s  vouched by %.16s..\n", fp,
 				       voucher);
+				keys_scope_print("    ", set.certs[i].scope);
+			}
 		}
 		if (!json)
 			shown = true;

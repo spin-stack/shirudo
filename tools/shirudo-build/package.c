@@ -29,6 +29,7 @@
 #include <shirudo/upatch.h>
 
 #include "bpf/lib/serializer.h"
+#include "bpm.h"
 #include "bpm_package.h"
 #include "elf_target.h"
 #include "io.h"
@@ -178,6 +179,87 @@ static int verify_payload(const struct upatch *u,
 	return ret;
 }
 
+/*
+ * Signs the loader and the data of u again with the key at pkey_path and
+ * writes them under the header u carries, so the payload digest stays
+ * the one u was signed for. output is refused when it is original or
+ * modified under another name.
+ */
+static int resign_write(const struct upatch *u, const char *output,
+			const char *original, const char *modified,
+			const char *pkey_path, const char *cert_path)
+{
+	char name[UPATCH_NAME_MAX + 1];
+	__u32 loader_off, sig_off, data_off, end;
+	struct upatch_header hdr;
+	struct sign_io sio = {};
+	__u8 *sig_buf;
+	bool wrote = false;
+	int fd = -1;
+	int ret;
+
+	sig_buf = xmalloc(MAX_SIG_SIZE);
+	if (!sig_buf)
+		return -ENOMEM;
+	sio.insns = upatch_loader(u);
+	sio.insns_sz = u->hdr.loader_insns_len;
+	sio.data = upatch_data(u);
+	sio.data_sz = u->hdr.data_len;
+	sio.signature = sig_buf;
+	sio.signature_sz = MAX_SIG_SIZE;
+	ret = cms_sign(&sio, pkey_path, cert_path);
+	if (ret)
+		goto out;
+	loader_off = sizeof(hdr);
+	if (check_add_overflow(loader_off, sio.insns_sz, &sig_off) ||
+	    check_add_overflow(sig_off, sio.signature_sz, &data_off) ||
+	    check_add_overflow(data_off, sio.data_sz, &end)) {
+		ret = -EOVERFLOW;
+		goto out;
+	}
+	if (end > UPATCH_FILE_MAX) {
+		ret = -E2BIG;
+		goto out;
+	}
+	upatch_header_name(u, name);
+	/* A Java upatch has no loader, and its header says so with a 0. */
+	ret = pack_header(&hdr, name, u->hdr.type, u->hdr.flags,
+			  sio.payload_sha256,
+			  sio.insns_sz ? loader_off : 0, (__u32)sio.insns_sz,
+			  sig_off, (__u32)sio.signature_sz,
+			  sio.data_sz ? data_off : 0, (__u32)sio.data_sz,
+			  u->hdr.log_buf_sz, u->hdr.rodata_data_off,
+			  u->hdr.nr_maps, u->hdr.nr_progs);
+	if (ret)
+		goto out;
+	fd = open(output, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+	if (fd < 0) {
+		ret = -errno;
+		goto out;
+	}
+	ret = output_is_input(fd, original, modified) ? -EINVAL : 0;
+	if (!ret && ftruncate(fd, 0))
+		ret = -errno;
+	wrote = !ret;
+	if (!ret)
+		ret = write_complete(fd, &hdr, sizeof(hdr));
+	if (!ret)
+		ret = write_complete(fd, sio.insns, sio.insns_sz);
+	if (!ret)
+		ret = write_complete(fd, sig_buf, sio.signature_sz);
+	if (!ret && sio.data_sz)
+		ret = write_complete(fd, sio.data, sio.data_sz);
+	if (!ret && fsync(fd) != 0)
+		ret = -errno;
+out:
+	if (fd >= 0)
+		close(fd);
+	if (ret && wrote)
+		unlink(output);
+	xfree(sig_buf, MAX_SIG_SIZE);
+	return ret;
+}
+
 static int package_resign_symbols(const char *original,
 				  const char *modified, const char *output,
 				  const struct data_range *ranges,
@@ -185,18 +267,11 @@ static int package_resign_symbols(const char *original,
 				  size_t nr_symbols, const char *pkey_path,
 				  const char *cert_path)
 {
-	struct upatch_header hdr;
-	struct sign_io sio = {};
 	struct upatch src = {}, mod = {};
 	struct rodata_range expected[16] = {};
 	const __u8 *src_data, *mod_data;
 	bool range_found[16] = {};
-	char name[UPATCH_NAME_MAX + 1];
-	__u32 loader_off, sig_off, data_off, end;
-	__u8 *sig_buf = NULL;
 	size_t i, j;
-	bool wrote = false;
-	int fd = -1;
 	int ret;
 
 	if (!original || !modified || !output || !ranges || !symbols ||
@@ -272,66 +347,9 @@ static int package_resign_symbols(const char *original,
 			goto out;
 		}
 	}
-	sig_buf = xmalloc(MAX_SIG_SIZE);
-	if (!sig_buf) {
-		ret = -ENOMEM;
-		goto out;
-	}
-	sio.insns = upatch_loader(&mod);
-	sio.insns_sz = mod.hdr.loader_insns_len;
-	sio.data = upatch_data(&mod);
-	sio.data_sz = mod.hdr.data_len;
-	sio.signature = sig_buf;
-	sio.signature_sz = MAX_SIG_SIZE;
-	ret = cms_sign(&sio, pkey_path, cert_path);
-	if (ret)
-		goto out;
-	loader_off = sizeof(hdr);
-	if (check_add_overflow(loader_off, sio.insns_sz, &sig_off) ||
-	    check_add_overflow(sig_off, sio.signature_sz, &data_off) ||
-	    check_add_overflow(data_off, sio.data_sz, &end)) {
-		ret = -EOVERFLOW;
-		goto out;
-	}
-	if (end > UPATCH_FILE_MAX) {
-		ret = -E2BIG;
-		goto out;
-	}
-	upatch_header_name(&mod, name);
-	ret = pack_header(&hdr, name, mod.hdr.type, mod.hdr.flags,
-			  sio.payload_sha256,
-			  loader_off, (__u32)sio.insns_sz,
-			  sig_off, (__u32)sio.signature_sz,
-			  sio.data_sz ? data_off : 0, (__u32)sio.data_sz,
-			  mod.hdr.log_buf_sz, mod.hdr.rodata_data_off,
-			  mod.hdr.nr_maps, mod.hdr.nr_progs);
-	if (ret)
-		goto out;
-	fd = open(output, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-	if (fd < 0) {
-		ret = -errno;
-		goto out;
-	}
-	ret = output_is_input(fd, original, modified) ? -EINVAL : 0;
-	if (!ret && ftruncate(fd, 0))
-		ret = -errno;
-	wrote = !ret;
-	if (!ret)
-		ret = write_complete(fd, &hdr, sizeof(hdr));
-	if (!ret)
-		ret = write_complete(fd, sio.insns, sio.insns_sz);
-	if (!ret)
-		ret = write_complete(fd, sig_buf, sio.signature_sz);
-	if (!ret && sio.data_sz)
-		ret = write_complete(fd, sio.data, sio.data_sz);
-	if (!ret && fsync(fd) != 0)
-		ret = -errno;
+	ret = resign_write(&mod, output, original, modified, pkey_path,
+			   cert_path);
 out:
-	if (fd >= 0)
-		close(fd);
-	if (ret && wrote)
-		unlink(output);
-	xfree(sig_buf, MAX_SIG_SIZE);
 	upatch_close(&mod);
 	upatch_close(&src);
 	return ret;
@@ -405,7 +423,8 @@ out:
 	return ret;
 }
 
-int build_package_verify(const char *input, const char *cert_path)
+static int package_verify(const char *input, const char *cert_path,
+			  bool unload)
 {
 	struct upatch upatch = {};
 	int ret;
@@ -413,8 +432,41 @@ int build_package_verify(const char *input, const char *cert_path)
 	ret = upatch_open(input, &upatch);
 	if (ret)
 		return ret;
-	ret = upatch_is_unload(&upatch) ? -EINVAL :
+	ret = upatch_is_unload(&upatch) != unload ? -EINVAL :
 	     verify_payload(&upatch, cert_path);
+	upatch_close(&upatch);
+	return ret;
+}
+
+int build_package_verify(const char *input, const char *cert_path)
+{
+	return package_verify(input, cert_path, false);
+}
+
+int build_package_verify_unload(const char *input, const char *cert_path)
+{
+	return package_verify(input, cert_path, true);
+}
+
+int build_package_verify_load(const struct upatch *u, const char *cert_path)
+{
+	return upatch_is_unload(u) ? -EINVAL : verify_payload(u, cert_path);
+}
+
+int build_package_import(const char *input, const char *signer_cert,
+			 const char *output, const char *pkey_path,
+			 const char *cert_path)
+{
+	struct upatch upatch = {};
+	int ret;
+
+	ret = upatch_open(input, &upatch);
+	if (ret)
+		return ret;
+	ret = build_package_verify_load(&upatch, signer_cert);
+	if (!ret)
+		ret = resign_write(&upatch, output, input, input, pkey_path,
+				   cert_path);
 	upatch_close(&upatch);
 	return ret;
 }
@@ -568,31 +620,40 @@ static bool unsupported_fmod_ret_section(const char *sec)
 }
 
 /*
- * The sections the target attaches by their BTF target alone, through
- * BPF_RAW_TRACEPOINT_OPEN or a BPF_LSM_MAC link; every other type fails
- * there.
+ * The sections whose target the signed loader looks up in the kernel's
+ * BTF: a function, an LSM hook or a tracepoint. The sleepable forms take
+ * the same attach kinds, as the uprobe ones do.
  */
-static bool default_attach_section(const char *sec)
+static const char *btf_section_target(const char *sec, __u32 *kind)
 {
-	static const char * const prefixes[] = {
-		"fentry/", "fentry.s/", "fexit/", "fexit.s/",
-		"lsm/", "lsm.s/", "tp_btf/",
+	static const struct {
+		const char *prefix;
+		__u32 kind;
+	} forms[] = {
+		{ "fentry/", UPATCH_ATTACH_FENTRY },
+		{ "fentry.s/", UPATCH_ATTACH_FENTRY },
+		{ "fexit/", UPATCH_ATTACH_FEXIT },
+		{ "fexit.s/", UPATCH_ATTACH_FEXIT },
+		{ "fmod_ret/", UPATCH_ATTACH_FMOD_RET },
+		{ "fmod_ret.s/", UPATCH_ATTACH_FMOD_RET },
+		{ "lsm/", UPATCH_ATTACH_LSM },
+		{ "lsm.s/", UPATCH_ATTACH_LSM },
+		{ "tp_btf/", UPATCH_ATTACH_TP_BTF },
 	};
 	const char *target;
 	size_t i;
 
-	if (!sec)
-		return false;
-	if (sec[0] == '?')
-		sec++;
-	for (i = 0; i < ARRAY_SIZE(prefixes); i++) {
-		target = str_after_prefix(sec, prefixes[i]);
-		if (target && *target)
-			return true;
+	for (i = 0; i < ARRAY_SIZE(forms); i++) {
+		target = str_after_prefix(sec, forms[i].prefix);
+		if (target && *target) {
+			*kind = forms[i].kind;
+			return target;
+		}
 	}
-	return false;
+	return NULL;
 }
 
+/* The kind a section names, and its target; RAW_TRACEPOINT if it names none. */
 static __u32 attach_kind_from_section(const char *sec,
 				      const char **target)
 {
@@ -624,12 +685,9 @@ static __u32 attach_kind_from_section(const char *sec,
 		return UPATCH_ATTACH_CGROUP_SKB_INGRESS;
 	if (strcmp(sec, "cgroup_skb/egress") == 0)
 		return UPATCH_ATTACH_CGROUP_SKB_EGRESS;
-	n = str_has_prefix(sec, "fmod_ret/");
-	if (n && sec[n])
-		return UPATCH_ATTACH_FMOD_RET;
-	n = str_has_prefix(sec, "fmod_ret.s/");
-	if (n && sec[n])
-		return UPATCH_ATTACH_FMOD_RET;
+	*target = btf_section_target(sec, &kind);
+	if (*target)
+		return kind;
 	if (strcmp(sec, "netfilter") == 0)
 		return UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING;
 	n = str_has_prefix(sec, "xdp/");
@@ -1603,8 +1661,7 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 			goto err_free;
 		}
 		kind = attach_kind_from_section(sec, &target);
-		if (kind == UPATCH_ATTACH_RAW_TRACEPOINT &&
-		    !default_attach_section(sec)) {
+		if (kind == UPATCH_ATTACH_RAW_TRACEPOINT) {
 			pr_err("%s: unsupported section '%s'; supported are fentry, fexit, fmod_ret, lsm, tp_btf, kprobe, kretprobe, kprobe.multi, kretprobe.multi, uprobe[.s], uretprobe[.s], uprobe.multi[.s], uretprobe.multi[.s], cgroup_skb, netfilter, xdp/<mask>, tcx/ingress/<mask> and tcx/egress/<mask>",
 			       build_cmd, sec);
 			err = -EOPNOTSUPP;
@@ -1699,6 +1756,14 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 			uprobe_read_close(&rd);
 			if (err)
 				goto err_free;
+		} else if (kind_has_btf_target(kind)) {
+			if (strscpy(md->progs[i].target, target,
+				    sizeof(md->progs[i].target)) < 0) {
+				pr_err("%s: invalid section '%s': the BTF name is longer than %u bytes",
+				       build_cmd, sec, UPATCH_ATTACH_TARGET_MAX - 1);
+				err = -ENAMETOOLONG;
+				goto err_free;
+			}
 		} else if (kind_is_kprobe_multi(kind)) {
 			struct build_kprobe_target *kt = &kprobe_targets[nr_kprobe_targets];
 
@@ -1991,19 +2056,22 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 	if (policy_labels_len) {
 		const struct upatch_policy_label_header *labels =
 			policy_labels;
-		__u32 map_idx = le32_to_cpu(labels->policy_map_idx);
-		__u32 socket_map_idx =
-			le32_to_cpu(labels->socket_policy_map_idx);
+		const __u32 idx[] = {
+			le32_to_cpu(labels->policy_map_idx),
+			le32_to_cpu(labels->socket_policy_map_idx),
+			le32_to_cpu(labels->slot_map_idx),
+		};
 
-		if (map_idx >= nr_maps || map_idx >= UPATCH_MAPS_MAX ||
-		    socket_map_idx >= nr_maps ||
-		    socket_map_idx >= UPATCH_MAPS_MAX ||
-		    map_idx == socket_map_idx) {
-			err = -EINVAL;
-			goto out;
+		for (size_t i = 0; i < ARRAY_SIZE(idx); i++) {
+			if (idx[i] >= nr_maps || idx[i] >= UPATCH_MAPS_MAX) {
+				err = -EINVAL;
+				goto out;
+			}
 		}
-		opts.reuse_map_mask = (1ULL << map_idx) |
-				      (1ULL << socket_map_idx);
+		opts.reuse_map_mask =
+			(1ULL << le32_to_cpu(labels->policy_map_idx)) |
+			(1ULL << le32_to_cpu(labels->socket_policy_map_idx)) |
+			(1ULL << le32_to_cpu(labels->slot_map_idx));
 	}
 	err = bpf_object__gen_loader(obj, &opts);
 	if (err) {
@@ -2146,18 +2214,99 @@ static int check_upatch_name(const char *name)
 	return -EINVAL;
 }
 
+/* The maps a load of a upatch with policy labels binds to its slot's. */
+struct bound_policy_map {
+	const char	*name;
+	__u32		type;
+	__u32		value_size;
+	__u32		max_entries;
+	__u32		flags;
+};
+
+static const struct bound_policy_map bound_policy_maps[] = {
+	{ "shirudo_task_policy", BPF_MAP_TYPE_TASK_STORAGE,
+	  2 * sizeof(__u64), 0, BPF_F_NO_PREALLOC },
+	{ "shirudo_sock_policy", BPF_MAP_TYPE_SK_STORAGE,
+	  sizeof(__u64), 0, BPF_F_NO_PREALLOC | BPF_F_CLONE },
+	{ "shirudo_policy_slot", BPF_MAP_TYPE_ARRAY,
+	  2 * sizeof(__u32), 1, BPF_F_RDONLY_PROG },
+};
+
+/*
+ * The index of the map policy.h declares as want among the maps of obj,
+ * which the loader takes the descriptor of from the context.
+ */
+static int bound_policy_map_idx(struct bpf_object *obj,
+				const struct bound_policy_map *want,
+				__u32 *idx)
+{
+	struct bpf_map *map;
+	__u32 i = 0;
+
+	bpf_object__for_each_map(map, obj) {
+		if (strcmp(bpf_map__name(map), want->name)) {
+			i++;
+			continue;
+		}
+		if (bpf_map__type(map) != want->type ||
+		    bpf_map__key_size(map) != sizeof(__s32) ||
+		    bpf_map__value_size(map) != want->value_size ||
+		    bpf_map__max_entries(map) != want->max_entries ||
+		    bpf_map__map_flags(map) != want->flags)
+			break;
+		if (i >= UPATCH_MAPS_MAX)
+			return -E2BIG;
+		*idx = i;
+		return 0;
+	}
+	pr_err("%s: policy labels require a compatible %s map; include policy.h",
+	       build_cmd, want->name);
+	return -EINVAL;
+}
+
+static int build_policy_labels(struct bpf_object *obj,
+			       const struct upatch_policy_label_entry *policies,
+			       __u32 nr_policies,
+			       struct upatch_policy_label_header **blob,
+			       __u32 *blob_len)
+{
+	__u32 idx[ARRAY_SIZE(bound_policy_maps)], len;
+	struct upatch_policy_label_header *h;
+	int ret;
+
+	for (size_t i = 0; i < ARRAY_SIZE(bound_policy_maps); i++) {
+		ret = bound_policy_map_idx(obj, &bound_policy_maps[i], &idx[i]);
+		if (ret)
+			return ret;
+	}
+	if (check_mul_overflow(nr_policies, sizeof(*policies), &len) ||
+	    check_add_overflow(len, sizeof(*h), &len))
+		return -EOVERFLOW;
+	h = xcalloc(1, len);
+	if (!h)
+		return -ENOMEM;
+	h->magic = cpu_to_le32(UPATCH_POLICY_LABELS_MAGIC);
+	h->version = cpu_to_le32(UPATCH_POLICY_LABELS_VERSION);
+	h->count = cpu_to_le32(nr_policies);
+	h->policy_map_idx = cpu_to_le32(idx[0]);
+	h->socket_policy_map_idx = cpu_to_le32(idx[1]);
+	h->slot_map_idx = cpu_to_le32(idx[2]);
+	memcpy(h + 1, policies, len - sizeof(*h));
+	*blob = h;
+	*blob_len = len;
+	return 0;
+}
+
 int build_package_load(const char *bpf_o, const char *src_path,
 		       const char *out_path, const char *upatch_name,
 		       const struct upatch_policy_label_entry *policies,
 		       __u32 nr_policies, struct uprobe_source *uprobe_src,
 		       const char *pkey_path, const char *cert_path)
 {
-	__u32 label_len = 0, policy_map_idx = 0, socket_policy_map_idx = 0;
 	struct upatch_policy_label_header *label_blob = NULL;
-	struct bpf_map *map, *task_map, *sock_map;
 	int handler_ids[NR_TARGET_SECTIONS];
 	struct bpf_object *obj;
-	__u32 map_idx = 0;
+	__u32 label_len = 0;
 	int err;
 
 	err = check_upatch_name(upatch_name);
@@ -2178,73 +2327,10 @@ int build_package_load(const char *bpf_o, const char *src_path,
 		return err;
 	}
 	if (nr_policies) {
-		task_map = bpf_object__find_map_by_name(obj,
-							"shirudo_task_policy");
-		sock_map = bpf_object__find_map_by_name(obj,
-							"shirudo_sock_policy");
-		if (!task_map ||
-		    bpf_map__type(task_map) != BPF_MAP_TYPE_TASK_STORAGE ||
-		    bpf_map__key_size(task_map) != sizeof(__s32) ||
-		    bpf_map__value_size(task_map) != 2 * sizeof(__u64) ||
-		    bpf_map__map_flags(task_map) != BPF_F_NO_PREALLOC) {
-			pr_err("%s: policy labels require a compatible shirudo_task_policy map",
-			       build_cmd);
-			err = -EINVAL;
+		err = build_policy_labels(obj, policies, nr_policies,
+					  &label_blob, &label_len);
+		if (err)
 			goto out;
-		}
-		if (!sock_map ||
-		    bpf_map__type(sock_map) != BPF_MAP_TYPE_SK_STORAGE ||
-		    bpf_map__key_size(sock_map) != sizeof(__s32) ||
-		    bpf_map__value_size(sock_map) != sizeof(__u64) ||
-		    bpf_map__map_flags(sock_map) !=
-				(BPF_F_NO_PREALLOC | BPF_F_CLONE)) {
-			pr_err("%s: policy labels require a compatible shirudo_sock_policy map",
-			       build_cmd);
-			err = -EINVAL;
-			goto out;
-		}
-		bpf_object__for_each_map(map, obj) {
-			if (map == task_map)
-				break;
-			map_idx++;
-		}
-		if (map_idx >= UPATCH_MAPS_MAX || map != task_map) {
-			err = -E2BIG;
-			goto out;
-		}
-		policy_map_idx = map_idx;
-		map_idx = 0;
-		bpf_object__for_each_map(map, obj) {
-			if (map == sock_map)
-				break;
-			map_idx++;
-		}
-		if (map_idx >= UPATCH_MAPS_MAX ||
-		    map != sock_map || map_idx == policy_map_idx) {
-			err = -E2BIG;
-			goto out;
-		}
-		socket_policy_map_idx = map_idx;
-		if (check_mul_overflow(nr_policies, sizeof(*policies),
-				       &label_len) ||
-		    check_add_overflow(label_len, sizeof(*label_blob),
-				       &label_len)) {
-			err = -EOVERFLOW;
-			goto out;
-		}
-		label_blob = xcalloc(1, label_len);
-		if (!label_blob) {
-			err = -ENOMEM;
-			goto out;
-		}
-		label_blob->magic = cpu_to_le32(UPATCH_POLICY_LABELS_MAGIC);
-		label_blob->version = cpu_to_le32(UPATCH_POLICY_LABELS_VERSION);
-		label_blob->count = cpu_to_le32(nr_policies);
-		label_blob->policy_map_idx = cpu_to_le32(policy_map_idx);
-		label_blob->socket_policy_map_idx =
-			cpu_to_le32(socket_policy_map_idx);
-		memcpy(label_blob + 1, policies,
-		       label_len - sizeof(*label_blob));
 	}
 	err = finalize_object(obj, out_path, upatch_name, 0, NULL, src_path,
 			      label_blob, label_len, uprobe_src, pkey_path,

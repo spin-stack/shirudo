@@ -139,6 +139,7 @@ on its last line; a section unfolds on its own when its condition is not ``OK``.
      Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
        b05c204841940197307fef256b1171ef2bd88f1a86edabf70e6e5979e2aa6be8
          CN=shirudo, ML-DSA-87, not before 2026-12-11
+         scope none (any upatch, vouch, tree)
          key 710010506  shirudo: ac503d1d4549af97f120b364345f9b44beece361  (frozen)
        af822c422b1f76f693acb053239b5e857065273f56ba2b0fc5bfa15bbee4e158  (primary)
          CN=shirudo, ML-DSA-87, not before 2026-12-11
@@ -173,7 +174,7 @@ on its last line; a section unfolds on its own when its condition is not ``OK``.
      Activation pending:    no
 
    Assets (/var/lib/shirudo):
-     Certificate:           present  (keys/cert.der)
+     Certificate:           present  (/run/shirudo/runtime/keys/cert.der)
      Signing key:           absent  (keys/signing_key.pem)
      Eventlog:              present, 2324 bytes  (eventlog)
      Archive:               1 upatch  (upatches/)
@@ -201,11 +202,13 @@ Header
     The host name.
 
 ``Roles``
-    ``target`` when the primary certificate, the ``lsm/bpf`` pin or the
-    keyring is present, ``operator`` when
+    ``target`` when the runtime image's primary certificate, the
+    ``lsm/bpf`` pin or the keyring is present, ``operator`` when
     ``/var/lib/shirudo/keys/signing_key.pem`` exists, both as
     ``target, operator``, or ``none``. A production target shows
-    ``target`` alone. A private signing key on a target breaks the
+    ``target`` alone, and an operator host ``operator`` alone, since
+    ``status`` does not read the certificate ``shirudo genkey`` writes
+    beside the key. A private signing key on a target breaks the
     operator and target split: remove it and treat the key as exposed,
     see :doc:`/operate/maintain/keys`.
 
@@ -476,17 +479,27 @@ roots, read the same way.
     primary certificate and the vouched certificates of the active
     signed config, less its revocations; ``unvouched`` counts
     certificates in the config without a valid vouch, which are
-    therefore not members. :doc:`/operate/maintain/keys` explains the set. For
-    ``.dm-verity`` it is the config certificate the runtime image names,
-    marked ``(config)``.
+    therefore not members. :doc:`/operate/maintain/keys` explains the set.
+    It is the set every load and unload is checked against. Where no
+    config answers for it, as when the activation record cannot vouch
+    for the mounted image, the set is the runtime image's certificates
+    alone, and the count of keys in the keyring still shows what the
+    boot sealed. The writable copy under ``/var/lib/shirudo/keys`` is
+    never reported here. For ``.dm-verity`` it is the config certificate
+    the runtime image names, marked ``(config)``.
 
     Each certificate follows with its public key fingerprint, the
-    runtime image's ``.bpf`` certificate marked ``(primary)``, and two
+    runtime image's ``.bpf`` certificate marked ``(primary)``, and the
     lines below it. The first gives the subject, the key algorithm and
     the date the certificate was issued, the start of its validity
     period. The end of that period is not shown: neither the kernel nor
     shirudo compares it with the clock, and a certificate stays trusted
-    until a signed config revokes it. The second is the key that holds
+    until a signed config revokes it. A ``.bpf`` certificate other than
+    the primary then shows its scope as ``shirudo keys`` does:
+    ``scope none (any upatch, vouch, tree)`` for one without a ``.scope``
+    file, which may sign everything the primary may, else the names it
+    may and may never sign and whether it may vouch and sign tree
+    publications (:ref:`signer-scope`). The last is the key that holds
     the certificate in the keyring, by serial and the kernel's
     description, ``(frozen)`` when ``init`` recorded it. ``not in the
     keyring (enrolled at the next boot)`` marks a ``.bpf`` certificate a
@@ -498,9 +511,12 @@ roots, read the same way.
     key. A table as ``shirudo keys`` prints its members: ``SERIAL``,
     ``TYPE``, the kernel's type such as ``asymmetric`` or ``keyring``,
     ``FROZEN``, ``no`` when ``init`` did not record it, and
-    ``DESCRIPTION``. The kernel
-    trusts every key such a link reaches, so ``KeyringSealed`` is
-    ``ALERT`` and the verdict ``tampered``.
+    ``DESCRIPTION``. A link ``init`` did not record makes
+    ``KeyringSealed`` ``ALERT`` and the verdict ``tampered``, wherever
+    the section shows it, because the kernel trusts every key such a
+    link reaches. A frozen key listed here holds a certificate the set
+    above no longer has, as happens while no config answers for the
+    set, and raises neither.
 
 Loaded upatches
 ~~~~~~~~~~~~~~~
@@ -600,11 +616,13 @@ Assets
 ~~~~~~
 
 Each line names the file or directory it reports in parentheses,
-under ``/var/lib/shirudo`` but for the bpffs.
+under ``/var/lib/shirudo`` but for the bpffs and the certificate.
 
 ``Certificate``
-    Whether the primary certificate ``keys/cert.der`` is present. On a
-    production target this is the runtime image's ``keys/cert.der``.
+    Whether the runtime image's ``keys/cert.der`` is present, the
+    primary of the trusted set with or without an active config image.
+    ``status`` does not read the copy under ``/var/lib/shirudo/keys``
+    for it.
 
 ``Signing key``
     ``absent`` on every target. ``present`` means a private signing key

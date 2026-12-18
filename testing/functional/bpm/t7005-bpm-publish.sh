@@ -8,7 +8,9 @@
 # append load and delete operations to a signed upatch tree. The index
 # and tree signatures are checked with openssl against the operator cert,
 # the documents against the schema the target consumes, and the operation
-# digest against an independent recomputation of its canonical form.
+# digest against an independent recomputation of its canonical form. A
+# build whose key comes on an inherited descriptor, from a keys directory
+# that holds the certificate alone, signs the same way.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
 cd "$(dirname "$0")/../.."
@@ -251,6 +253,52 @@ test_expect_success 'bpm build refuses a malformed fixes' '
 fixes = [\"B\"]" "fixes is given twice"
 '
 
+# Verify a detached CMS blob against the operator certificate.
+cms_verify() {
+	openssl cms -verify -binary -inform DER -in "$1" -content "$2" \
+		-certfile "${3:-$WORK/cert.pem}" -CAfile "${3:-$WORK/cert.pem}" -purpose any \
+		-out /dev/null 2>/dev/null
+}
+
+# The signed bytes of a .upatch and its signature, at the offsets its
+# header gives: $1 the .upatch, $2 the output prefix.
+split_upatch() {
+	python3 - "$1" "$2" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+loader_off, loader_len, sig_off, sig_len, data_off, data_len = \
+    struct.unpack_from("<IIII8xII", b, 304)
+payload = b[loader_off:loader_off + loader_len] + b[data_off:data_off + data_len]
+open(sys.argv[2] + ".payload", "wb").write(payload)
+open(sys.argv[2] + ".sig", "wb").write(b[sig_off:sig_off + sig_len])
+PY
+}
+
+# A signer that holds its key in memory passes it on a descriptor, with a
+# keys directory that holds the certificate alone, so that the key
+# reaches no file system.
+test_expect_success 'bpm build signs with the key on a descriptor and no key file' '
+	mkdir "$WORK/certonly" &&
+	cp "$WORK/keys/cert.der" "$WORK/certonly/cert.der" &&
+	( cd "$WORK" && "$S" bpm build pkg --version 7.0.0 \
+		--keys-dir "$WORK/certonly" --key-fd 3 \
+		3<"$WORK/keys/signing_key.pem" ) >&2 &&
+	test -s "$WORK/t7005-7.0.0.bee" &&
+	! test -e "$WORK/certonly/signing_key.pem" &&
+	mkdir "$WORK/fd-out" &&
+	tar -xzf "$WORK/t7005-7.0.0.bee" -C "$WORK/fd-out" &&
+	split_upatch "$WORK/fd-out/t7005-7.0.0/upatches/t7005.upatch" "$WORK/fd" &&
+	cms_verify "$WORK/fd.sig" "$WORK/fd.payload"
+'
+
+test_expect_success 'bpm build refuses a descriptor that is not open' '
+	( cd "$WORK" && ! "$S" bpm build pkg --version 7.0.1 \
+		--keys-dir "$WORK/certonly" --key-fd 9 ) 2>"$WORK/fd.err" &&
+	grep -q "read the signing key from descriptor 9: Bad file descriptor" \
+		"$WORK/fd.err" &&
+	! test -e "$WORK/t7005-7.0.1.bee"
+'
+
 PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 REG="$WORK/registry"
 python3 ./helper/test-oci-registry.py --root "$REG" --port "$PORT" --writable \
@@ -263,13 +311,6 @@ while [ ! -e "$WORK/ready" ]; do
 	sleep .05
 done
 REGISTRY="127.0.0.1:$PORT"
-
-# Verify a detached CMS blob against the operator certificate.
-cms_verify() {
-	openssl cms -verify -binary -inform DER -in "$1" -content "$2" \
-		-certfile "${3:-$WORK/cert.pem}" -CAfile "${3:-$WORK/cert.pem}" -purpose any \
-		-out /dev/null 2>/dev/null
-}
 
 # Split the two layers of an index or tree manifest into payload and
 # signature files: $1 manifest path, $2 repository dir, $3 output prefix.

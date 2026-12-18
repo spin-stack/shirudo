@@ -330,9 +330,9 @@ Section tags
      - ``0x4c504853``
      - variable
      - Signed policy labels, each naming a policy ID, one-hot bit and
-       absolute file path or pattern. Its presence opts into the shared task
+       absolute file path or pattern. Its presence opts into the task
        ``shirudo_task_policy`` and socket ``shirudo_sock_policy``
-       bindings.
+       bindings of the signer's policy slot.
    * - ``PTYP``
      - ``0x50595450``
      - 4
@@ -437,8 +437,11 @@ Each program entry is 160 bytes:
      - NUL-terminated. The kernel symbol for ``kprobe`` and
        ``kretprobe``, the function or the ``0x`` file offset as written for
        ``uprobe`` and ``uretprobe``, the function glob for ``uprobe.multi``
-       and ``uretprobe.multi`` (no ``,`` or ``|``). Empty for every other
-       kind and role.
+       and ``uretprobe.multi`` (no ``,`` or ``|``). For ``fentry``,
+       ``fexit``, ``fmod_ret``, ``lsm`` and ``tp_btf``, the name after the
+       section prefix, which the loader looks up in the kernel's BTF: the
+       function, the LSM hook without ``bpf_lsm_``, or the tracepoint
+       without ``btf_trace_``. Empty for every other kind and role.
    * - +144
      - 16
      - ``map``
@@ -471,8 +474,9 @@ Each program entry is 160 bytes:
      - Sections that produce it
    * - 0
      - raw tracepoint (BTF target)
-     - ``fentry/``, ``fentry.s/``, ``fexit/``, ``fexit.s/``, ``lsm/``,
-       ``lsm.s/``, ``tp_btf/``
+     - None. A reader takes it with an empty ``target`` for an ``fentry``,
+       ``fexit``, ``lsm`` or ``tp_btf`` program whose metadata records no
+       name.
    * - 1
      - kprobe
      - ``kprobe/<symbol>[+<offset>]``
@@ -518,6 +522,18 @@ Each program entry is 160 bytes:
    * - 15
      - tcx egress device classes
      - ``tcx/egress/<decimal-mask>``
+   * - 16
+     - fentry
+     - ``fentry/<function>``, ``fentry.s/<function>``
+   * - 17
+     - fexit
+     - ``fexit/<function>``, ``fexit.s/<function>``
+   * - 18
+     - lsm
+     - ``lsm/<hook>``, ``lsm.s/<hook>``
+   * - 19
+     - tp_btf
+     - ``tp_btf/<tracepoint>``
 
 :doc:`/upatches/write/attach-kinds` describes how the target attaches each kind.
 XDP retains the 160-byte entry and UPGM version 1; readers that do not
@@ -526,6 +542,11 @@ refuses a device-class mask that sets a bit outside 27, which bit 4 is,
 and a table whose XDP entries share a class. Kinds 14 and 15 use the
 same entry and mask rules, and their entries may share a class.
 :doc:`/upatches/write/attach-kinds` says how a device is classified.
+
+Kinds 5 and 16 to 19 keep the same entry with an ``offset`` of 0, and a
+reader refuses one whose ``target`` is empty, except kind 5: an
+``fmod_ret`` entry with an empty ``target`` records no function, and
+the target attaches it without comparing the link with a name.
 
 When any entry has kind 7, 9, 10 or 11, one ``UPUT`` block follows the
 program entries and ends the section. Without such an entry the section
@@ -691,14 +712,22 @@ API.
 SHPL section
 ~~~~~~~~~~~~
 
-``SHPL`` starts with a 20-byte version 1 header, followed by ``count``
-fixed-size entries. ``policy_map_idx`` and ``socket_policy_map_idx`` are
-the zero-based indices of the shared maps in the loader's map descriptor
-array. The builder accepts this section only when the BPF object declares
-compatible maps named ``shirudo_task_policy`` and ``shirudo_sock_policy``.
-At load time, shirudo supplies the pinned task and socket storage maps at
-those descriptors; the loader does not create or pin private copies.
-upatches without ``SHPL`` use their normal maps.
+``SHPL`` starts with a 24-byte version 2 header, followed by ``count``
+fixed-size entries. ``policy_map_idx``, ``socket_policy_map_idx`` and
+``slot_map_idx`` are the zero-based indices of the bound maps in the
+loader's map descriptor array. The builder accepts this section only
+when the BPF object declares compatible maps named
+``shirudo_task_policy``, ``shirudo_sock_policy`` and
+``shirudo_policy_slot``, as ``policy.h`` does. At load time, shirudo
+supplies the pinned task and socket storage maps of the signer's policy
+slot (:ref:`signer-scope`) and the map that holds the slot's number at
+those descriptors; the loader does not create or pin private copies. A
+signer whose scope names no slot cannot load the upatch. The target
+refuses a version 1 section, which names no slot map: an artifact built
+with it cannot learn its slot and reads another signer's file labels
+outside slot 0. Like any signed section that does not parse, it leaves
+the artifact without signed sections, and the load refuses its name as
+unsigned. upatches without ``SHPL`` use their normal maps.
 
 .. list-table::
    :header-rows: 1
@@ -715,7 +744,7 @@ upatches without ``SHPL`` use their normal maps.
    * - +4
      - 4
      - ``version``
-     - ``1``.
+     - ``2``.
    * - +8
      - 4
      - ``count``
@@ -728,6 +757,11 @@ upatches without ``SHPL`` use their normal maps.
      - 4
      - ``socket_policy_map_idx``
      - Distinct map descriptor index, less than ``nr_maps`` and 64.
+   * - +20
+     - 4
+     - ``slot_map_idx``
+     - Map descriptor index distinct from both, less than ``nr_maps``
+       and 64.
 
 Each entry is 4168 bytes: a little-endian one-hot ``u64`` policy bit,
 64 bytes of NUL-terminated policy ID, then 4096 bytes that hold a
