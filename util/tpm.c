@@ -439,12 +439,44 @@ int tpm_reset_count(struct tpm *t, __u32 *out)
 	return 0;
 }
 
-static int nv_handle(struct tpm *t, __u32 index, ESYS_TR *out)
+static struct tpm_nv_held *nv_slot(struct tpm *t, __u32 index)
 {
+	return &t->nv[index % TPM_NV_HELD];
+}
+
+static void nv_keep(struct tpm *t, __u32 index, ESYS_TR handle)
+{
+	struct tpm_nv_held *slot = nv_slot(t, index);
+
+	if (slot->index)
+		Esys_TR_Close(t->esys, &slot->handle);
+	slot->index = index;
+	slot->handle = handle;
+}
+
+/* After a command on index failed, the next one resolves it again. */
+static void nv_forget(struct tpm *t, __u32 index)
+{
+	struct tpm_nv_held *slot = nv_slot(t, index);
+
+	if (slot->index != index)
+		return;
+	Esys_TR_Close(t->esys, &slot->handle);
+	slot->index = 0;
+}
+
+static bool nv_index_valid(__u32 index)
+{
+	return index >> TPM2_HR_SHIFT == TPM2_HT_NV_INDEX;
+}
+
+static int nv_resolve(struct tpm *t, __u32 index)
+{
+	ESYS_TR nv;
 	TSS2_RC ret;
 
-	ret = Esys_TR_FromTPMPublic(t->esys, index, t->session, ESYS_TR_NONE,
-				    ESYS_TR_NONE, out);
+	ret = Esys_TR_FromTPMPublic(t->esys, index, ESYS_TR_NONE, ESYS_TR_NONE,
+				    ESYS_TR_NONE, &nv);
 	if (rc_is(ret, TPM2_RC_HANDLE))
 		return -ENOENT;		/* quiet: undefined is normal */
 	if (ret != TSS2_RC_SUCCESS) {
@@ -452,6 +484,63 @@ static int nv_handle(struct tpm *t, __u32 index, ESYS_TR *out)
 		       (__u32)ret);
 		return -EIO;
 	}
+	nv_keep(t, index, nv);
+	return 0;
+}
+
+/*
+ * The handle a connection keeps for index, and the public area read in
+ * the HMAC session. ESYS puts the name that read returned in the cpHash
+ * of each later command on the handle, and updates it when this
+ * connection writes the index. A command on an index whose name has
+ * since changed fails its session HMAC, and a register extension the
+ * cpHash the NV writer signed as well. This read fails the same way and
+ * then looks the index up once more.
+ */
+static int nv_public(struct tpm *t, __u32 index, ESYS_TR *out,
+		     TPM2B_NV_PUBLIC **pub, TPM2B_NAME **name)
+{
+	struct tpm_nv_held *slot = nv_slot(t, index);
+	bool kept = slot->index == index;
+	TSS2_RC ret;
+	int err;
+
+	if (!nv_index_valid(index))
+		return -EINVAL;
+	if (!kept) {
+		err = nv_resolve(t, index);
+		if (err)
+			return err;
+	}
+	ret = Esys_NV_ReadPublic(t->esys, slot->handle, t->session,
+				 ESYS_TR_NONE, ESYS_TR_NONE, pub, name);
+	if (kept && rc_is_auth_failure(ret)) {
+		nv_forget(t, index);
+		err = nv_resolve(t, index);
+		if (err)
+			return err;
+		ret = Esys_NV_ReadPublic(t->esys, slot->handle, t->session,
+					 ESYS_TR_NONE, ESYS_TR_NONE, pub, name);
+	}
+	if (ret != TSS2_RC_SUCCESS) {
+		pr_err("tpm: NV_ReadPublic(0x%08x): rc=0x%08x", index,
+		       (__u32)ret);
+		nv_forget(t, index);
+		return -EIO;
+	}
+	*out = slot->handle;
+	return 0;
+}
+
+static int nv_handle(struct tpm *t, __u32 index, ESYS_TR *out)
+{
+	struct tpm_nv_held *slot = nv_slot(t, index);
+
+	if (!nv_index_valid(index))
+		return -EINVAL;
+	if (slot->index != index)
+		return nv_public(t, index, out, NULL, NULL);
+	*out = slot->handle;
 	return 0;
 }
 
@@ -461,23 +550,14 @@ int tpm_nv_info(struct tpm *t, __u32 index,
 	TPM2B_NV_PUBLIC *pub = NULL;
 	TPM2B_NAME *name = NULL;
 	ESYS_TR nv;
-	TSS2_RC ret;
 	int err;
 
 	memset(info, 0, sizeof(*info));
-	err = nv_handle(t, index, &nv);
+	err = nv_public(t, index, &nv, &pub, &name);
 	if (err == -ENOENT)
 		return 0;
 	if (err)
 		return err;
-	ret = Esys_NV_ReadPublic(t->esys, nv, t->session, ESYS_TR_NONE,
-				 ESYS_TR_NONE, &pub, &name);
-	Esys_TR_Close(t->esys, &nv);
-	if (ret != TSS2_RC_SUCCESS) {
-		pr_err("tpm: NV_ReadPublic(0x%08x): rc=0x%08x", index,
-		       (__u32)ret);
-		return -EIO;
-	}
 	info->defined = true;
 	info->written = (pub->nvPublic.attributes & TPMA_NV_WRITTEN) != 0;
 	info->attrs = pub->nvPublic.attributes;
@@ -559,7 +639,12 @@ int tpm_nv_define(struct tpm *t, __u32 index,
 	owner_auth_clear(t);
 	if (ret != TSS2_RC_SUCCESS)
 		return owner_auth_error("NV_DefineSpace", index, ret);
+	/*
+	 * Not kept: ESYS counts no reference to the handle it makes, and a
+	 * lookup of the index and its close elsewhere would free it.
+	 */
 	Esys_TR_Close(t->esys, &nv);
+	nv_forget(t, index);
 	return 0;
 }
 
@@ -574,18 +659,18 @@ int tpm_nv_undefine(struct tpm *t, __u32 index,
 	if (err)
 		return err;
 	err = owner_auth_set(t, owner_auth, owner_auth_len);
-	if (err) {
-		Esys_TR_Close(t->esys, &nv);
+	if (err)
 		return err;
-	}
 	ret = Esys_NV_UndefineSpace(t->esys, ESYS_TR_RH_OWNER, nv,
 				    t->session, ESYS_TR_NONE,
 				    ESYS_TR_NONE);
 	owner_auth_clear(t);
 	if (ret != TSS2_RC_SUCCESS) {
-		Esys_TR_Close(t->esys, &nv);
+		nv_forget(t, index);
 		return owner_auth_error("NV_UndefineSpace", index, ret);
 	}
+	/* ESYS closed the handle with the index. */
+	nv_slot(t, index)->index = 0;
 	return 0;
 }
 
@@ -601,7 +686,8 @@ int tpm_nv_read(struct tpm *t, __u32 index, __u8 out[32])
 		return err;
 	ret = Esys_NV_Read(t->esys, nv, nv, t->session, ESYS_TR_NONE,
 			   ESYS_TR_NONE, TPM_NV_DIGEST_LEN, 0, &data);
-	Esys_TR_Close(t->esys, &nv);
+	if (ret != TSS2_RC_SUCCESS)
+		nv_forget(t, index);
 	if (rc_is(ret, TPM2_RC_NV_UNINITIALIZED))
 		return -ENODATA;	/* quiet: nothing written this boot */
 	if (ret != TSS2_RC_SUCCESS) {
@@ -988,8 +1074,8 @@ static int nv_extend_session(struct tpm *t, __u32 index,
 	memcpy(data.buffer, event, TPM_NV_DIGEST_LEN);
 	ret = Esys_NV_Extend(t->esys, nv, nv, session, ESYS_TR_NONE,
 			     ESYS_TR_NONE, &data);
-	Esys_TR_Close(t->esys, &nv);
 	if (ret != TSS2_RC_SUCCESS) {
+		nv_forget(t, index);
 		pr_err("tpm: NV_Extend(0x%08x): rc=0x%08x", index,
 		       (__u32)ret);
 		return rc_is_auth_failure(ret) ? -EACCES : -EIO;
@@ -1430,8 +1516,8 @@ int tpm_nv_certify(struct tpm *t,
 	ret = Esys_NV_Certify(t->esys, ak->handle, nv, nv, t->session,
 			      ESYS_TR_PASSWORD, ESYS_TR_NONE, &qual, &scheme,
 			      TPM_NV_DIGEST_LEN, 0, &info, &sig);
-	Esys_TR_Close(t->esys, &nv);
 	if (ret != TSS2_RC_SUCCESS) {
+		nv_forget(t, index);
 		pr_err("tpm: NV_Certify(0x%08x): rc=0x%08x", index,
 		       (__u32)ret);
 		return rc_is(ret, TPM2_RC_NV_UNINITIALIZED) ? -ENODATA : -EIO;
@@ -1523,21 +1609,13 @@ static int nv_read_all(struct tpm *t, __u32 index, __u8 *out,
 	TSS2_RC ret;
 	int err;
 
-	err = nv_handle(t, index, &nv);
+	err = nv_public(t, index, &nv, &pub, NULL);
 	if (err)
 		return err;
-	ret = Esys_NV_ReadPublic(t->esys, nv, t->session, ESYS_TR_NONE,
-				 ESYS_TR_NONE, &pub, NULL);
-	if (ret != TSS2_RC_SUCCESS) {
-		Esys_TR_Close(t->esys, &nv);
-		return -EIO;
-	}
 	total = pub->nvPublic.dataSize;
 	Esys_Free(pub);
-	if (total > cap) {
-		Esys_TR_Close(t->esys, &nv);
+	if (total > cap)
 		return -E2BIG;
-	}
 	while (off < total) {
 		TPM2B_MAX_NV_BUFFER *data = NULL;
 		size_t want = total - off;
@@ -1548,19 +1626,17 @@ static int nv_read_all(struct tpm *t, __u32 index, __u8 *out,
 				   ESYS_TR_NONE, ESYS_TR_NONE, (UINT16)want,
 				   (UINT16)off, &data);
 		if (ret != TSS2_RC_SUCCESS) {
-			Esys_TR_Close(t->esys, &nv);
+			nv_forget(t, index);
 			return -EIO;
 		}
 		if (data->size == 0 || data->size > want) {
 			Esys_Free(data);
-			Esys_TR_Close(t->esys, &nv);
 			return -EIO;
 		}
 		memcpy(out + off, data->buffer, data->size);
 		off += data->size;
 		Esys_Free(data);
 	}
-	Esys_TR_Close(t->esys, &nv);
 	*len = total;
 	return 0;
 }

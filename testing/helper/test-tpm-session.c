@@ -25,6 +25,7 @@
 #include "tpm-session.h"
 
 #define TEST_INDEX 0x01818E02u
+#define NVPCR_INDEX 0x01818E04u
 #define CHECK(expr) do { \
 	if (!(expr)) { \
 		fprintf(stderr, "line %d: %s\n", __LINE__, #expr); \
@@ -47,16 +48,35 @@ enum fault_mode {
 	FORGE,
 	CORRUPT,
 	CORRUPT_HMAC,
+	REDEFINE,
 };
+
+enum replacement_write {
+	WRITE_NONE,
+	WRITE_PASSWORD,
+	WRITE_NVPCR,
+};
+
+/* An index to put in place of another, and how it is written first. */
+struct replacement {
+	TPM2B_NV_PUBLIC pub;
+	enum replacement_write write;
+};
+
+/* A test NvPCR's branches: anyone writes it first, as systemd does. */
+static __u8 nvpcr_authorize[TPM_DIGEST_LEN], nvpcr_written[TPM_DIGEST_LEN];
 
 static struct {
 	TSS2_TCTI_TRANSMIT_FCN transmit;
 	TSS2_TCTI_RECEIVE_FCN receive;
 	TSS2_TCTI_CONTEXT *context;
+	struct tpm *tpm;
 	__u8 response[4096];
 	size_t response_len;
 	enum fault_mode mode;
 	__u32 command;
+	const struct replacement *replacement;
+	__u32 transmitted;
 	bool selected;
 	bool hit;
 } proxy;
@@ -115,9 +135,35 @@ out:
 	return ret;
 }
 
+static int redefine_behind(struct tpm *t,
+			   const struct replacement *replacement);
+static TSS2_RC transmit(TSS2_TCTI_CONTEXT *context, size_t size,
+			const __u8 *command);
+static TSS2_RC receive(TSS2_TCTI_CONTEXT *context, size_t *size,
+		       __u8 *response, __s32 timeout);
+
+/*
+ * Replace the index before the selected command reaches the TPM, with
+ * the TCTI's own functions in place for the commands that replace it.
+ */
+static TSS2_RC redefine_first(TSS2_TCTI_CONTEXT *context)
+{
+	const struct replacement *replacement = proxy.replacement;
+	int err;
+
+	proxy.replacement = NULL;
+	TSS2_TCTI_TRANSMIT(context) = proxy.transmit;
+	TSS2_TCTI_RECEIVE(context) = proxy.receive;
+	err = redefine_behind(proxy.tpm, replacement);
+	TSS2_TCTI_TRANSMIT(context) = transmit;
+	TSS2_TCTI_RECEIVE(context) = receive;
+	return err ? TSS2_TCTI_RC_GENERAL_FAILURE : TSS2_RC_SUCCESS;
+}
+
 static TSS2_RC transmit(TSS2_TCTI_CONTEXT *context, size_t size,
 			const __u8 *command)
 {
+	TSS2_RC ret;
 	__u32 code;
 
 	if (size < 10)
@@ -125,10 +171,16 @@ static TSS2_RC transmit(TSS2_TCTI_CONTEXT *context, size_t size,
 	code = ((__u32)command[6] << 24) | ((__u32)command[7] << 16) |
 	       ((__u32)command[8] << 8) | command[9];
 	proxy.selected = code == proxy.command;
+	proxy.transmitted += proxy.selected;
 	if (proxy.selected && proxy.mode == FORGE)
 		return forge_success(command, size);
 	if (proxy.selected && proxy.mode == REPLAY)
 		return TSS2_RC_SUCCESS;
+	if (proxy.selected && proxy.mode == REDEFINE && proxy.replacement) {
+		ret = redefine_first(context);
+		if (ret)
+			return ret;
+	}
 	return proxy.transmit(context, size, command);
 }
 
@@ -152,12 +204,16 @@ static TSS2_RC receive(TSS2_TCTI_CONTEXT *context, size_t *size,
 	ret = proxy.receive(context, size, response, timeout);
 	if (ret || !response || !proxy.selected)
 		return ret;
-	if (*size < 17 || *size > sizeof(proxy.response))
+	if (*size < 10 || *size > sizeof(proxy.response))
 		return TSS2_TCTI_RC_BAD_VALUE;
 	proxy.hit = true;
-	if (proxy.mode == CAPTURE) {
-		memcpy(proxy.response, response, *size);
-		proxy.response_len = *size;
+	if (proxy.mode == CAPTURE || proxy.mode == REDEFINE) {
+		if (!proxy.response_len) {
+			memcpy(proxy.response, response, *size);
+			proxy.response_len = *size;
+		}
+	} else if (*size < 17) {
+		return TSS2_TCTI_RC_BAD_VALUE;
 	} else if (proxy.mode == CORRUPT_HMAC) {
 		if (get_be16(response) == TPM2_ST_SESSIONS)
 			response[*size - 1] ^= 1;
@@ -170,12 +226,16 @@ static TSS2_RC receive(TSS2_TCTI_CONTEXT *context, size_t *size,
 static void intercept(struct tpm *t, __u32 command, enum fault_mode mode)
 {
 	proxy.context = t->tcti;
+	proxy.tpm = t;
 	proxy.transmit = TSS2_TCTI_TRANSMIT(t->tcti);
 	proxy.receive = TSS2_TCTI_RECEIVE(t->tcti);
 	proxy.command = command;
 	proxy.mode = mode;
 	proxy.selected = false;
 	proxy.hit = false;
+	proxy.transmitted = 0;
+	if (mode == CAPTURE || mode == REDEFINE)
+		proxy.response_len = 0;
 	TSS2_TCTI_TRANSMIT(t->tcti) = transmit;
 	TSS2_TCTI_RECEIVE(t->tcti) = receive;
 }
@@ -187,6 +247,143 @@ static void restore(void)
 	TSS2_TCTI_TRANSMIT(proxy.context) = proxy.transmit;
 	TSS2_TCTI_RECEIVE(proxy.context) = proxy.receive;
 	proxy.context = NULL;
+}
+
+/* The response code of the first reply captured. */
+static TSS2_RC captured_rc(void)
+{
+	return proxy.response_len >= 10 ? get_be32(proxy.response + 6) : 0;
+}
+
+/* A format-one response code, whichever handle or session it names. */
+static bool rc_fmt1(TSS2_RC rc, TSS2_RC code)
+{
+	return (rc & TPM2_RC_FMT1) && (rc & 0xbf) == code;
+}
+
+static void replacement_public(struct replacement *r, __u32 index,
+			       TPMA_NV attrs, const __u8 policy[32],
+			       enum replacement_write write)
+{
+	memset(r, 0, sizeof(*r));
+	r->pub.nvPublic.nvIndex = index;
+	r->pub.nvPublic.nameAlg = TPM2_ALG_SHA256;
+	r->pub.nvPublic.attributes = attrs;
+	r->pub.nvPublic.dataSize = TPM_NV_DIGEST_LEN;
+	if (policy) {
+		r->pub.nvPublic.authPolicy.size = TPM_DIGEST_LEN;
+		memcpy(r->pub.nvPublic.authPolicy.buffer, policy,
+		       TPM_DIGEST_LEN);
+	}
+	r->write = write;
+}
+
+/* An index anyone reads and writes, written once. */
+static void replacement_open(struct replacement *r, __u32 index)
+{
+	replacement_public(r, index, TPMA_NV_AUTHWRITE | TPMA_NV_AUTHREAD |
+			   TPMA_NV_NO_DA |
+			   (TPM2_NT_EXTEND << TPMA_NV_TPM2_NT_SHIFT),
+			   NULL, WRITE_PASSWORD);
+}
+
+static void replacement_nvpcr(struct replacement *r, TPMA_NV extra)
+{
+	__u8 policy[TPM_DIGEST_LEN];
+
+	if (tpm_policy_or(nvpcr_authorize, nvpcr_written, policy))
+		memset(policy, 0, sizeof(policy));
+	replacement_public(r, NVPCR_INDEX, TPMA_NV_POLICYWRITE |
+			   TPMA_NV_AUTHREAD | TPMA_NV_NO_DA | extra |
+			   (TPM2_NT_EXTEND << TPMA_NV_TPM2_NT_SHIFT),
+			   policy, WRITE_NVPCR);
+}
+
+static const __u8 replacement_event[TPM_DIGEST_LEN] = {
+	[0 ... TPM_DIGEST_LEN - 1] = 0x5a,
+};
+
+static TSS2_RC nvpcr_first_write(ESYS_CONTEXT *esys, ESYS_TR nv,
+				 TPM2B_MAX_NV_BUFFER *data)
+{
+	TPMT_SYM_DEF sym = { .algorithm = TPM2_ALG_NULL };
+	TPML_DIGEST branches = { .count = 2 };
+	ESYS_TR session = ESYS_TR_NONE;
+	TSS2_RC ret;
+
+	branches.digests[0].size = TPM_DIGEST_LEN;
+	memcpy(branches.digests[0].buffer, nvpcr_authorize, TPM_DIGEST_LEN);
+	branches.digests[1].size = TPM_DIGEST_LEN;
+	memcpy(branches.digests[1].buffer, nvpcr_written, TPM_DIGEST_LEN);
+	ret = Esys_StartAuthSession(esys, ESYS_TR_NONE, ESYS_TR_NONE,
+				    ESYS_TR_NONE, ESYS_TR_NONE, ESYS_TR_NONE,
+				    NULL, TPM2_SE_POLICY, &sym, TPM2_ALG_SHA256,
+				    &session);
+	if (!ret)
+		ret = Esys_TRSess_SetAttributes(esys, session,
+						TPMA_SESSION_CONTINUESESSION,
+						0xff);
+	if (!ret)
+		ret = Esys_PolicyNvWritten(esys, session, ESYS_TR_NONE,
+					   ESYS_TR_NONE, ESYS_TR_NONE, TPM2_NO);
+	if (!ret)
+		ret = Esys_PolicyOR(esys, session, ESYS_TR_NONE, ESYS_TR_NONE,
+				    ESYS_TR_NONE, &branches);
+	if (!ret)
+		ret = Esys_NV_Extend(esys, nv, nv, session, ESYS_TR_NONE,
+				     ESYS_TR_NONE, data);
+	if (session != ESYS_TR_NONE)
+		Esys_FlushContext(esys, session);
+	return ret;
+}
+
+/*
+ * Put replacement in place of its index, defined or not, and write it as
+ * it says, through an ESYS context of its own on t's TCTI, so that t
+ * keeps the old name.
+ */
+static int redefine_behind(struct tpm *t,
+			   const struct replacement *replacement)
+{
+	TPM2B_MAX_NV_BUFFER data = { .size = TPM_NV_DIGEST_LEN };
+	ESYS_TR nv = ESYS_TR_NONE, other = ESYS_TR_NONE;
+	__u32 index = replacement->pub.nvPublic.nvIndex;
+	ESYS_CONTEXT *esys = NULL;
+	TPM2B_AUTH auth = {};
+	TSS2_RC ret;
+
+	memcpy(data.buffer, replacement_event, TPM_NV_DIGEST_LEN);
+	if (Esys_Initialize(&esys, t->tcti, NULL))
+		return -EIO;
+	ret = Esys_TR_FromTPMPublic(esys, index, ESYS_TR_NONE, ESYS_TR_NONE,
+				    ESYS_TR_NONE, &nv);
+	if (!ret)
+		ret = Esys_NV_UndefineSpace(esys, ESYS_TR_RH_OWNER, nv,
+					    ESYS_TR_PASSWORD, ESYS_TR_NONE,
+					    ESYS_TR_NONE);
+	else if (rc_fmt1(ret, TPM2_RC_HANDLE))
+		ret = TSS2_RC_SUCCESS;
+	if (!ret)
+		ret = Esys_NV_DefineSpace(esys, ESYS_TR_RH_OWNER,
+					  ESYS_TR_PASSWORD, ESYS_TR_NONE,
+					  ESYS_TR_NONE, &auth, &replacement->pub,
+					  &other);
+	if (!ret && replacement->write == WRITE_PASSWORD)
+		ret = Esys_NV_Extend(esys, other, other, ESYS_TR_PASSWORD,
+				     ESYS_TR_NONE, ESYS_TR_NONE, &data);
+	else if (!ret && replacement->write == WRITE_NVPCR)
+		ret = nvpcr_first_write(esys, other, &data);
+	Esys_Finalize(&esys);
+	return ret ? -EIO : 0;
+}
+
+/* The value of an extend index after its first write of replacement_event. */
+static int replacement_value(__u8 out[TPM_DIGEST_LEN])
+{
+	__u8 input[2 * TPM_DIGEST_LEN] = {};
+
+	memcpy(input + TPM_DIGEST_LEN, replacement_event, TPM_DIGEST_LEN);
+	return sha256_buffer(input, sizeof(input), out);
 }
 
 static int activate(struct tpm *t, const struct tpm_key *ak)
@@ -437,7 +634,11 @@ int main(int argc, char **argv)
 	__u8 before[32], after[32], event[32] = { 2 };
 	struct tpm *t = NULL, *other = NULL;
 	struct tpm_attestation attestation;
+	__u8 expected[32], old_name[TPM_NAME_LEN], zero[32] = {};
+	struct replacement replacement;
 	bool register_defined = false;
+	bool nvpcr_defined = false;
+	TSS2_RC rc;
 	struct tpm_nv_info info;
 	const char *log_setting;
 	__u8 ak_name[TPM_NAME_LEN];
@@ -489,6 +690,11 @@ int main(int argc, char **argv)
 	CHECK(!tpm_nv_certify(t, &ak, TEST_INDEX, event, sizeof(event), &attestation));
 	tpm_key_flush(t, &ak);
 	puts("authenticated TPM reads, writes, quote and certification succeeded");
+	CHECK(tpm_nv_read(t, 0, after) == -EINVAL);
+	CHECK(tpm_nv_info(t, 0x81000001u, &info) == -EINVAL);
+	CHECK(!tpm_policy_nv_written(zero, false, nvpcr_authorize));
+	CHECK(!tpm_policy_nv_written(zero, true, nvpcr_written));
+	CHECK(!replacement_value(expected));
 
 	if (!strcmp(argv[1], "nv-extend") || !strcmp(argv[1], "nv-replay") ||
 	    !strcmp(argv[1], "unsalted-control")) {
@@ -517,6 +723,96 @@ int main(int argc, char **argv)
 		CHECK(!tpm_nv_read(t, TEST_INDEX, after) && !memcmp(before, after, 32));
 		puts(unsalted ? "negative control: unsalted session accepted suppressed NV_Extend" :
 		     "suppressed NV_Extend with forged or replayed success rejected; register unchanged");
+	} else if (!strcmp(argv[1], "nv-stale-read")) {
+		replacement_open(&replacement, TEST_INDEX);
+		CHECK(!redefine_behind(t, &replacement));
+		intercept(t, TPM2_CC_NV_Read, CAPTURE);
+		CHECK(tpm_nv_read(t, TEST_INDEX, after) == -EIO);
+		rc = captured_rc();
+		restore();
+		CHECK(rc_fmt1(rc, TPM2_RC_BAD_AUTH));
+		CHECK(!tpm_nv_read(t, TEST_INDEX, after) &&
+		      !memcmp(after, expected, 32));
+		puts("NV_Read through a kept handle of a redefined index: "
+		     "TPM_RC_BAD_AUTH; the next read resolves the index again");
+	} else if (!strcmp(argv[1], "nv-stale-info")) {
+		CHECK(!tpm_nv_info(t, TEST_INDEX, &info) &&
+		      info.name_len == TPM_NAME_LEN);
+		memcpy(old_name, info.name, TPM_NAME_LEN);
+		replacement_open(&replacement, TEST_INDEX);
+		CHECK(!redefine_behind(t, &replacement));
+		intercept(t, TPM2_CC_NV_ReadPublic, CAPTURE);
+		CHECK(!tpm_nv_info(t, TEST_INDEX, &info));
+		rc = captured_rc();
+		restore();
+		CHECK(rc_fmt1(rc, TPM2_RC_BAD_AUTH));
+		CHECK(info.defined && info.written &&
+		      (info.attrs & TPMA_NV_AUTHWRITE) &&
+		      info.name_len == TPM_NAME_LEN &&
+		      memcmp(info.name, old_name, TPM_NAME_LEN));
+		intercept(t, TPM2_CC_NV_ReadPublic, REPLAY);
+		put_be16(proxy.response, TPM2_ST_NO_SESSIONS);
+		put_be32(proxy.response + 2, 10);
+		put_be32(proxy.response + 6, TPM2_RC_FAILURE);
+		proxy.response_len = 10;
+		CHECK(tpm_nv_info(t, TEST_INDEX, &info) == -EIO);
+		CHECK(proxy.transmitted == 1);
+		restore();
+		CHECK(!tpm_nv_info(t, TEST_INDEX, &info));
+		/* Last: ESYS refuses every command after a forged reply. */
+		intercept(t, TPM2_CC_NV_ReadPublic, CORRUPT_HMAC);
+		CHECK(tpm_nv_info(t, TEST_INDEX, &info) == -EIO);
+		CHECK(proxy.hit && proxy.transmitted == 1);
+		restore();
+		puts("NV_ReadPublic through a kept handle of a redefined index: "
+		     "TPM_RC_BAD_AUTH; tpm_nv_info() resolves it again and "
+		     "returns the new index, and not after any other failure");
+	} else if (!strcmp(argv[1], "nv-stale-certify")) {
+		replacement_open(&replacement, TEST_INDEX);
+		CHECK(!redefine_behind(t, &replacement));
+		CHECK(!tpm_ak_create(t, &ak));
+		intercept(t, TPM2_CC_NV_Certify, CAPTURE);
+		CHECK(tpm_nv_certify(t, &ak, TEST_INDEX, event, sizeof(event),
+				     &attestation) == -EIO);
+		rc = captured_rc();
+		restore();
+		CHECK(rc_fmt1(rc, TPM2_RC_BAD_AUTH) ||
+		      rc_fmt1(rc, TPM2_RC_AUTH_FAIL));
+		puts("NV_Certify through a kept handle of a redefined index: "
+		     "the session HMAC fails");
+	} else if (!strcmp(argv[1], "nv-stale-extend")) {
+		replacement_public(&replacement, TEST_INDEX,
+				   TPM_REGISTER_ATTRS | TPMA_NV_READ_STCLEAR,
+				   policy, WRITE_NONE);
+		intercept(t, TPM2_CC_NV_Extend, REDEFINE);
+		proxy.replacement = &replacement;
+		CHECK(tpm_nv_extend(t, TEST_INDEX, branch_written, branch_init,
+				    event) < 0);
+		rc = captured_rc();
+		restore();
+		CHECK(rc_fmt1(rc, TPM2_RC_POLICY_FAIL));
+		CHECK(!tpm_nv_info(t, TEST_INDEX, &info) && info.defined &&
+		      (info.attrs & TPMA_NV_READ_STCLEAR) && !info.written);
+		puts("register NV_Extend through a kept handle of an index "
+		     "redefined before it: TPM_RC_POLICY_FAIL; nothing written");
+	} else if (!strcmp(argv[1], "nv-stale-nvpcr")) {
+		replacement_nvpcr(&replacement, 0);
+		CHECK(!redefine_behind(t, &replacement));
+		nvpcr_defined = true;
+		CHECK(!tpm_nvpcr_extend(t, NVPCR_INDEX, nvpcr_authorize, event));
+		replacement_nvpcr(&replacement, TPMA_NV_READ_STCLEAR);
+		intercept(t, TPM2_CC_NV_Extend, REDEFINE);
+		proxy.replacement = &replacement;
+		CHECK(tpm_nvpcr_extend(t, NVPCR_INDEX, nvpcr_authorize,
+				       event) < 0);
+		rc = captured_rc();
+		restore();
+		CHECK(rc_fmt1(rc, TPM2_RC_BAD_AUTH));
+		CHECK(!tpm_nv_read(t, NVPCR_INDEX, after) &&
+		      !memcmp(after, expected, 32));
+		puts("NvPCR NV_Extend through a kept handle of an index "
+		     "redefined before it, under the same policy: "
+		     "TPM_RC_BAD_AUTH; the replacement keeps its value");
 	} else if (!strcmp(argv[1], "pcr-extend")) {
 		intercept(t, TPM2_CC_PCR_Extend, CAPTURE);
 		CHECK(!tpm_pcr_extend(t, 23, event) && proxy.hit);
@@ -609,6 +905,8 @@ out:
 	if (defined) {
 		t = NULL;
 		if (tpm_open(&t) || tpm_nv_undefine(t, TEST_INDEX, NULL, 0) ||
+		    (nvpcr_defined &&
+		     tpm_nv_undefine(t, NVPCR_INDEX, NULL, 0)) ||
 		    (register_defined &&
 		     tpm_nv_undefine(t, NV_INDEX, NULL, 0)))
 			ret = 1;
