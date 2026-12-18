@@ -545,7 +545,9 @@ signed config image.
        activation, an open that joins the held connection without a TPM
        command and one refused for another frozen key name, rejected
        key pins, forged and replayed extension
-       replies, forged NV, PCR, clock and policy-digest readbacks, and
+       replies, forged NV, PCR, clock and policy-digest readbacks, a read
+       through the NV handle a connection keeps after another connection
+       redefined the index, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
        with an empty or SHA-256 response HMAC; malformed lengths are refused.

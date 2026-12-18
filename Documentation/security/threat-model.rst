@@ -1824,7 +1824,10 @@ Successful TPM replies, including the extension acknowledgments and NV,
 PCR and clock readbacks, are authenticated. A device that forwards the
 key creation but suppresses an extension cannot produce a valid success
 response or fabricate the readback. Session failures are not retried as
-measurements.
+measurements. A connection reads the public area of an NV index in the
+session once and keeps the name: a command on an index that another
+connection has since redefined or first written fails its session HMAC,
+or for an extension the cpHash the NV writer signed.
 
 Initial enrollment trusts the authenticated initrd and the kernel TPM
 device it opens (A1, A6, A8). An unreadable frozen identity, a missing pin

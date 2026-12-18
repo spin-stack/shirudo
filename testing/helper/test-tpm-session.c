@@ -192,6 +192,43 @@ static void restore(void)
 	proxy.context = NULL;
 }
 
+/*
+ * Replace TEST_INDEX with an index anyone writes, and write it, through
+ * an ESYS context of its own on t's TCTI, so that t keeps the old name.
+ */
+static int redefine_behind(struct tpm *t)
+{
+	TPM2B_MAX_NV_BUFFER data = { .size = TPM_NV_DIGEST_LEN };
+	ESYS_TR nv = ESYS_TR_NONE, other = ESYS_TR_NONE;
+	TPM2B_NV_PUBLIC pub = {};
+	ESYS_CONTEXT *esys = NULL;
+	TPM2B_AUTH auth = {};
+	int ret = -EIO;
+
+	pub.nvPublic.nvIndex = TEST_INDEX;
+	pub.nvPublic.nameAlg = TPM2_ALG_SHA256;
+	pub.nvPublic.attributes = TPMA_NV_AUTHWRITE | TPMA_NV_AUTHREAD |
+				  TPMA_NV_NO_DA |
+				  (TPM2_NT_EXTEND << TPMA_NV_TPM2_NT_SHIFT);
+	pub.nvPublic.dataSize = TPM_NV_DIGEST_LEN;
+	memset(data.buffer, 0x5a, TPM_NV_DIGEST_LEN);
+	if (Esys_Initialize(&esys, t->tcti, NULL))
+		return -EIO;
+	if (!Esys_TR_FromTPMPublic(esys, TEST_INDEX, ESYS_TR_NONE,
+				   ESYS_TR_NONE, ESYS_TR_NONE, &nv) &&
+	    !Esys_NV_UndefineSpace(esys, ESYS_TR_RH_OWNER, nv,
+				   ESYS_TR_PASSWORD, ESYS_TR_NONE,
+				   ESYS_TR_NONE) &&
+	    !Esys_NV_DefineSpace(esys, ESYS_TR_RH_OWNER, ESYS_TR_PASSWORD,
+				 ESYS_TR_NONE, ESYS_TR_NONE, &auth, &pub,
+				 &other) &&
+	    !Esys_NV_Extend(esys, other, other, ESYS_TR_PASSWORD,
+			    ESYS_TR_NONE, ESYS_TR_NONE, &data))
+		ret = 0;
+	Esys_Finalize(&esys);
+	return ret;
+}
+
 static int activate(struct tpm *t, const struct tpm_key *ak)
 {
 	TPM2B_DIGEST credential = { .size = 32, .buffer = { 7 } };
@@ -663,6 +700,13 @@ int main(int argc, char **argv)
 		CHECK(!tpm_nv_read(t, TEST_INDEX, after) && !memcmp(before, after, 32));
 		puts(unsalted ? "negative control: unsalted session accepted suppressed NV_Extend" :
 		     "suppressed NV_Extend with forged or replayed success rejected; register unchanged");
+	} else if (!strcmp(argv[1], "nv-stale")) {
+		CHECK(!redefine_behind(t));
+		CHECK(tpm_nv_read(t, TEST_INDEX, after) == -EIO);
+		CHECK(!tpm_nv_read(t, TEST_INDEX, after) &&
+		      memcmp(before, after, 32));
+		puts("a kept NV handle whose index was redefined fails the read; "
+		     "the next read resolves the index again");
 	} else if (!strcmp(argv[1], "pcr-extend")) {
 		intercept(t, TPM2_CC_PCR_Extend, CAPTURE);
 		CHECK(!tpm_pcr_extend(t, 23, event) && proxy.hit);
