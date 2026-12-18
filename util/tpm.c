@@ -56,12 +56,11 @@ static int session_start(struct tpm *t, ESYS_TR salt, TPM2_SE type,
 }
 
 static int session_key_create(struct tpm *t, struct tpm_key *key);
+static void writer_drop(struct tpm *t);
 
 /*
- * The session key salts every session, and is loaded only while one
- * starts: the kernel's resource manager loads each object a connection
- * holds before every command and saves and flushes it after. Its
- * template recreates the same key, whose name must be expected if given.
+ * The session key salts every session. Its template recreates the same
+ * key, whose name must be expected if given.
  */
 static int salt_key_create(struct tpm *t, const __u8 *expected,
 			   struct tpm_key *salt)
@@ -97,19 +96,21 @@ static int frozen_session_key_name(__u8 out[TPM_NAME_LEN])
 	return 0;
 }
 
+/*
+ * The connection keeps the session key loaded to salt its policy
+ * sessions. spin's kernel leaves a resource manager space's objects
+ * loaded between its commands, so holding it costs no context traffic.
+ */
 static int session_setup(struct tpm *t, const __u8 *frozen)
 {
-	struct tpm_key salt;
 	int ret;
 
-	ret = salt_key_create(t, frozen, &salt);
+	ret = salt_key_create(t, frozen, &t->salt);
 	if (ret)
 		return ret;
-	memcpy(t->session_key_name, salt.name, TPM_NAME_LEN);
-	ret = session_start(t, salt.handle, TPM2_SE_HMAC, TPM2_ALG_SHA256,
-			    &t->session);
-	tpm_key_flush(t, &salt);
-	return ret;
+	memcpy(t->session_key_name, t->salt.name, TPM_NAME_LEN);
+	return session_start(t, t->salt.handle, TPM2_SE_HMAC, TPM2_ALG_SHA256,
+			     &t->session);
 }
 
 /*
@@ -204,6 +205,8 @@ static int open_tpm(struct tpm **out, bool quiet)
 	if (!t)
 		return -ENOMEM;
 	t->session = ESYS_TR_NONE;
+	t->salt.handle = ESYS_TR_NONE;
+	t->writer_key = ESYS_TR_NONE;
 	ret = Tss2_TctiLdr_Initialize(tcti, &t->tcti);
 	if (ret != TSS2_RC_SUCCESS) {
 		if (!quiet)
@@ -254,6 +257,8 @@ void tpm_close(struct tpm *t)
 	if (t->esys) {
 		if (t->session != ESYS_TR_NONE)
 			Esys_FlushContext(t->esys, t->session);
+		tpm_key_flush(t, &t->salt);
+		writer_drop(t);
 		Esys_Finalize(&t->esys);
 	}
 	if (t->tcti)
@@ -747,15 +752,7 @@ int tpm_nv_read(struct tpm *t, __u32 index, __u8 out[32])
 static int policy_session_start(struct tpm *t, TPMI_ALG_HASH hash,
 				ESYS_TR *session)
 {
-	struct tpm_key salt;
-	int ret;
-
-	ret = salt_key_create(t, t->session_key_name, &salt);
-	if (ret)
-		return ret;
-	ret = session_start(t, salt.handle, TPM2_SE_POLICY, hash, session);
-	tpm_key_flush(t, &salt);
-	return ret;
+	return session_start(t, t->salt.handle, TPM2_SE_POLICY, hash, session);
 }
 
 int tpm_policy_session_start(struct tpm *t, ESYS_TR *session)
@@ -898,6 +895,14 @@ cleanup:
 	return err;
 }
 
+static void writer_drop(struct tpm *t)
+{
+	session_flush(t, t->writer_key);
+	t->writer_key = ESYS_TR_NONE;
+	memzero_explicit(t->writer_key_seed, sizeof(t->writer_key_seed));
+}
+
+/* The key a create left loaded, if it is the one asked for, goes to key. */
 int tpm_writer_load(struct tpm *t,
 		    const __u8 seed[TPM_DIGEST_LEN],
 		    const __u8 expected_public[TPM_NV_WRITER_BYTES],
@@ -905,9 +910,23 @@ int tpm_writer_load(struct tpm *t,
 {
 	__u8 public[TPM_NV_WRITER_BYTES];
 
+	if (t->writer_key != ESYS_TR_NONE &&
+	    !memneq_explicit(t->writer_key_seed, seed, TPM_DIGEST_LEN) &&
+	    !memneq_explicit(t->writer_key_public, expected_public,
+			     TPM_NV_WRITER_BYTES)) {
+		*key = t->writer_key;
+		t->writer_key = ESYS_TR_NONE;
+		memzero_explicit(t->writer_key_seed, sizeof(t->writer_key_seed));
+		return 0;
+	}
+	writer_drop(t);
 	return tpm_writer_primary(t, seed, expected_public, public, key);
 }
 
+/*
+ * The key stays loaded on the connection until its first load: init
+ * creates it, then signs its first register extension with it.
+ */
 int tpm_writer_create(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
 		      __u8 public[TPM_NV_WRITER_BYTES])
@@ -915,9 +934,14 @@ int tpm_writer_create(struct tpm *t,
 	ESYS_TR key = ESYS_TR_NONE;
 	int err;
 
+	writer_drop(t);
 	err = tpm_writer_primary(t, seed, NULL, public, &key);
-	session_flush(t, key);
-	return err;
+	if (err)
+		return err;
+	t->writer_key = key;
+	memcpy(t->writer_key_seed, seed, TPM_DIGEST_LEN);
+	memcpy(t->writer_key_public, public, TPM_NV_WRITER_BYTES);
+	return 0;
 }
 
 int tpm_writer_sign(struct tpm *t, ESYS_TR key,

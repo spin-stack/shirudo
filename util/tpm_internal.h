@@ -21,6 +21,10 @@ struct tpm {
 	TSS2_TCTI_CONTEXT	*tcti;
 	ESYS_CONTEXT		*esys;
 	ESYS_TR			session;
+	struct tpm_key		salt;
+	ESYS_TR			writer_key;
+	__u8			writer_key_seed[TPM_DIGEST_LEN];
+	__u8			writer_key_public[TPM_NV_WRITER_BYTES];
 	__u8			writer_seed[TPM_DIGEST_LEN];
 	__u8			writer_public[TPM_NV_WRITER_BYTES];
 	bool			writer_set;
