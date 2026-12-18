@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/fs.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -79,6 +80,8 @@ struct image_context {
 	struct config_certificate certificates[KEYS_MAX];
 	int config_state;	/* what current_config() refused status with */
 	char command[48];	/* the running command, for messages */
+	dev_t runtime_device;	/* the runtime the certificates were read from */
+	bool runtime_loaded;
 	bool loaded;
 	bool boot_keys_open;
 	bool boot_target_valid;
@@ -288,6 +291,7 @@ static void close_config_certificates(void)
 {
 	size_t i;
 
+	image.runtime_loaded = false;
 	for (i = 0; i < KEYS_MAX; i++) {
 		cert_free(&image.certificates[i].parsed);
 		xfree(image.certificates[i].der, image.certificates[i].size);
@@ -405,6 +409,8 @@ static int load_runtime_config(bool trusted_boot)
 		return ret;
 
 	/* Keep the certificates read from the verified runtime for this command. */
+	image.runtime_device = root.st_dev;
+	image.runtime_loaded = true;
 	return 0;
 }
 
@@ -428,8 +434,11 @@ static int mount_runtime(bool trusted_boot)
 	if (!image.loaded)
 		return -EINVAL;
 	if (!trusted_boot && !stat(RUNTIME_DIR, &st) &&
-	    !runtime_observed(st.st_dev))
+	    !runtime_observed(st.st_dev)) {
+		if (image.runtime_loaded && image.runtime_device == st.st_dev)
+			return 0;
 		return load_runtime_config(trusted_boot);
+	}
 	ret = config_image_open_root(image.bootstrap.runtime,
 				     image.bootstrap.runtime_root,
 				     &opened);
@@ -1025,11 +1034,61 @@ int image_boot_keys(struct trusted_set *set)
 	return 0;
 }
 
-int image_boot_keys_close(void)
-{
-	int ret = 0, err;
+/*
+ * Removing a mapping waits for RCU (the device's slab caches and its
+ * bufio client are destroyed behind rcu_barrier()), time the vCPU spends
+ * idle. So init unmounts the boot keys' two mappings at once, removes them
+ * in a thread of its own while it loads the guards, and waits for that
+ * removal in image_boot_keys_close() before it builds the identity and
+ * attaches a guard, or leaves.
+ */
+static struct boot_removal {
+	pthread_t thread;
+	struct dm_verity candidate;
+	struct dm_verity runtime;
+	int ret;
+	bool handed;
+	bool running;
+} boot_removal;
 
-	if (!image.boot_keys_open)
+static int remove_boot_mapping(struct dm_verity *device)
+{
+	int err;
+
+	if (!device->name[0])
+		return 0;
+	err = dm_verity_remove(device, false);
+	if (err)
+		dm_verity_close(device);
+	return err && err != -ENXIO && err != -ENODEV ? err : 0;
+}
+
+static void *remove_boot_mappings(void *arg)
+{
+	struct boot_removal *removal = arg;
+	int ret, err;
+
+	ret = remove_boot_mapping(&removal->candidate);
+	err = remove_boot_mapping(&removal->runtime);
+	removal->ret = ret ? ret : err;
+	return NULL;
+}
+
+/* Hands a mapping to the removal: its loop devices are the thread's now. */
+static struct dm_verity take_mapping(struct dm_verity *device)
+{
+	struct dm_verity taken = *device;
+
+	device->data_loop_fd = -1;
+	device->hash_loop_fd = -1;
+	return taken;
+}
+
+int image_boot_keys_release(void)
+{
+	int ret = 0;
+
+	if (!image.boot_keys_open || boot_removal.handed)
 		return 0;
 	image_config_clear();
 	if (image.candidate_fd >= 0)
@@ -1039,22 +1098,36 @@ int image_boot_keys_close(void)
 	if (umount(CONFIG_CANDIDATE_DIR) && errno != EINVAL &&
 	    errno != ENOENT)
 		ret = -errno;
-	if (image.candidate_device.name[0]) {
-		err = dm_verity_remove(&image.candidate_device, false);
-		if (!ret && err && err != -ENXIO && err != -ENODEV)
-			ret = err;
-	}
 	config_image_close(&image.candidate);
 	if (umount(RUNTIME_DIR) && errno != EINVAL && errno != ENOENT &&
 	    !ret)
 		ret = -errno;
-	if (image.boot_runtime.name[0]) {
-		err = dm_verity_remove(&image.boot_runtime, false);
-		if (!ret && err && err != -ENXIO && err != -ENODEV)
-			ret = err;
-	}
-	image.boot_keys_open = false;
+	boot_removal.candidate = take_mapping(&image.candidate_device);
+	boot_removal.runtime = take_mapping(&image.boot_runtime);
+	boot_removal.ret = 0;
+	boot_removal.handed = true;
+	if (pthread_create(&boot_removal.thread, NULL, remove_boot_mappings,
+			   &boot_removal))
+		remove_boot_mappings(&boot_removal);
+	else
+		boot_removal.running = true;
 	return ret;
+}
+
+int image_boot_keys_close(void)
+{
+	int ret;
+
+	if (!image.boot_keys_open)
+		return 0;
+	ret = image_boot_keys_release();
+	if (boot_removal.running) {
+		pthread_join(boot_removal.thread, NULL);
+		boot_removal.running = false;
+	}
+	boot_removal.handed = false;
+	image.boot_keys_open = false;
+	return ret ? ret : boot_removal.ret;
 }
 
 int image_boot(void)
@@ -1228,9 +1301,6 @@ static int image_gate(const char *command, int argc, const char **argv)
 		return -EPROTO;
 	ret = image_bootstrap_load();
 	if (ret < 0)
-		return ret;
-	ret = load_runtime_config(false);
-	if (ret)
 		return ret;
 	if (refuse_operator_option(command, argc, argv))
 		return 1;
