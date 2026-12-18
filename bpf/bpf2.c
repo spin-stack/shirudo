@@ -20,7 +20,7 @@ static __always_inline int shirudo_self_or_deny(enum tamper_point point)
 	__u32 zero = 0;
 
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
-	if (!id || !shirudo_task_is_self(id))
+	if (!id || !shirudo_task_is_self())
 		return shirudo_tamper_deny(point, -EACCES);
 	return 0;
 }
@@ -245,7 +245,7 @@ int BPF_PROG(shirudo_lsm_task_prctl, int option, unsigned long arg2,
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
 	if (!id)
 		return -EACCES;
-	if (!shirudo_task_is_self(id))
+	if (!shirudo_task_is_self())
 		return shirudo_tamper_deny(TAMPER_EXE_IDENTITY, -EPERM);
 	return -ENOSYS;
 }
@@ -284,7 +284,7 @@ static __always_inline int shirudo_bpffs_guard(__u32 target_dev,
 		return 0;
 	if (!shirudo_protected_filesystem(id, target_dev))
 		return 0;
-	if (shirudo_task_is_self(id))
+	if (shirudo_task_is_self())
 		return 0;
 	if (target_dev == id->sb_dev && point != TAMPER_MAX)
 		return shirudo_tamper_deny(point, -EPERM);
@@ -346,7 +346,7 @@ int BPF_PROG(shirudo_lsm_key_permission, key_ref_t key_ref,
 	}
 	if (need == KEY_NEED_SEARCH && possessed)
 		return 0;
-	return shirudo_task_is_self(id) ? 0 :
+	return shirudo_task_is_self() ? 0 :
 	       shirudo_tamper_deny(TAMPER_KEYRING, -EACCES);
 }
 
@@ -390,7 +390,7 @@ static __always_inline int shirudo_mountpoint_guard(struct dentry *dentry)
 	}
 deny:
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
-	if (id && shirudo_task_is_self(id))
+	if (id && shirudo_task_is_self())
 		return 0;
 	return shirudo_tamper_deny(TAMPER_BPFFS_UMOUNT_ABOVE, -EPERM);
 }
@@ -420,7 +420,7 @@ static __always_inline int pin_grant_ioctl(struct file *file, unsigned int cmd)
 	__u64 *ino;
 
 	if (!id || !id->sb_dev || BPF_CORE_READ(file, f_inode, i_sb, s_dev) != id->sb_dev ||
-	    !shirudo_task_is_self(id))
+	    !shirudo_task_is_self())
 		return -EPERM;
 	if (cmd == SHIRUDO_PIN_GRANT_END) {
 		bpf_task_storage_delete(&shirudo_unlink_grant, task);
@@ -1080,7 +1080,7 @@ static __always_inline int shirudo_parent_mount(struct super_block *sb,
 	if (!sb || !id || !id->run_dev ||
 	    BPF_CORE_READ(sb, s_dev) != id->run_dev)
 		return 0;
-	return trusted_target && shirudo_task_is_self(id) ? 0 : -EPERM;
+	return trusted_target && shirudo_task_is_self() ? 0 : -EPERM;
 }
 
 static __always_inline int shirudo_image_mount(struct super_block *sb,
@@ -1099,7 +1099,7 @@ static __always_inline int shirudo_image_mount(struct super_block *sb,
 	if (!device)
 		return 0;
 	if (replace && device->kind == DEVICE_CONFIG &&
-	    shirudo_task_is_self(id))
+	    shirudo_task_is_self())
 		return 0;
 	return -EPERM;
 }
@@ -1354,7 +1354,7 @@ int BPF_PROG(shirudo_lsm_bdev_setintegrity, struct block_device *bdev,
 	if (!diff) {
 		device.kind = DEVICE_RUNTIME;
 	} else {
-		if (!shirudo_task_is_self(id))
+		if (!shirudo_task_is_self())
 			return 0;
 		expected = bpf_task_storage_get(&shirudo_roots,
 						bpf_get_current_task_btf(),
@@ -1397,7 +1397,7 @@ static __always_inline int shirudo_dm_ioctl(struct file *file,
 	struct sb_id *id = shirudo_policy();
 	struct inode *inode;
 
-	if (ret || !id || shirudo_task_is_self(id))
+	if (ret || !id || shirudo_task_is_self())
 		return ret;
 	inode = BPF_CORE_READ(file, f_inode);
 	if ((BPF_CORE_READ(inode, i_mode) & 0170000) != 0020000 ||
@@ -1488,7 +1488,7 @@ int BPF_PROG(shirudo_lsm_tpm_command, struct file *file,
 	if (!id || length > 4096)
 		return -EPERM;
 	access = shirudo_tpm_access(command, length, id->config_pcr);
-	if (shirudo_tpm_allowed(access, shirudo_task_is_self(id)))
+	if (shirudo_tpm_allowed(access, shirudo_task_is_self()))
 		return 0;
 	if (length >= 18) {
 		__u32 code, index;
