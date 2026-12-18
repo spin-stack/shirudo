@@ -6202,6 +6202,149 @@ static const struct bpf_core_relo *find_relo_core(struct bpf_program *prog, int 
 	return NULL;
 }
 
+/* A local root type whose vmlinux candidates bpf_core_prefill_cands() collects. */
+struct bpf_core_want {
+	const struct btf_type *t;
+	const char *name;
+	size_t essent_len;
+	__u32 id;
+	int next; /* the next want whose essential name is as long, or -1 */
+	struct bpf_core_cand_list *cands;
+};
+
+#define BPF_CORE_WANT_LENS 64
+
+static int bpf_core_want_add(struct bpf_core_want **wants, int *cnt,
+			     const struct btf *local_btf, __u32 id)
+{
+	const struct btf_type *t;
+	struct bpf_core_want *w;
+	const char *name;
+	int i;
+
+	for (i = 0; i < *cnt; i++)
+		if ((*wants)[i].id == id)
+			return 0;
+	t = btf__type_by_id(local_btf, id);
+	if (!t)
+		return 0;
+	name = btf__name_by_offset(local_btf, t->name_off);
+	if (str_is_empty(name))
+		return 0;
+	w = libbpf_reallocarray(*wants, *cnt + 1, sizeof(**wants));
+	if (!w)
+		return -ENOMEM;
+	*wants = w;
+	w = &w[(*cnt)++];
+	w->t = t;
+	w->name = name;
+	w->essent_len = bpf_core_essential_name_len(name);
+	w->id = id;
+	w->next = -1;
+	w->cands = calloc(1, sizeof(*w->cands));
+	return w->cands ? 0 : -ENOMEM;
+}
+
+/* Find the vmlinux candidates of every local type the object's CO-RE
+ * relocations look up in one pass over the target BTF, rather than one
+ * pass for each type in bpf_core_find_cands(), and put them in cand_cache.
+ * Each list is the one bpf_core_find_cands() builds from vmlinux: the
+ * same filters, in ascending ID order. A type without a vmlinux candidate
+ * is not cached, so bpf_core_find_cands() still looks in module BTFs.
+ */
+static int bpf_core_prefill_cands(struct bpf_object *obj, struct hashmap *cand_cache)
+{
+	const struct btf_ext_info *seg = &obj->btf_ext->core_relo_info;
+	const struct btf *targ_btf = obj->btf_vmlinux_override ?: obj->btf_vmlinux;
+	int by_len[BPF_CORE_WANT_LENS], cnt = 0, i, n, err = 0, sec_num = 0;
+	struct bpf_core_want *wants = NULL, *w;
+	struct bpf_core_cand *new_cands;
+	const struct btf_ext_info_sec *sec;
+	const struct bpf_core_relo *rec;
+	const struct btf_type *t;
+	struct bpf_program *prog;
+	const char *targ_name;
+	size_t targ_essent_len;
+	__u32 kinds = 0;
+
+	if (obj->gen_loader || !targ_btf)
+		return 0;
+
+	for_each_btf_ext_sec(seg, sec) {
+		int sec_idx = seg->sec_idxs[sec_num++];
+
+		for_each_btf_ext_rec(seg, sec, i, rec) {
+			if (rec->kind == BPF_CORE_TYPE_ID_LOCAL)
+				continue;
+			prog = find_prog_by_sec_insn(obj, sec_idx, rec->insn_off / BPF_INSN_SZ);
+			if (!prog || prog->load_strategy == BPF_PROG_LOAD_STRATEGY_DISABLED)
+				continue;
+			err = bpf_core_want_add(&wants, &cnt, obj->btf, rec->type_id);
+			if (err)
+				goto out;
+		}
+	}
+	if (!cnt)
+		goto out;
+
+	for (i = 0; i < BPF_CORE_WANT_LENS; i++)
+		by_len[i] = -1;
+	for (i = cnt - 1; i >= 0; i--) {
+		size_t slot = min(wants[i].essent_len, (size_t)BPF_CORE_WANT_LENS - 1);
+
+		wants[i].next = by_len[slot];
+		by_len[slot] = i;
+		kinds |= 1u << btf_kind(wants[i].t);
+		if (btf_is_any_enum(wants[i].t))
+			kinds |= 1u << BTF_KIND_ENUM | 1u << BTF_KIND_ENUM64;
+	}
+
+	n = btf__type_cnt(targ_btf);
+	for (i = 1; i < n; i++) {
+		int j;
+
+		t = btf__type_by_id(targ_btf, i);
+		if (!(kinds & (1u << btf_kind(t))))
+			continue;
+		targ_name = btf__name_by_offset(targ_btf, t->name_off);
+		if (str_is_empty(targ_name))
+			continue;
+		targ_essent_len = bpf_core_essential_name_len(targ_name);
+		j = by_len[min(targ_essent_len, (size_t)BPF_CORE_WANT_LENS - 1)];
+		for (; j >= 0; j = wants[j].next) {
+			w = &wants[j];
+			if (w->essent_len != targ_essent_len ||
+			    !btf_kind_core_compat(t, w->t) ||
+			    strncmp(w->name, targ_name, targ_essent_len) != 0)
+				continue;
+			new_cands = libbpf_reallocarray(w->cands->cands, w->cands->len + 1,
+							sizeof(*new_cands));
+			if (!new_cands) {
+				err = -ENOMEM;
+				goto out;
+			}
+			new_cands[w->cands->len].btf = targ_btf;
+			new_cands[w->cands->len].id = i;
+			w->cands->cands = new_cands;
+			w->cands->len++;
+		}
+	}
+
+	for (i = 0; i < cnt; i++) {
+		if (!wants[i].cands->len)
+			continue;
+		err = hashmap__set(cand_cache, wants[i].id, wants[i].cands, NULL, NULL);
+		if (err)
+			goto out;
+		wants[i].cands = NULL;
+	}
+out:
+	for (i = 0; i < cnt; i++)
+		bpf_core_free_cands(wants[i].cands);
+	free(wants);
+	return err;
+}
+
 static int bpf_core_resolve_relo(struct bpf_program *prog,
 				 const struct bpf_core_relo *relo,
 				 int relo_idx,
@@ -6276,6 +6419,9 @@ bpf_object__relocate_core(struct bpf_object *obj, const char *targ_btf_path)
 		err = PTR_ERR(cand_cache);
 		goto out;
 	}
+	err = bpf_core_prefill_cands(obj, cand_cache);
+	if (err)
+		goto out;
 
 	seg = &obj->btf_ext->core_relo_info;
 	sec_num = 0;
