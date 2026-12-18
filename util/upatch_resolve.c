@@ -348,7 +348,7 @@ static int kernel_btf_is_vmlinux(__u32 id)
 	return strcmp(name, "vmlinux") == 0;
 }
 
-int kernel_vmlinux_btf(struct btf **vmlinux)
+static int vmlinux_btf_load(struct btf **vmlinux, __u32 *vmlinux_id)
 {
 	__u32 id = 0;
 	int ret;
@@ -361,9 +361,46 @@ int kernel_vmlinux_btf(struct btf **vmlinux)
 		if (ret < 0)
 			return ret;
 		*vmlinux = btf__load_from_kernel_by_id(id);
-		return *vmlinux ? 0 : -errno;
+		if (!*vmlinux)
+			return -errno;
+		*vmlinux_id = id;
+		return 0;
 	}
 	return -EXDEV;
+}
+
+int kernel_vmlinux_btf(struct btf **vmlinux)
+{
+	__u32 id;
+
+	return vmlinux_btf_load(vmlinux, &id);
+}
+
+/*
+ * The kernel's BTF is ~6 MB to copy out and parse, and the kernel keeps
+ * the same one until it reboots: one copy serves every reader of a
+ * process.
+ */
+static struct {
+	struct btf	*btf;
+	__u32		id;
+} vmlinux_shared;
+
+int kernel_vmlinux_btf_shared(const struct btf **vmlinux, __u32 *id)
+{
+	int ret;
+
+	if (!vmlinux_shared.btf) {
+		ret = vmlinux_btf_load(&vmlinux_shared.btf, &vmlinux_shared.id);
+		if (ret) {
+			vmlinux_shared.btf = NULL;
+			return ret;
+		}
+	}
+	*vmlinux = vmlinux_shared.btf;
+	if (id)
+		*id = vmlinux_shared.id;
+	return 0;
 }
 
 /*

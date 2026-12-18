@@ -25,6 +25,7 @@
 #include "log.h"
 #include "paths.h"
 #include "tamper.h"
+#include "upatch_resolve.h"
 
 static const struct bpf_obj_get_opts ro_pin = {
 	.sz = sizeof(ro_pin),
@@ -288,40 +289,9 @@ static int guard_program_maps(const struct bpf_prog_info *program,
 	return 0;
 }
 
-static int guard_kernel_btf(__u32 id, struct btf **result)
-{
-	struct bpf_btf_info info = {};
-	__u32 length = sizeof(info);
-	char name[16] = {};
-	struct btf *btf;
-	int fd, ret;
-
-	fd = bpf_btf_get_fd_by_id(id);
-	if (fd < 0)
-		return -errno;
-	info.name = (uintptr_t)name;
-	info.name_len = sizeof(name);
-	ret = bpf_btf_get_info_by_fd(fd, &info, &length);
-	if (ret)
-		ret = -errno;
-	else if (!info.kernel_btf ||
-		 !memchr(name, '\0', sizeof(name)) ||
-		 strcmp(name, "vmlinux"))
-		ret = -EPROTO;
-	close(fd);
-	if (ret)
-		return ret;
-	btf = btf__load_from_kernel_by_id(id);
-	ret = libbpf_get_error(btf);
-	if (ret)
-		return ret;
-	*result = btf;
-	return 0;
-}
-
 static int guard_link(const struct image_guard *guard,
 		      const __u32 maps[GUARD_MAP_COUNT],
-		      struct btf **kernel, __u32 *kernel_id)
+		      const struct btf *kernel, __u32 kernel_id)
 {
 	struct bpf_link_info link = {};
 	struct bpf_prog_info program = {};
@@ -364,13 +334,7 @@ static int guard_link(const struct image_guard *guard,
 	    link.tracing.target_obj_id != program.attach_btf_obj_id ||
 	    link.tracing.target_btf_id != program.attach_btf_id)
 		return -EPROTO;
-	if (!*kernel) {
-		ret = guard_kernel_btf(program.attach_btf_obj_id, kernel);
-		if (ret)
-			return ret;
-		*kernel_id = program.attach_btf_obj_id;
-	}
-	if (*kernel_id != program.attach_btf_obj_id)
+	if (kernel_id != program.attach_btf_obj_id)
 		return -EPROTO;
 	suffix = guard->prog;
 	if (!str_skip_prefix(&suffix, "shirudo_lsm_") &&
@@ -378,7 +342,7 @@ static int guard_link(const struct image_guard *guard,
 		return -EPROTO;
 	if (strsprintf(function, sizeof(function), "bpf_lsm_%s", suffix) < 0)
 		return -ENAMETOOLONG;
-	type_id = btf__find_by_name_kind(*kernel, function, BTF_KIND_FUNC);
+	type_id = btf__find_by_name_kind(kernel, function, BTF_KIND_FUNC);
 	if (type_id <= 0 || (__u32)type_id != program.attach_btf_id)
 		return -EPROTO;
 	return guard_program_maps(&program, map_ids, maps);
@@ -417,12 +381,14 @@ int image_guards_ready(void)
 		},
 	};
 	__u32 map_ids[GUARD_MAP_COUNT] = {};
-	struct btf *kernel = NULL;
-	__u32 kernel_id = 0;
+	const struct btf *kernel;
+	__u32 kernel_id;
 	__u32 i, j;
 	int ret;
 
 	ret = guard_map_ids(map_ids);
+	if (!ret)
+		ret = kernel_vmlinux_btf_shared(&kernel, &kernel_id);
 	if (ret)
 		return ret;
 	for (i = 0; i < ARRAY_SIZE(groups); i++) {
@@ -430,15 +396,13 @@ int image_guards_ready(void)
 			const struct image_guard *guard =
 				&groups[i].guards[j];
 
-			ret = guard_link(guard, map_ids, &kernel, &kernel_id);
+			ret = guard_link(guard, map_ids, kernel, kernel_id);
 			if (ret) {
 				pr_err("image: missing or invalid guard %s: %s",
 				       guard->pin, strerror(-ret));
-				goto out;
+				return ret;
 			}
 		}
 	}
-out:
-	btf__free(kernel);
-	return ret;
+	return 0;
 }

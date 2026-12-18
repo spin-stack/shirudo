@@ -26,6 +26,7 @@
 
 #include "kernel_abi.h"
 #include "loader.h"
+#include "upatch_resolve.h"
 
 #define MAP_SHA_SIZE	32U
 #define BTF_MAX_UNWRAP	32
@@ -203,22 +204,17 @@ int kernel_abi_validate_btf(const struct btf *btf,
 
 int kernel_abi_check(char *detail, size_t detail_sz)
 {
-	struct btf *btf;
-	long err;
-	int ret;
+	const struct btf *btf;
+	int err;
 
 	if (detail && detail_sz)
 		detail[0] = '\0';
-	btf = btf__load_vmlinux_btf();
-	err = libbpf_get_error(btf);
+	err = kernel_vmlinux_btf_shared(&btf, NULL);
 	if (err)
 		return abi_fail(detail, detail_sz,
 				"cannot read target kernel BTF: %s; boot a shirudo-patched kernel",
-				strerror((int)-err));
-
-	ret = kernel_abi_validate_btf(btf, detail, detail_sz);
-	btf__free(btf);
-	return ret;
+				strerror(-err));
+	return kernel_abi_validate_btf(btf, detail, detail_sz);
 }
 
 /* The hook an lsm or lsm.s program attaches to, NULL for another kind. */

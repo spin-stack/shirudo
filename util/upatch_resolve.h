@@ -41,6 +41,13 @@ int upatch_each_link_info(const char *name,
  */
 int kernel_vmlinux_btf(struct btf **vmlinux) __must_check;
 
+/*
+ * The same BTF, read once and kept for the life of the process: the
+ * caller never frees it. id, when not NULL, takes its BTF object id.
+ */
+int kernel_vmlinux_btf_shared(const struct btf **vmlinux, __u32 *id)
+	__must_check;
+
 /* From the first link, or from an XDP program pin when it has none. */
 int upatch_first_prog_id(const char *name, __u32 *out);
 

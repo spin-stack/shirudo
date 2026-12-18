@@ -360,6 +360,20 @@ static int find_gate_programs(struct bpf_object *obj,
 	return 0;
 }
 
+/* The kernel's BTF the process read once, rather than a copy of its own. */
+static int object_use_kernel_btf(struct bpf_object *obj)
+{
+	const struct btf *btf;
+	int err;
+
+	err = kernel_vmlinux_btf_shared(&btf, NULL);
+	if (!err)
+		err = bpf_object__set_vmlinux_btf(obj, btf);
+	if (err)
+		pr_err("init: read the kernel's vmlinux BTF: %s", strerror(-err));
+	return err;
+}
+
 /* Attach in order. The caller owns each pinned link, including on failure. */
 static int attach_gates(struct bpf_program *const programs[GATE_HOOK_COUNT],
 			const enum gate_guard *order, size_t count,
@@ -524,6 +538,8 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		return err;
 	}
 	err = share_policy_maps(policy, obj);
+	if (!err)
+		err = object_use_kernel_btf(obj);
 	if (!err)
 		err = bpf_object__load(obj);
 	if (!err)
@@ -1021,8 +1037,8 @@ static const char *const label_kfuncs[] = {
 static int label_kfuncs_set(struct bpf_object *obj)
 {
 	__u32 ids[ARRAY_SIZE(label_kfuncs)];
+	const struct btf *btf;
 	struct bpf_map *map;
-	struct btf *btf;
 	__s32 type;
 	size_t i;
 	int err;
@@ -1032,7 +1048,7 @@ static int label_kfuncs_set(struct bpf_object *obj)
 		pr_err("init: the embedded LSM object lacks the label kfunc ids");
 		return -ENOENT;
 	}
-	err = kernel_vmlinux_btf(&btf);
+	err = kernel_vmlinux_btf_shared(&btf, NULL);
 	if (err) {
 		pr_err("init: read the kernel's vmlinux BTF: %s", strerror(-err));
 		return err;
@@ -1048,7 +1064,6 @@ static int label_kfuncs_set(struct bpf_object *obj)
 		}
 		ids[i] = (__u32)type;
 	}
-	btf__free(btf);
 	if (err)
 		return err;
 	err = bpf_map__set_initial_value(map, ids, sizeof(ids));
@@ -1063,6 +1078,9 @@ static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 	int err;
 
 	err = label_kfuncs_set(obj);
+	if (err)
+		return err;
+	err = object_use_kernel_btf(obj);
 	if (err)
 		return err;
 	err = bpf_object__load(obj);

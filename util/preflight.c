@@ -32,6 +32,7 @@
 #include "malloc.h"
 #include "paths.h"
 #include "preflight.h"
+#include "upatch_resolve.h"
 
 #ifndef KEY_SPEC_USER_KEYRING
 #define KEY_SPEC_USER_KEYRING	(-4)
@@ -519,12 +520,11 @@ static void check_tpm(struct preflight_result *r)
  */
 void preflight_run(struct preflight_result *out, int settings_err)
 {
-	struct btf *btf;
+	const struct btf *btf;
 
 	memset(out, 0, sizeof(*out));
 	check_settings(out, settings_err);
-	btf = btf__load_vmlinux_btf();
-	if (libbpf_get_error(btf))
+	if (kernel_vmlinux_btf_shared(&btf, NULL))
 		btf = NULL;
 	check_root(out);
 	check_bpf_lsm(out);
@@ -532,7 +532,6 @@ void preflight_run(struct preflight_result *out, int settings_err)
 	check_signed_loader_abi(out, btf);
 	check_lsm_hooks(out, btf);
 	check_kernel_options(out, btf);
-	btf__free(btf);
 	check_lockdown(out);
 	check_cert(out);
 	check_trusted_set(out);
