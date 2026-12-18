@@ -209,6 +209,20 @@ static inline bool kind_is_kprobe_multi(__u32 kind)
 	return kind == UPATCH_ATTACH_KPROBE_MULTI || kind == UPATCH_ATTACH_KRETPROBE_MULTI;
 }
 
+static inline bool kind_is_tcx(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_TCX_INGRESS || kind == UPATCH_ATTACH_TCX_EGRESS;
+}
+
+/*
+ * The kinds that attach once per device of their signed classes, each
+ * kept loaded by a program pin of its own while no device runs it.
+ */
+static inline bool kind_on_device(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_XDP || kind_is_tcx(kind);
+}
+
 /*
  * Whether the size bytes at path hold a string that a policy label can
  * name files with: an absolute path of at most UPATCH_POLICY_PATH_LEN_MAX
@@ -258,11 +272,45 @@ struct upatch_target_err {
  */
 int upatch_restore(const char *path, int root_fd,
 		   struct upatch_target_err *target);
-int upatch_install(const char *path);
-int upatch_remove(const char *path);
 /*
- * The same from a file the caller holds open: fd is read, and path only
- * names it in messages and reports.
+ * An install and a removal that a sync of the tree with ID tree applies:
+ * the install records that tree on the archive, and a upatch whose
+ * archive records a tree is removed only by that tree's.
+ */
+int upatch_install(const char *path, const char *tree);
+int upatch_remove(const char *path, const char *tree);
+
+/* A tree ID is a package name, shorter than BPM_MAX_NAME. */
+#define TREE_ID_MAX	128
+
+/*
+ * The tree whose add loaded the archive of name in the archive
+ * directory dir, or with held the one boot restore holds: 0 with the ID
+ * in tree, -ENODATA when no tree loaded it, or as
+ * upatch_archive_open_at() fails, -ENOENT without the file.
+ */
+int upatch_archive_tree(int dir, const char *name, bool held,
+			char tree[TREE_ID_MAX]);
+
+/*
+ * Where boot restore holds the archive of a upatch a tree loaded and it
+ * could not restore: beside the archives, under a name no scan of them
+ * selects, until that tree's sync loads it again or its delete removes
+ * it.
+ */
+#define UPATCH_HELD_SUFFIX	".upatch.held"
+/*
+ * Loads again the held archive of name, as the add of the tree with ID
+ * tree whose state still holds the payload: only when the archive
+ * records that tree and carries that payload. The load removes the held
+ * archive; one that fails leaves it held. 0 when there is none or it is
+ * loaded, or -errno.
+ */
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN]);
+/*
+ * As a bpm package does, from a file the caller holds open: fd is read,
+ * and path only names it in messages and reports.
  */
 int upatch_install_fd(const char *path, int fd);
 int upatch_remove_fd(const char *path, int fd);

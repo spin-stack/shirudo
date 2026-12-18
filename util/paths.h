@@ -50,6 +50,7 @@
 #define RUN_DIR			"/run/shirudo"
 #define BPFFS_DIR		RUN_DIR "/bpffs"
 #define XDP_PROG_PIN_PREFIX	"xdp_prog_"
+#define TCX_PROG_PIN_PREFIX	"tcx_prog_"
 #define LINK_PIN_PREFIX		"link_"
 /* The init record written from the initrd, until the root adopts it. */
 #define EVENTLOG_PENDING_PATH	RUN_DIR "/eventlog.pending"
@@ -171,6 +172,13 @@
  * descriptor the load attached through.
  */
 #define XATTR_UPROBE_PATH	"security.bpf.shirudo.uprobe"
+
+/*
+ * On the archive of a upatch a tree sync loaded: the ID of that tree,
+ * whose delete alone unloads it. On the archive and not the pins, which
+ * every boot makes again; the seal makes it unforgeable there.
+ */
+#define XATTR_TREE		"security.bpf.shirudo.tree"
 
 /*
  * Boot restore's marks, kept until the next boot: a directory for each

@@ -222,8 +222,8 @@ one usually still compiles and passes tests.
   pattern, because none of those can introduce unsigned code; detach,
   update and corruption of BPF objects from userspace are denied by the
   LSM. In the `lsm/bpf` hook the `bool kernel` argument is the
-  discriminator: calls from inside a signed loader are allowed,
-  userspace calls are filtered.
+  discriminator: calls from inside a signed loader are allowed but
+  for `BPF_MAP_GET_FD_BY_ID`, userspace calls are filtered.
 - **The operator never touches the kernel keyring or the TPM; the
   target never touches the private key.**
 - **The bpf keyring is the trust anchor.** Every target requires the kernel
@@ -258,7 +258,13 @@ one usually still compiles and passes tests.
   restored. A upatch whose uprobe target is missing or another build
   at boot is left out of the restore and of the init event, its archive
   removed, and `status` reports it until the next boot from a mark in
-  the private bpffs; any other restore failure fails `init`. The
+  the private bpffs; the archive of a upatch a tree loaded is held as
+  `<name>.upatch.held` instead, as only that tree's delete removes it,
+  and that tree's next `bpm tree sync` loads it again with a measured
+  load while its `state.json` holds the add. Every lookup of those
+  archives and of the tree's state that a load, an unload, the restore
+  or the sync makes for this goes below the verified state root without
+  crossing a mount (R22). Any other restore failure fails `init`. The
   register follows
   systemd's NvPCR construction (`util/chain.c`): an NV extend index that
   clears at TPM reset, a first write only possible while PCRs 9 and 11

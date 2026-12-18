@@ -114,7 +114,6 @@ int report_encode(const struct op_report *r, const char *kernel_release,
 
 int report_emit(const char *path, const struct op_report *r)
 {
-	struct seal_output out;
 	struct utsname uts;
 	size_t cap;
 	char *buf;
@@ -125,21 +124,34 @@ int report_emit(const char *path, const struct op_report *r)
 		pr_err("report: encode failed: %s", strerror(-ret));
 		return ret;
 	}
+	ret = report_write("report", path, buf, 0644);
+	xfree(buf, cap);
+	return ret;
+}
+
+int report_write(const char *what, const char *path, const char *doc,
+		 mode_t mode)
+{
+	struct seal_output out;
+	int ret;
+
 	if (strcmp(path, "-") == 0) {
-		printf("%s\n", buf);
-		xfree(buf, cap);
+		printf("%s\n", doc);
+		if (fflush(stdout) || ferror(stdout)) {
+			pr_err("%s: write standard output: %s", what,
+			       strerror(EIO));
+			return -EIO;
+		}
 		return 0;
 	}
-	ret = seal_output_create(&out, path, 0644);
+	ret = seal_output_create(&out, path, mode);
 	if (ret) {
-		pr_err("report: open %s: %s", path, strerror(-ret));
-		xfree(buf, cap);
+		pr_err("%s: open %s: %s", what, path, strerror(-ret));
 		return ret;
 	}
-	ret = seal_output_commit(&out, buf, strlen(buf));
+	ret = seal_output_commit(&out, doc, strlen(doc));
 	if (ret)
-		pr_err("report: write %s: %s", path, strerror(-ret));
-	xfree(buf, cap);
+		pr_err("%s: write %s: %s", what, path, strerror(-ret));
 	return ret;
 }
 

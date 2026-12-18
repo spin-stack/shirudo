@@ -320,11 +320,15 @@ shirudo-xdp-reconcile.service
    * - ``ExecStart``
      - ``/run/shirudo/runtime/usr/bin/shirudo upatch reconcile``
    * - ``After``
-     - ``shirudo.service``
+     - ``shirudo.service`` and the initrd handover's unit, whose
+       adoption of the initrd's eventlog record a reconcile waits for.
    * - ``ConditionPathIsMountPoint``
      - ``/run/shirudo/runtime``
    * - ``ConditionPathExists``
-     - ``/run/shirudo/bpffs/lsm_link``
+     - ``/run/shirudo/bpffs/lsm_link``, and not
+       ``/run/shirudo/eventlog.pending``: a start while the initrd's
+       record is pending is skipped, and the handover starts a pass once
+       it has adopted it
    * - ``StartLimitIntervalSec``
      - ``0``, because a burst of new veths would otherwise disable it
    * - ``TimeoutStartSec``

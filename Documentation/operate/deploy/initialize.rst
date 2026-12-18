@@ -88,7 +88,7 @@ Check that init worked
         UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
         TpmMeasured        OK      NV index 0x01818E00 readable
         ConfigActive       OK      config 0bf6491fdc7b.. is active
-        XdpCovered         OK      every device an XDP upatch selects runs it
+        XdpCovered         OK      every device an XDP or tcx upatch selects runs it
         BinariesCovered    OK      every labeled or probed file has its label or its probes
         TreeApplied        OK      no upatch tree configured
 
@@ -115,7 +115,7 @@ Check that init worked
    ``Status: ok`` and every condition ``OK`` mean that enforcement is
    attached, the ``.bpf`` keyring is the one init sealed, the register
    matches the eventlog, every pinned upatch is measured, the config is
-   active and every device an XDP upatch selects runs it.
+   active and every device an XDP or tcx upatch selects runs it.
 
 2. Read where the register was bound:
 
@@ -331,8 +331,8 @@ one that fails, with ``boot-restore: failed to apply <file>`` and
 blocked``. The upatches it loaded before that one stay loaded, and no
 register measures them. The archive is sealed, so the next boot tries
 the same upatch again. The usual cause is a kernel on which the upatch
-no longer loads, or a device that an XDP upatch selects whose driver
-refuses it. :ref:`boot-restore-lockout` describes the way out.
+no longer loads, or a device that an XDP or tcx upatch selects whose
+driver refuses it. :ref:`boot-restore-lockout` describes the way out.
 
 A upatch whose uprobe names a binary that is gone, or that a package
 upgrade replaced with another build, does not stop init. The restore
@@ -340,7 +340,10 @@ leaves it out and removes its archive, with ``boot-restore: <name> is
 not restored and its archive is removed, its uprobe target <path> is
 another build``, or ``is missing``. ``shirudo status`` then reports
 ``degraded`` and lists the upatch under ``BinariesCovered`` until the
-next boot, see :ref:`status-degraded`.
+next boot, see :ref:`status-degraded`. The archive of a upatch that
+``bpm tree sync`` loaded is held instead, with ``its archive is held
+for its tree``, and the tree's next sync loads it again once the binary
+is the build it was made for.
 
 Init stops the same way, with ``boot-restore: cannot read the pins of
 <name>`` and the error, when it cannot read the pin directory of an

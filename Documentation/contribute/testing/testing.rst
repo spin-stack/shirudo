@@ -312,18 +312,21 @@ A shell test is named ``t<F><K><NN>-<what>.sh``:
        seal, task authority, task and socket policy inheritance, the
        keyrings and the TPM path
    * - 7
-     - ``functional/bpm/``, ``functional/bpm-segments/``,
-       ``functional/bpm-pending/``, ``functional/bpm-migrate/``,
-       ``functional/bpm-limit/``
+     - ``functional/bpm/``, ``functional/bpm-bound/``,
+       ``functional/bpm-segments/``, ``functional/bpm-pending/``,
+       ``functional/bpm-migrate/``, ``functional/bpm-limit/``,
+       ``functional/bpm-reboot/``
      - Package commands, Beefile policy labels, publishing and the
        upatch tree; ``bpm-segments`` boots a separate VM, whose node
        starts without a tree, for the walk through a tree's segments
        and the keepalive window over them, ``bpm-pending`` one for
        a pending operation a later segment no longer holds, and
        ``bpm-migrate`` one for a node that leaves its tree for another
-       tree, and ``bpm-limit`` one that fills a target with upatches,
-       which ``make -C testing functional/bpm-limit`` runs and no other
-       goal or CI shard does
+       tree, ``bpm-bound`` one for a upatch only its own tree unloads,
+       ``bpm-reboot`` one that boots twice, for the archive boot restore
+       holds for a upatch of a tree, and ``bpm-limit`` one that fills a
+       target with upatches, which ``make -C testing
+       functional/bpm-limit`` runs and no other goal or CI shard does
    * - 8
      - ``functional/otel/``
      - Map export, the status keepalive, OTLP transport and TLS policy
@@ -510,12 +513,13 @@ targets for 60 seconds on each push to ``main``, for 10 seconds on a
 pull request, in which each still runs its seeds, and for 10 minutes in
 a run started by hand.
 
-MemorySanitizer sees what libc writes only through the functions it
-intercepts, and ``scandirat()`` is not one of them. Under
-``SANITIZE=memory`` the unit harness wraps it and marks the entries it
-reads as written (:src:`testing/unit/unit.c`). A report on memory that
-libc allocated and the code under test reads means another function
-without an interceptor: wrap it there the same way.
+MemorySanitizer sees what libc or the kernel writes only through the
+functions it intercepts, and ``scandirat()`` and ``bpf()`` are not among
+them. Under ``SANITIZE=memory`` the unit harness wraps ``scandirat()`` and
+libbpf's ``bpf_btf_get_info_by_fd()`` and marks what they read as written
+(:src:`testing/unit/unit.c`). A report on memory that libc or the kernel
+wrote and the code under test reads means another function without an
+interceptor: wrap it there the same way.
 
 Run the fuzz targets
 --------------------
@@ -616,12 +620,13 @@ The prepared Ubuntu image masks ``multipathd.service`` and
 ``multipathd.socket``. The VMs use virtio disks, and the test kernel
 has no device-mapper multipath support.
 
-A family's VM runs its target tests itself and powers off. The VM of
-``image-reboot`` runs its tests, reboots and runs them again before it
-powers off: the reboot keeps the disk and resets the TPM, and a test
-reads which boot it is in from ``SHIRUDO_TEST_BOOT``, ``1`` or ``2``, and
-keeps what it carries across in ``SHIRUDO_TEST_RESULTS``. The second
-boot's output follows the first in ``result/guest.log``. The
+A family's VM runs its target tests itself and powers off. The VMs of
+``image-reboot`` and ``bpm-reboot`` run their tests, reboot and run them
+again before they power off: the reboot keeps the disk and resets the
+TPM, and a test reads which boot it is in from ``SHIRUDO_TEST_BOOT``,
+``1`` or ``2``, and keeps what it carries across in
+``SHIRUDO_TEST_RESULTS``. The second boot's output follows the first in
+``result/guest.log``. The
 end-to-end VM prepares itself the same way and waits while the host runs
 its target tests over SSH, then powers off. The operator VM of the
 end-to-end test has no TPM and no shirudo kernel arguments; it builds

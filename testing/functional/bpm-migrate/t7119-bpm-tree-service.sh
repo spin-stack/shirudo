@@ -54,18 +54,13 @@ command -v python3 >/dev/null 2>&1 || test_skip_all "no python3"
 	test_skip_all "tree state is not where t7118 leaves it"
 
 # Under the library's errexit a failing step would end the cleanup. The
-# move loads what the trees deliver again, which t7120 expects unloaded,
-# as t7118 leaves it.
+# move loads what the trees deliver again, which only a delete of the
+# tree or a leave unloads: t7120 leaves the tree and unloads it.
 cleanup()
 {
 	[ ! -s "$WORK/mock.pid" ] ||
 		kill "$(cat "$WORK/mock.pid")" 2>/dev/null || true
 	tree_registry_stop
-	for name in shirudo-test-tree-match shirudo-test-tree-skip; do
-		[ ! -e "$PINS/$name/link" ] ||
-			"$SHIRUDO_BIN" upatch unload \
-				"$FIXTURES/$name.unload.upatch" >/dev/null 2>&1 || true
-	done
 	rm -rf "$WORK"
 }
 trap cleanup EXIT

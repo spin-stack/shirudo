@@ -51,6 +51,7 @@
 #include "util/java_agent.h"
 #include "util/json.h"
 #include "util/kernel_abi.h"
+#include "util/kernel_btf.h"
 #include "util/identity.h"
 #include "util/keyring.h"
 #include "util/tpm.h"
@@ -72,6 +73,7 @@
 #include "util/upatch_resolve.h"
 #include "util/upatch_verify.h"
 #include "util/upatch_table.h"
+#include "util/tcx.h"
 #include "util/upatch_usdt.h"
 #include "util/version.h"
 #include "util/xdp.h"
@@ -243,6 +245,7 @@ enum upatch_op_opt {
 	UPATCH_OP_EXPECT_CHAIN,
 	UPATCH_OP_EXPECT_VERSION_ID,
 	UPATCH_OP_REPORT,
+	UPATCH_OP_GET,		/* load alone */
 };
 
 static const struct opt_spec upatch_op_opts[] = {
@@ -254,8 +257,24 @@ static const struct opt_spec upatch_op_opts[] = {
 		"write the JSON report; - for standard output" },
 };
 
+static const struct opt_spec upatch_load_opts[] = {
+	[UPATCH_OP_EXPECT_CHAIN] = { "--expect-chain", 0, 0, "<register>",
+		"refuse unless the register holds this" },
+	[UPATCH_OP_EXPECT_VERSION_ID] = { "--expect-version-id", 0, 0,
+		"<version-id>", "refuse unless SHIRUDO_VERSION_ID is this" },
+	[UPATCH_OP_REPORT] = { "--report", 0, 0, "<path>",
+		"write the JSON report; - for standard output" },
+	[UPATCH_OP_GET] = { "--get", 0, 0, "<path>",
+		"once loaded, write what `upatch get --json --show-full` "
+		"prints of it; - for standard output" },
+};
+
 static const struct help_section upatch_op_sections[] = {
 	HELP_OPTIONS("options:", upatch_op_opts),
+};
+
+static const struct help_section upatch_load_sections[] = {
+	HELP_OPTIONS("options:", upatch_load_opts),
 };
 
 static const struct help upatch_info_help = {
@@ -288,7 +307,7 @@ static const struct help upatch_list_help = {
 static const struct help upatch_load_help = {
 	.usage   = "shirudo upatch load [--expect-chain <register>]\n"
 		   "                           [--expect-version-id <version-id>]\n"
-		   "                           [--report <path>] <file>",
+		   "                           [--report <path>] [--get <path>] <file>",
 	.summary = "Load a signed .upatch into the kernel: verify its "
 		   "signature, run its\nloader, pin what it attached and "
 		   "extend this boot's TPM measurement\nregister (target).",
@@ -298,9 +317,10 @@ static const struct help upatch_load_help = {
 "  shirudo upatch load --expect-chain \\\n"
 "    c50b22ac27c5bb6a90ee5ff9b440fbbd5bb60b84a2aa7b395daec3f330886fcd \\\n"
 "    cve-2026-31431-af-alg-block.upatch\n"
-"  shirudo upatch load --report - cve-2026-31431-af-alg-block.upatch",
-	.sections   = upatch_op_sections,
-	.n_sections = ARRAY_SIZE(upatch_op_sections),
+"  shirudo upatch load --report - cve-2026-31431-af-alg-block.upatch\n"
+"  shirudo upatch load --get - cve-2026-31431-af-alg-block.upatch",
+	.sections   = upatch_load_sections,
+	.n_sections = ARRAY_SIZE(upatch_load_sections),
 };
 
 static const struct help upatch_unload_help = {
@@ -1285,6 +1305,9 @@ static const char *attach_kind_name(__u32 kind)
 		return "uretprobe";
 	case UPATCH_ATTACH_USDT:
 		return "usdt";
+	case UPATCH_ATTACH_TCX_INGRESS:
+	case UPATCH_ATTACH_TCX_EGRESS:
+		return tcx_kind_name(kind);
 	default:
 		return "unknown";
 	}
@@ -1640,6 +1663,10 @@ static int link_matches_spec(int link_fd,
 			return -EXDEV;
 		/* The caller's namespace was checked before the devices were read. */
 		return 0;
+	case UPATCH_ATTACH_TCX_INGRESS:
+	case UPATCH_ATTACH_TCX_EGRESS:
+		return tcx_link_matches(&info, ifindex,
+					tcx_attach_type(spec->kind)) ? 0 : -EXDEV;
 	case UPATCH_ATTACH_CGROUP_SKB_INGRESS:
 	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
 		return -EXDEV;
@@ -1816,20 +1843,29 @@ static int prog_pin_path(char *pin, size_t sz, const char *dir,
 	return upatch_link_pin(pin, sz, dir, attach_idx);
 }
 
+/* What the journal calls a per-device kind. */
+static const char *device_kind_label(__u32 kind)
+{
+	return kind_is_tcx(kind) ? tcx_kind_name(kind) : "XDP";
+}
+
 /*
  * Links exist only per device, so with none attached the pin is what keeps
  * the program loaded, and its index is what ties it to its signed classes.
  */
-static int pin_xdp_prog(int prog_fd, const char *name, __u32 index)
+static int pin_device_prog(int prog_fd, const char *name,
+			   const struct prog_spec *spec, __u32 index)
 {
 	char pin[PATH_MAX];
 	int ret;
 
-	if (upatch_xdp_prog_pin(pin, sizeof(pin), name, index))
+	if (upatch_device_prog_pin(pin, sizeof(pin), name,
+				   upatch_device_prog_prefix(spec->kind), index))
 		return -ENAMETOOLONG;
 	ret = obj_repin(prog_fd, pin);
 	if (ret)
-		pr_err("upatch: cannot pin XDP program %s: %s",
+		pr_err("upatch: cannot pin %s program %s: %s",
+		       device_kind_label(spec->kind),
 		       pin, strerror(-ret));
 	return ret;
 }
@@ -1880,10 +1916,48 @@ static int xdp_attach_one(int prog_fd, const struct prog_spec *spec,
 	return ret;
 }
 
-static int attach_xdp_devices(int prog_fd, const struct prog_spec *spec,
-			      const struct xdp_device *devices, size_t count,
-			      const char *dir, __u32 *pinned)
+/*
+ * 0 with the link pinned at pin, XDP_ERR_LINK_SCOPE or a negative errno.
+ * BPF_F_BEFORE with no relative program puts it at the head of the chain,
+ * before anything attached there already or later without that flag.
+ */
+static int tcx_attach_one(int prog_fd, const struct prog_spec *spec,
+			  const struct xdp_device *dev, const char *pin)
 {
+	LIBBPF_OPTS(bpf_link_create_opts, opts, .flags = BPF_F_BEFORE);
+	int fd, ret;
+
+	ret = xdp_device_verify(dev);
+	if (ret)
+		return ret;
+	fd = bpf_link_create(prog_fd, (int)dev->ifindex,
+			     tcx_attach_type(spec->kind), &opts);
+	if (fd < 0)
+		return fd;
+	ret = link_matches_spec(fd, spec, dev->ifindex);
+	if (ret == -EXDEV)
+		ret = XDP_ERR_LINK_SCOPE;
+	if (!ret)
+		ret = xdp_device_verify(dev);
+	if (!ret)
+		ret = obj_pin(fd, pin);
+	close(fd);
+	return ret;
+}
+
+static int device_attach_one(int prog_fd, const struct prog_spec *spec,
+			     const struct xdp_device *dev, const char *pin)
+{
+	if (kind_is_tcx(spec->kind))
+		return tcx_attach_one(prog_fd, spec, dev, pin);
+	return xdp_attach_one(prog_fd, spec, dev, pin);
+}
+
+static int attach_devices(int prog_fd, const struct prog_spec *spec,
+			  const struct xdp_device *devices, size_t count,
+			  const char *dir, __u32 *pinned)
+{
+	const char *label = kind_is_tcx(spec->kind) ? "tcx" : "xdp";
 	__u32 attached = 0;
 	size_t i;
 
@@ -1898,31 +1972,31 @@ static int attach_xdp_devices(int prog_fd, const struct prog_spec *spec,
 			return -EOVERFLOW;
 		if (upatch_link_pin(pin, sizeof(pin), dir, *pinned))
 			return -ENAMETOOLONG;
-		ret = xdp_attach_one(prog_fd, spec, dev, pin);
+		ret = device_attach_one(prog_fd, spec, dev, pin);
 		if (ret == XDP_ERR_NO_NATIVE) {
 			pr_warn("xdp: skipping %s (ifindex %u, class %u): native XDP unsupported",
 				dev->name, dev->ifindex, xdp_device_class(dev));
 			continue;
 		}
 		if (xdp_attach_skippable(ret, dev)) {
-			pr_warn("xdp: skipping %s (ifindex %u): %s",
+			pr_warn("%s: skipping %s (ifindex %u): %s", label,
 				dev->name, dev->ifindex,
 				xdp_attach_strerror(ret));
 			continue;
 		}
 		if (ret) {
-			pr_err("xdp: cannot attach to %s (ifindex %u): %s",
+			pr_err("%s: cannot attach to %s (ifindex %u): %s", label,
 			       dev->name, dev->ifindex, xdp_attach_strerror(ret));
 			return ret;
 		}
 		(*pinned)++;
 		attached++;
-		pr_info("xdp: attached %s (ifindex %u, class %u) at %s",
+		pr_info("%s: attached %s (ifindex %u, class %u) at %s", label,
 			dev->name, dev->ifindex, xdp_device_class(dev), pin);
 	}
 	if (!attached)
-		pr_info("xdp: no attachable interface matches signed class mask %u yet",
-			spec->device_classes);
+		pr_info("%s: no attachable interface matches signed class mask %u yet",
+			label, spec->device_classes);
 	return 0;
 }
 
@@ -1943,7 +2017,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	char pin[PATH_MAX + 32];
 	__u32 pinned_links = 0;
 	size_t nr_devices = 0;
-	bool has_xdp = false;
+	bool has_device = false;
 	bool *made = NULL;
 	int test_fd = -1;
 	int ret;
@@ -1955,8 +2029,8 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	if (upatch_pin_path(dir, sizeof(dir), name, NULL))
 		return -ENAMETOOLONG;
 	for (i = 0; i < nr_progs; i++)
-		if (specs[i].kind == UPATCH_ATTACH_XDP)
-			has_xdp = true;
+		if (kind_on_device(specs[i].kind))
+			has_device = true;
 
 	ret = mkdir_if_absent(BPFFS_UPATCHES_DIR, 0700, NULL);
 	if (ret) {
@@ -1970,7 +2044,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	made = xcalloc(nr_progs, sizeof(*made));
 	if (!made)
 		return -ENOMEM;
-	if (has_xdp) {
+	if (has_device) {
 		ret = netns_initial();
 		if (!ret)
 			ret = xdp_devices_read(&devices, &nr_devices);
@@ -2040,18 +2114,18 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 			continue;
 		}
 		attach_seen++;
-		if (spec->kind == UPATCH_ATTACH_XDP) {
-			ret = pin_xdp_prog(inner_fd, name, i);
+		if (kind_on_device(spec->kind)) {
+			ret = pin_device_prog(inner_fd, name, spec, i);
 			if (ret)
 				goto out;
 			made[i] = true;
-			ret = attach_xdp_devices(inner_fd, spec, devices, nr_devices,
-						 dir, &pinned_links);
+			ret = attach_devices(inner_fd, spec, devices, nr_devices,
+					     dir, &pinned_links);
 			if (ret)
 				goto out;
 			continue;
 		}
-		if (has_xdp) {
+		if (has_device) {
 			if (pinned_links == UINT32_MAX) {
 				ret = -EOVERFLOW;
 				goto out;
@@ -2107,7 +2181,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 			goto out;
 		}
 		made[i] = true;
-		if (has_xdp)
+		if (has_device)
 			pinned_links++;
 		pr_info("upatch load: program %u (%s) pinned at %s",
 			i, kind, pin);
@@ -2137,11 +2211,13 @@ out:
 		}
 		attach_seen = 0;
 		for (i = 0; i < nr_progs; i++) {
-			if (made[i] && specs[i].kind == UPATCH_ATTACH_XDP &&
-			    !upatch_xdp_prog_pin(pin, sizeof(pin), name, i))
+			if (made[i] && kind_on_device(specs[i].kind) &&
+			    !upatch_device_prog_pin(pin, sizeof(pin), name,
+						    upatch_device_prog_prefix(specs[i].kind),
+						    i))
 				unlink(pin);
 			if (made[i] &&
-			    !(has_xdp && specs[i].role == UPATCH_PROG_ROLE_ATTACH) &&
+			    !(has_device && specs[i].role == UPATCH_PROG_ROLE_ATTACH) &&
 			    !prog_pin_path(pin, sizeof(pin), dir,
 					   serializers_dir, &specs[i],
 					   attach_count, attach_seen))
@@ -3521,30 +3597,78 @@ static int emit_json_record(const char *path, const char *json, size_t len)
 
 static int persist_upatch(const __u8 *buf, size_t len, const char *name)
 {
-	char dst[PATH_MAX];
-	int ret;
+	char entry[NAME_MAX + 1];
+	int dir, ret;
 
-	ret = seal_mkdir_p(UPATCHES_DIR, 0700);
-	if (ret) {
-		pr_err("upatch: cannot create %s: %s",
-		       UPATCHES_DIR, strerror(-ret));
+	ret = upatch_archive_entry(entry, sizeof(entry), name, false);
+	if (ret)
 		return ret;
+	dir = upatch_archives_open(true);
+	if (dir < 0) {
+		pr_err("upatch: cannot open %s: %s", UPATCHES_DIR, strerror(-dir));
+		return dir;
 	}
-	if (strsprintf(dst, sizeof(dst), "%s/%s.upatch", UPATCHES_DIR,
-		       name) < 0)
-		return -ENAMETOOLONG;
-
-	return seal_write_file(dst, buf, len, 0644);
+	ret = seal_write_file_at(dir, entry, buf, len, 0644);
+	close(dir);
+	return ret;
 }
+
+static int upatch_get_show(const char *cmd, const char *want, bool json,
+			   bool show_full, bool source,
+			   struct seal_output *out);
 
 struct op_args {
 	const char	*file;
 	const char	*expect_chain;
 	const char	*expect_version_id;
 	const char	*report;
+	const char	*get;
 	bool		skip_preflight;
 	bool		loaded_is_done;
+	const char	*tree;	/* the tree a sync applies the file for */
 };
+
+/*
+ * The directory path names its file in, and the name in it: "." for a
+ * bare name. 0, or -1 for a directory that cannot be read.
+ */
+static int file_parent(const char *path, struct stat *dir, const char **name)
+{
+	char parent[PATH_MAX];
+	const char *slash = strrchr(path, '/');
+	size_t len;
+
+	if (!slash) {
+		*name = path;
+		return stat(".", dir);
+	}
+	*name = slash + 1;
+	len = slash > path ? (size_t)(slash - path) : 1;
+	if (len >= sizeof(parent))
+		return -1;
+	memcpy(parent, path, len);
+	parent[len] = '\0';
+	return stat(parent, dir);
+}
+
+/*
+ * Whether two paths of the command line name one file: the same string,
+ * standard output twice included, the same inode where both exist, or
+ * the same name in the same directory where they do not yet.
+ */
+static bool same_file(const char *a, const char *b)
+{
+	struct stat sa, sb;
+	const char *na, *nb;
+
+	if (!strcmp(a, "-") || !strcmp(b, "-") || !strcmp(a, b))
+		return !strcmp(a, b);
+	if (!stat(a, &sa) && !stat(b, &sb))
+		return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+	return !file_parent(a, &sa, &na) && !file_parent(b, &sb, &nb) &&
+	       sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino &&
+	       !strcmp(na, nb);
+}
 
 /*
  * The options and the file of a load or an unload into args, which the
@@ -3560,7 +3684,10 @@ static int parse_op_args(int argc, const char **argv, const char *verb,
 
 	if (strsprintf(command, sizeof(command), "upatch %s", verb) < 0)
 		return EXIT_USAGE;
-	OPT_INIT(&p, command, upatch_op_opts, help, argc, argv, 1);
+	if (help == &upatch_load_help)
+		OPT_INIT(&p, command, upatch_load_opts, help, argc, argv, 1);
+	else
+		OPT_INIT(&p, command, upatch_op_opts, help, argc, argv, 1);
 	for (opt = opt_next(&p); opt != OPT_END; opt = opt_next(&p)) {
 		switch (opt) {
 		case UPATCH_OP_EXPECT_CHAIN:
@@ -3576,6 +3703,9 @@ static int parse_op_args(int argc, const char **argv, const char *verb,
 			break;
 		case UPATCH_OP_REPORT:
 			args->report = p.value;
+			break;
+		case UPATCH_OP_GET:
+			args->get = p.value;
 			break;
 		case OPT_ARG:
 			if (args->file) {
@@ -3594,6 +3724,14 @@ static int parse_op_args(int argc, const char **argv, const char *verb,
 	if (!args->file) {
 		opt_usage(&p, "takes %s", help == &upatch_load_help ?
 			  "<file>" : "<directive>");
+		return EXIT_USAGE;
+	}
+	if (args->get && args->report && same_file(args->get, args->report)) {
+		opt_usage(&p, "--report and --get name the same file");
+		return EXIT_USAGE;
+	}
+	if (args->get && same_file(args->get, args->file)) {
+		opt_usage(&p, "--get names the upatch it loads");
 		return EXIT_USAGE;
 	}
 	return 0;
@@ -3709,15 +3847,21 @@ static void java_options_sync(const char *op)
  */
 static int undo_load(const char *name, __u32 type)
 {
-	char persisted[PATH_MAX];
-	int ret;
+	char entry[NAME_MAX + 1];
+	int dir, ret;
 
 	ret = type == UPATCH_TYPE_JAVA ? java_agent_retire(name) :
 					 remove_pin_dir(name);
-	if (!ret && strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-			       UPATCHES_DIR, name) >= 0 &&
-	    unlink(persisted) != 0 && errno != ENOENT)
-		ret = -errno;
+	if (!ret)
+		ret = upatch_archive_entry(entry, sizeof(entry), name, false);
+	dir = ret ? -1 : upatch_archives_open(false);
+	if (!ret && dir < 0 && dir != -ENOENT)
+		ret = dir;
+	if (dir >= 0) {
+		if (unlinkat(dir, entry, 0) && errno != ENOENT)
+			ret = -errno;
+		close(dir);
+	}
 	return ret;
 }
 
@@ -3835,6 +3979,302 @@ static int undo_unmeasured(struct op_report *rep, const char *op,
 	return ret;
 }
 
+/* A tree ID is a package name, shorter than BPM_MAX_NAME. */
+#define TREE_ID_MAX	128
+
+static int fd_tree(int fd, char tree[TREE_ID_MAX])
+{
+	ssize_t n;
+
+	n = fgetxattr(fd, XATTR_TREE, tree, TREE_ID_MAX - 1);
+	if (n < 0)
+		return -errno;
+	return span_to_str(tree, TREE_ID_MAX, tree, (size_t)n);
+}
+
+int upatch_archive_tree(int dir, const char *name, bool held,
+			char tree[TREE_ID_MAX])
+{
+	int fd, ret;
+
+	fd = upatch_archive_open_at(dir, name, held);
+	if (fd < 0)
+		return fd;
+	ret = fd_tree(fd, tree);
+	close(fd);
+	return ret;
+}
+
+/*
+ * The tree of name's archive, or with held also of the archive boot
+ * restore holds: -ENOENT only when the sealed archive directory holds
+ * neither.
+ */
+static int recorded_tree(const char *name, bool held, char tree[TREE_ID_MAX])
+{
+	int dir, ret;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	ret = upatch_archive_tree(dir, name, false, tree);
+	if (ret == -ENOENT && held)
+		ret = upatch_archive_tree(dir, name, true, tree);
+	close(dir);
+	return ret;
+}
+
+static int archive_tree_record(const char *name, const char *tree)
+{
+	int dir, fd, ret;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	fd = upatch_archive_open_at(dir, name, false);
+	close(dir);
+	if (fd < 0)
+		return fd;
+	ret = fsetxattr(fd, XATTR_TREE, tree, strlen(tree), 0) ? -errno : 0;
+	close(fd);
+	return ret;
+}
+
+/*
+ * A tree's add of the payload already loaded takes the upatch over, so
+ * that one root loaded by hand before the sync does not stay outside the
+ * tree. One another tree loaded stays that tree's.
+ */
+static int tree_take_loaded(const char *name, const char *tree,
+			    struct op_report *rep)
+{
+	char recorded[TREE_ID_MAX];
+	int err;
+
+	err = recorded_tree(name, false, recorded);
+	if (!err && !strcmp(recorded, tree))
+		return 0;
+	if (!err) {
+		pr_err("upatch load: %s is loaded by the tree %s, not %s; refused",
+		       name, recorded, tree);
+		rep_fail(rep, "pin", "already_loaded", EEXIST,
+			 "upatch loaded by another tree");
+		return -EEXIST;
+	}
+	if (err == -ENODATA)
+		err = archive_tree_record(name, tree);
+	if (err) {
+		pr_err("upatch load: cannot record the tree %s on the archive of %s: %s",
+		       tree, name, strerror(-err));
+		rep_fail(rep, "persist", "unknown", -err,
+			 "cannot record the tree");
+	}
+	return err;
+}
+
+/*
+ * A directive is bound to no tree, and the delete of one tree is the
+ * same file as that of another tree with the same payload: a upatch a
+ * tree loaded is unloaded only by a sync of that tree, which passes its
+ * ID. 0 to go on, 1 refused.
+ */
+static int tree_unload_allowed(const char *name, const char *tree,
+			       struct op_report *rep)
+{
+	char recorded[TREE_ID_MAX];
+	int err;
+
+	err = recorded_tree(name, true, recorded);
+	if (err == -ENODATA || err == -ENOENT)
+		return 0;
+	if (err) {
+		pr_err("upatch unload: cannot read the tree recorded for %s: %s; refused",
+		       name, strerror(-err));
+		rep_fail(rep, "pin", "tree_bound", -err,
+			 "tree record unreadable");
+		return 1;
+	}
+	if (tree && !strcmp(recorded, tree))
+		return 0;
+	pr_err("upatch unload: tree_bound, %s was loaded by the tree %s and only a delete of that tree unloads it; refused",
+	       name, recorded);
+	rep_fail(rep, "pin", "tree_bound", EPERM, "loaded by a tree");
+	return 1;
+}
+
+/*
+ * A load writes the archive anew, without the record of the tree whose
+ * add loaded it: over the archive boot restore holds, it would hand that
+ * upatch to whoever unloads the new one. Only the same tree's add loads
+ * it again. 0 to go on, 1 refused.
+ */
+static int tree_load_allowed(const char *name, const char *tree,
+			     struct op_report *rep)
+{
+	char recorded[TREE_ID_MAX];
+	int err;
+
+	err = recorded_tree(name, true, recorded);
+	if (err == -ENODATA || err == -ENOENT)
+		return 0;
+	if (err) {
+		pr_err("upatch load: cannot read the tree recorded for %s: %s; refused",
+		       name, strerror(-err));
+		rep_fail(rep, "pin", "tree_bound", -err,
+			 "tree record unreadable");
+		return 1;
+	}
+	if (tree && !strcmp(recorded, tree))
+		return 0;
+	if (tree) {
+		pr_err("upatch load: %s is the tree %s's, not %s; refused",
+		       name, recorded, tree);
+		rep_fail(rep, "pin", "already_loaded", EEXIST,
+			 "upatch loaded by another tree");
+		return 1;
+	}
+	pr_err("upatch load: tree_bound, the archive of %s records the tree %s and only that tree loads it; refused",
+	       name, recorded);
+	rep_fail(rep, "pin", "tree_bound", EPERM, "archived for a tree");
+	return 1;
+}
+
+/* Where the archive of name, or the held one, is, for a message. */
+static const char *archive_shown(char out[PATH_MAX], const char *name,
+				 bool held)
+{
+	char entry[NAME_MAX + 1];
+
+	if (upatch_archive_entry(entry, sizeof(entry), name, held) ||
+	    strsprintf(out, PATH_MAX, "%s/%s", UPATCHES_DIR, entry) < 0)
+		return name;
+	return out;
+}
+
+/*
+ * The archive directory, for an unload to remove the files of name: -1
+ * when it holds none, -2 refused, as the files of a upatch must be
+ * looked up where they are, not where a mount leads, and a delete
+ * reports itself applied only once they are gone.
+ */
+static int archives_for_unload(struct op_report *rep)
+{
+	int dir = upatch_archives_open(false);
+
+	if (dir >= 0 || dir == -ENOENT)
+		return dir >= 0 ? dir : -1;
+	pr_err("upatch unload: detach_failed, cannot open %s: %s; repeat the unload",
+	       UPATCHES_DIR, strerror(-dir));
+	rep_fail(rep, "pin", "detach_failed", -dir,
+		 "archive directory unreachable");
+	return -2;
+}
+
+/*
+ * Whether name has no archive in dir, which is -1 without an archive
+ * directory: an entry that cannot be opened, foreign or under a mount,
+ * is one that is there.
+ */
+static bool archive_absent(int dir, const char *name)
+{
+	int fd;
+
+	if (dir < 0)
+		return true;
+	fd = upatch_archive_open_at(dir, name, false);
+	if (fd >= 0)
+		close(fd);
+	return fd == -ENOENT;
+}
+
+/*
+ * The archive of name, or the held one, removed from dir: 0 when it is
+ * gone or was never there, 1 with the delete refused and left for the
+ * next attempt, for one that stays, under a mount or otherwise.
+ */
+static int archive_remove(int dir, const char *name, bool held,
+			  struct op_report *rep)
+{
+	char entry[NAME_MAX + 1], shown[PATH_MAX];
+	int err;
+
+	if (dir < 0)
+		return 0;
+	err = upatch_archive_entry(entry, sizeof(entry), name, held);
+	if (!err && unlinkat(dir, entry, 0) && errno != ENOENT)
+		err = -errno;
+	if (!err)
+		return 0;
+	pr_err("upatch unload: detach_failed, cannot remove %s: %s; repeat the unload",
+	       archive_shown(shown, name, held), strerror(-err));
+	rep_fail(rep, "pin", "detach_failed", -err, "archive not removed");
+	return 1;
+}
+
+/*
+ * The held archive goes with the delete of the payload it holds, as an
+ * archive without pins does: 0 when it is gone or was never there, 1
+ * refused for another payload, for an entry that is not shirudo's own or
+ * one a mount covers, or for one that stays.
+ */
+static int held_unload(int dir, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+		       struct op_report *rep)
+{
+	char shown[PATH_MAX];
+	struct upatch u;
+	bool same;
+	int err, fd;
+
+	if (dir < 0)
+		return 0;
+	fd = upatch_archive_open_at(dir, name, true);
+	if (fd == -ENOENT)
+		return 0;
+	if (fd < 0) {
+		pr_err("upatch unload: detach_failed, cannot open %s: %s; repeat the unload",
+		       archive_shown(shown, name, true), strerror(-fd));
+		rep_fail(rep, "pin", "detach_failed", -fd,
+			 "held archive unreachable");
+		return 1;
+	}
+	err = upatch_open_fd(fd, &u);
+	close(fd);
+	same = !err && !memneq_explicit(u.hdr.payload_sha256, payload,
+					UPATCH_PAYLOAD_HASH_LEN);
+	if (!err)
+		upatch_close(&u);
+	if (!same) {
+		pr_err("upatch unload: payload_mismatch, %s is not the upatch the directive expects; it stays",
+		       archive_shown(shown, name, true));
+		rep_fail(rep, "pin", "payload_mismatch", err ? -err : EPERM,
+			 "held payload does not match directive");
+		return 1;
+	}
+	return archive_remove(dir, name, true, rep);
+}
+
+/*
+ * Once name is loaded again by its tree's add, a held archive left beside
+ * it by a restore cut short is stale.
+ */
+static void held_forget(const char *name)
+{
+	char entry[NAME_MAX + 1], shown[PATH_MAX];
+	int dir, err;
+
+	dir = upatch_archives_open(false);
+	err = dir < 0 ? dir :
+	      upatch_archive_entry(entry, sizeof(entry), name, true);
+	if (!err && unlinkat(dir, entry, 0) && errno != ENOENT)
+		err = -errno;
+	if (dir >= 0)
+		close(dir);
+	if (err)
+		pr_warn("upatch load: could not remove %s: %s",
+			archive_shown(shown, name, true), strerror(-err));
+}
+
 /*
  * The mark of a upatch boot restore left out goes once it is loaded
  * again, or once its signer's directive says that it is to stay unloaded.
@@ -3855,6 +4295,8 @@ static int upatch_load(const struct op_args *args, int fd)
 	char name[UPATCH_NAME_MAX + 1] = {};
 	__u8 payload[UPATCH_PAYLOAD_HASH_LEN], live[UPATCH_PAYLOAD_HASH_LEN];
 	struct op_report rep = { .op = "upatch_load", .phase = "done" };
+	struct seal_output get = { .fd = -1, .dfd = -1 };
+	struct stat got, other;
 	struct upatch u = {};
 	bool measured;
 	int err, lock = -1, ret = 1;
@@ -3891,11 +4333,57 @@ static int upatch_load(const struct op_args *args, int fd)
 			 "is an UNLOAD directive");
 		goto done;
 	}
+	if (args->get && u.hdr.type == UPATCH_TYPE_JAVA) {
+		pr_err("upatch load: %s is a Java upatch, which has no pins for --get to read back; nothing loaded",
+		       file);
+		rep_fail(&rep, "parse", "parser_rejected", 0,
+			 "--get reads back a BPF upatch alone");
+		goto done;
+	}
 	if (!upatch_name_valid(name)) {
 		pr_err("upatch load: refusing unsafe upatch name '%s'", name);
 		rep_fail(&rep, "parse", "parser_rejected", 0,
 			 "unsafe upatch name");
 		goto done;
+	}
+	/*
+	 * The read-back holds every map of the upatch: its file is made
+	 * private, and before the load, so that a path it cannot write
+	 * leaves nothing loaded.
+	 */
+	if (args->get && strcmp(args->get, "-")) {
+		err = seal_output_create(&get, args->get, 0600);
+		if (err) {
+			pr_err("upatch load: cannot open %s for --get: %s; nothing loaded",
+			       args->get, strerror(-err));
+			rep_fail(&rep, "parse", "unknown", -err,
+				 "cannot open the --get file");
+			get.fd = -1;
+			goto done;
+		}
+		/*
+		 * What the command line could not tell apart, the file now
+		 * open can: the report must be another file.
+		 */
+		if (report && strcmp(report, "-") &&
+		    !fstat(get.fd, &got) && !stat(report, &other) &&
+		    got.st_dev == other.st_dev && got.st_ino == other.st_ino) {
+			pr_err("upatch load: --report and --get name the same file; nothing loaded");
+			rep_fail(&rep, "parse", "unknown", EINVAL,
+				 "--report and --get name the same file");
+			report = NULL;
+			ret = EXIT_USAGE;
+			goto done;
+		}
+		/* A file that was there keeps its own mode until this. */
+		if (fchmod(get.fd, 0600)) {
+			err = -errno;
+			pr_err("upatch load: cannot make %s private for --get: %s; nothing loaded",
+			       args->get, strerror(-err));
+			rep_fail(&rep, "parse", "unknown", -err,
+				 "cannot make the --get file private");
+			goto done;
+		}
 	}
 
 	if (!args->skip_preflight &&
@@ -3929,6 +4417,8 @@ static int upatch_load(const struct op_args *args, int fd)
 	err = upatch_loaded_payload(name, live);
 	if (!err && args->loaded_is_done &&
 	    !memcmp(live, payload, sizeof(live))) {
+		if (args->tree && tree_take_loaded(name, args->tree, &rep))
+			goto done;
 		pr_info("upatch load: %s is already loaded with this payload",
 			name);
 		rep.ok = true;
@@ -3950,6 +4440,8 @@ static int upatch_load(const struct op_args *args, int fd)
 			 "cannot tell whether the upatch is loaded");
 		goto done;
 	}
+	if (tree_load_allowed(name, args->tree, &rep))
+		goto done;
 
 	if (upatch_apply(&u, file, false, &rep, -1, NULL) != 0)
 		goto done;
@@ -3973,6 +4465,17 @@ static int upatch_load(const struct op_args *args, int fd)
 			 "persist failed; the load was undone");
 		goto done;
 	}
+	if (args->tree) {
+		err = archive_tree_record(name, args->tree);
+		if (err) {
+			pr_err("upatch load: loaded but the tree %s not recorded on its archive: %s; not measured",
+			       args->tree, strerror(-err));
+			unload_unmeasured(name, u.hdr.type);
+			rep_fail(&rep, "persist", "unknown", -err,
+				 "tree record failed; the load was undone");
+			goto done;
+		}
+	}
 
 	err = upatch_chain_event_locked(u.hdr.type, true, "load", name,
 					payload, NULL, rep.chain_after,
@@ -3988,6 +4491,8 @@ static int upatch_load(const struct op_args *args, int fd)
 	}
 	if (u.hdr.type == UPATCH_TYPE_JAVA)
 		java_options_sync("load");
+	if (args->tree)
+		held_forget(name);
 	unrestored_forget("load", name);
 	rep.ok = true;
 	rep.phase = "done";
@@ -4003,6 +4508,17 @@ done:
 	if (report)
 		report_emit(report, &rep);
 	report_free(&rep);
+	/*
+	 * Read back from the pins, as `upatch get` would, so that a caller
+	 * that checks what it loaded starts no second command for it.
+	 */
+	if (!ret && args->get) {
+		if (upatch_get_show("upatch load", name, true, true, false,
+				    get.fd >= 0 ? &get : NULL))
+			ret = 1;
+	} else if (get.fd >= 0) {
+		seal_output_close(&get);
+	}
 	return ret;
 }
 
@@ -4025,16 +4541,18 @@ static int cmd_upatch_load(int argc, const char **argv)
  * directive names, then the event, then the jar and the archive go and
  * the options follow. 0 on success, 1 refused or failed.
  */
-static int java_unload_locked(const char *name,
+static int java_unload_locked(int dir, const char *name,
 			      const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
-			      const char *persisted, struct op_report *rep)
+			      struct op_report *rep)
 {
+	char shown[PATH_MAX];
 	struct upatch archived;
 	__u32 type;
 	int err;
 
-	err = upatch_archive_verify(name, payload, &archived);
-	if (err == -ESTALE && access(persisted, F_OK)) {
+	err = dir < 0 ? -ESTALE :
+	      upatch_archive_verify_at(dir, name, payload, &archived);
+	if (err == -ESTALE && archive_absent(dir, name)) {
 		pr_info("upatch unload: %s already unloaded (no archive)", name);
 		java_options_sync("unload");
 		rep->ok = true;
@@ -4050,7 +4568,7 @@ static int java_unload_locked(const char *name,
 	}
 	if (err) {
 		pr_err("upatch unload: refused (category: payload_mismatch): %s is not the Java upatch the directive expects",
-		       persisted);
+		       archive_shown(shown, name, false));
 		rep_fail(rep, "pin", "payload_mismatch",
 			 err == -ESTALE ? EPERM : -err,
 			 "archived payload does not match directive");
@@ -4065,8 +4583,6 @@ static int java_unload_locked(const char *name,
 		return 1;
 	}
 	err = java_agent_retire(name);
-	if (!err && unlink(persisted) && errno != ENOENT)
-		err = -errno;
 	if (err) {
 		pr_err("upatch unload: measured, but failed to remove %s: %s; repeat the unload",
 		       name, strerror(-err));
@@ -4074,6 +4590,8 @@ static int java_unload_locked(const char *name,
 			 "removal failed after the event was measured");
 		return 1;
 	}
+	if (archive_remove(dir, name, false, rep))
+		return 1;
 	java_options_sync("unload");
 	pr_info("upatch unload: %s removed", name);
 	rep->ok = true;
@@ -4089,8 +4607,8 @@ static int upatch_unload(const struct op_args *args, int fd)
 	struct op_report rep = { .op = "upatch_unload", .phase = "done" };
 	__u8 payload[UPATCH_PAYLOAD_HASH_LEN] = {};
 	char name[UPATCH_NAME_MAX + 1] = {};
-	int err, lock = -1, pinned, ret = 1;
-	char persisted[PATH_MAX];
+	int err, dir = -1, lock = -1, pinned, ret = 1;
+	char shown[PATH_MAX];
 	struct upatch u = {};
 	__u8 *buf = NULL;
 	size_t len = 0;
@@ -4142,10 +4660,6 @@ static int upatch_unload(const struct op_args *args, int fd)
 			 "unsafe upatch name");
 		goto done;
 	}
-	if (strsprintf(persisted, sizeof(persisted), "%s/%s.upatch",
-		       UPATCHES_DIR, name) < 0)
-		goto done;
-
 	if (!args->skip_preflight &&
 	    upatch_preflight("upatch unload", args->expect_chain, &rep) != 0) {
 		if (!rep.category)
@@ -4172,8 +4686,13 @@ static int upatch_unload(const struct op_args *args, int fd)
 		pr_err("upatch unload: signature verification failed; refusing");
 		goto done;
 	}
+	if (tree_unload_allowed(name, args->tree, &rep))
+		goto done;
+	dir = archives_for_unload(&rep);
+	if (dir == -2)
+		goto done;
 	if (u.hdr.type == UPATCH_TYPE_JAVA) {
-		ret = java_unload_locked(name, payload, persisted, &rep);
+		ret = java_unload_locked(dir, name, payload, &rep);
 		goto done;
 	}
 
@@ -4223,7 +4742,8 @@ static int upatch_unload(const struct op_args *args, int fd)
 	if (!pinned) {
 		struct upatch archived;
 
-		err = upatch_archive_verify(name, payload, &archived);
+		err = dir < 0 ? -ESTALE :
+		      upatch_archive_verify_at(dir, name, payload, &archived);
 		if (!err) {
 			/* Only its own signed directive unloads a Java upatch. */
 			if (archived.hdr.type != UPATCH_TYPE_SIGNED_BPF)
@@ -4231,17 +4751,18 @@ static int upatch_unload(const struct op_args *args, int fd)
 			upatch_close(&archived);
 		}
 		if (!err) {
-			if (unlink(persisted) != 0 && errno != ENOENT)
-				pr_warn("upatch unload: could not remove %s: %s",
-					persisted, strerror(errno));
-		} else if (err != -ESTALE || !access(persisted, F_OK)) {
+			if (archive_remove(dir, name, false, &rep))
+				goto done;
+		} else if (err != -ESTALE || !archive_absent(dir, name)) {
 			pr_err("upatch unload: refused (category: payload_mismatch): %s is not the upatch the directive expects, and stays",
-			       persisted);
+			       archive_shown(shown, name, false));
 			rep_fail(&rep, "pin", "payload_mismatch",
 				 err == -ESTALE ? EPERM : -err,
 				 "archived payload does not match directive");
 			goto done;
 		}
+		if (held_unload(dir, name, payload, &rep))
+			goto done;
 		unrestored_forget("unload", name);
 		pr_audit("upatch unload: %s already unloaded (no pin)", name);
 		rep.ok = true;
@@ -4278,14 +4799,20 @@ static int upatch_unload(const struct op_args *args, int fd)
 	}
 	pr_info("upatch unload: %s detached and unpinned", name);
 
-	if (unlink(persisted) != 0 && errno != ENOENT)
-		pr_warn("upatch unload: could not remove %s: %s",
-			persisted, strerror(errno));
+	/*
+	 * Measured and detached: an attempt after a file that stays finds no
+	 * pins and removes the files as above.
+	 */
+	if (archive_remove(dir, name, false, &rep) ||
+	    archive_remove(dir, name, true, &rep))
+		goto done;
 	rep.ok = true;
 	rep.phase = "done";
 	rep.tpm_present = rep.chain_after[0] != '\0';
 	ret = 0;
 done:
+	if (dir >= 0)
+		close(dir);
 	eventlog_unlock(lock);
 	if (ret != 0)
 		pr_err("upatch unload: %s was not unloaded (phase: %s, category: %s): %s",
@@ -4557,37 +5084,95 @@ int upatch_leave(const char *name, __u32 type,
 
 /*
  * Package installs take the same path as the upatch commands, and take
- * the payload already loaded under the name for one done.
+ * the payload already loaded under the name for one done. A tree sync
+ * names its tree, which the load records and the unload checks.
  */
-int upatch_install_fd(const char *path, int fd)
+static int install(const char *path, int fd, const char *tree)
 {
 	const struct op_args args = {
 		.file		= path,
 		.skip_preflight	= true,
 		.loaded_is_done	= true,
+		.tree		= tree,
 	};
 
 	return upatch_load(&args, fd);
 }
 
-int upatch_install(const char *path)
+int upatch_install(const char *path, const char *tree)
 {
-	return upatch_install_fd(path, -1);
+	return install(path, -1, tree);
 }
 
-int upatch_remove_fd(const char *path, int fd)
+/*
+ * Read from one file opened below the sealed archive directory, which
+ * no mount over the directory or the file leads elsewhere.
+ */
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+{
+	char recorded[TREE_ID_MAX], header[UPATCH_NAME_MAX + 1];
+	char shown[PATH_MAX];
+	struct upatch u;
+	int dir, fd, ret;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir == -ENOENT ? 0 : dir;
+	fd = upatch_archive_open_at(dir, name, true);
+	close(dir);
+	if (fd < 0)
+		return fd == -ENOENT ? 0 : fd;
+	archive_shown(shown, name, true);
+	ret = fd_tree(fd, recorded);
+	if (!ret && strcmp(recorded, tree))
+		ret = -EPERM;
+	if (!ret)
+		ret = upatch_open_fd(fd, &u);
+	if (!ret) {
+		upatch_header_name(&u, header);
+		if (strcmp(header, name) ||
+		    memneq_explicit(u.hdr.payload_sha256, payload,
+				    UPATCH_PAYLOAD_HASH_LEN))
+			ret = -ESTALE;
+		upatch_close(&u);
+	}
+	if (!ret) {
+		if (install(shown, fd, tree))
+			pr_warn("upatch: %s stays held for the tree %s, its load failed",
+				shown, tree);
+		else
+			pr_audit("upatch: %s is loaded again for the tree %s",
+				 shown, tree);
+	}
+	close(fd);
+	return ret;
+}
+
+static int remove_upatch(const char *path, int fd, const char *tree)
 {
 	const struct op_args args = {
 		.file		= path,
 		.skip_preflight	= true,
+		.tree		= tree,
 	};
 
 	return upatch_unload(&args, fd);
 }
 
-int upatch_remove(const char *path)
+int upatch_remove(const char *path, const char *tree)
 {
-	return upatch_remove_fd(path, -1);
+	return remove_upatch(path, -1, tree);
+}
+
+int upatch_install_fd(const char *path, int fd)
+{
+	return install(path, fd, NULL);
+}
+
+int upatch_remove_fd(const char *path, int fd)
+{
+	return remove_upatch(path, fd, NULL);
 }
 
 /*
@@ -5106,7 +5691,7 @@ static int keep_link_misses(const struct upatch_link_misses *m, void *ctx)
 static int upatch_get_collect(const char *want, struct upatch_get_ctx *c)
 {
 	struct bpf_prog_info info = {};
-	struct btf *vbtf = NULL;
+	const struct btf *vbtf;
 	void *recs = NULL;
 	size_t recs_sz = 0;
 	__u32 len, nr, rec_size, btf_id;
@@ -5137,12 +5722,12 @@ static int upatch_get_collect(const char *want, struct upatch_get_ctx *c)
 
 	if (!c->prog_id)
 		return 0;
-	vbtf = btf__load_vmlinux_btf();
+	if (kernel_btf_vmlinux(&vbtf, NULL))
+		vbtf = NULL;
 	if (upatch_resolve_location(vbtf, want, c->location,
 				    sizeof(c->location)))
 		strscpy_literal(c->location, "?");
 	c->missed_ret = upatch_each_link_misses(vbtf, want, keep_link_misses, c);
-	btf__free(vbtf);
 
 	prog_fd = bpf_prog_get_fd_by_id(c->prog_id);
 	if (prog_fd < 0)
@@ -5353,13 +5938,14 @@ static void emit_programs_json(struct json_emit *e,
 	json_arr_close(e);
 }
 
-static int render_get_json(const struct upatch_get_ctx *c,
-			   const struct get_map_row *rows, size_t nm)
+static int render_get_json(const char *cmd, const struct upatch_get_ctx *c,
+			   const struct get_map_row *rows, size_t nm,
+			   struct seal_output *out)
 {
 	struct json_emit e = { .max = JSON_MAX_BYTES };
 	__s64 age = c->loaded_at[0] ? upatch_age_sec(c->loaded_at) : -1;
 	size_t k;
-	int ret = 0;
+	int err, ret = 0;
 
 	json_obj_open(&e);
 	json_kv_int(&e, "schema", 1);
@@ -5405,27 +5991,92 @@ static int render_get_json(const struct upatch_get_ctx *c,
 	json_obj_close(&e);	/* upatch */
 	json_obj_close(&e);	/* root */
 	if (e.err) {
-		pr_err("upatch get: cannot encode the JSON: %s",
+		pr_err("%s: cannot encode the JSON: %s", cmd,
 		       strerror(-e.err));
 		ret = 1;
-	} else {
-		printf("%s\n", e.buf);
+	} else if (out) {
+		err = seal_output_commit(out, e.buf, strlen(e.buf));
+		out = NULL;
+		if (err) {
+			pr_err("%s: write the --get file: %s", cmd,
+			       strerror(-err));
+			ret = 1;
+		}
+	} else if (report_write(cmd, "-", e.buf, 0)) {
+		ret = 1;
 	}
+	if (out)
+		seal_output_close(out);
 	xfree(e.buf, e.cap);
+	return ret;
+}
+
+/*
+ * What `upatch get` prints of want, already checked for a safe name. out,
+ * which this closes whatever happens, takes the JSON form, and NULL is
+ * standard output.
+ */
+static int upatch_get_show(const char *cmd, const char *want, bool json,
+			   bool show_full, bool source,
+			   struct seal_output *out)
+{
+	struct map_summary *maps = NULL;
+	struct upatch_get_ctx ctx = {};
+	struct get_map_row *rows;
+	size_t nm = 0;
+	__u32 map_cap;
+	int ret;
+
+	ret = upatch_pinned(want);
+	if (ret <= 0) {
+		if (ret)
+			pr_err("%s: cannot read the pins of %s: %s", cmd,
+			       want, strerror(-ret));
+		else
+			pr_err("%s: %s is not loaded", cmd, want);
+		if (out)
+			seal_output_close(out);
+		return 1;
+	}
+	ret = upatch_get_collect(want, &ctx);
+	if (ret != 0) {
+		pr_err("%s: cannot read %s: %s", cmd, want, strerror(-ret));
+		upatch_get_ctx_free(&ctx);
+		if (out)
+			seal_output_close(out);
+		return 1;
+	}
+	upatch_maps_list_one(want, &maps, &nm);
+	map_cap = show_full ? 0 : MAP_ENTRIES_DEFAULT;
+	rows = nm ? xcalloc(nm, sizeof(*rows)) : NULL;
+	if (nm && !rows) {
+		pr_err("%s: out of memory", cmd);
+		ret = 1;
+	} else {
+		get_map_rows(&ctx, maps, nm, map_cap, rows);
+		if (json) {
+			ret = render_get_json(cmd, &ctx, rows, nm, out);
+			out = NULL;
+		} else {
+			render_get_text(&ctx, rows, nm, source);
+			ret = ferror(stdout) ? 1 : 0;
+		}
+	}
+	if (out)
+		seal_output_close(out);
+
+	get_map_rows_free(rows, nm);
+	map_summary_free(maps, nm);
+	upatch_get_ctx_free(&ctx);
 	return ret;
 }
 
 static int cmd_upatch_get(int argc, const char **argv)
 {
-	struct map_summary *maps = NULL;
-	struct upatch_get_ctx ctx = {};
-	struct get_map_row *rows;
 	const char *want = NULL;
 	bool json = false, show_full = false, source = false;
 	struct opt_parser p;
-	size_t nm = 0;
-	__u32 map_cap;
-	int ret, opt;
+	int opt;
 
 	OPT_INIT(&p, "upatch get", upatch_get_opts, &upatch_get_help, argc,
 		 argv, 1);
@@ -5462,42 +6113,8 @@ static int cmd_upatch_get(int argc, const char **argv)
 		opt_usage(&p, "invalid name '%s'", want);
 		return EXIT_USAGE;
 	}
-
-	ret = upatch_pinned(want);
-	if (ret <= 0) {
-		if (ret)
-			pr_err("upatch get: cannot read the pins of %s: %s",
-			       want, strerror(-ret));
-		else
-			pr_err("upatch get: %s is not loaded", want);
-		return 1;
-	}
-	ret = upatch_get_collect(want, &ctx);
-	if (ret != 0) {
-		pr_err("upatch get: cannot read %s: %s", want, strerror(-ret));
-		upatch_get_ctx_free(&ctx);
-		return 1;
-	}
-	upatch_maps_list_one(want, &maps, &nm);
-	map_cap = show_full ? 0 : MAP_ENTRIES_DEFAULT;
-	rows = nm ? xcalloc(nm, sizeof(*rows)) : NULL;
-	if (nm && !rows) {
-		pr_err("upatch get: out of memory");
-		ret = 1;
-	} else {
-		get_map_rows(&ctx, maps, nm, map_cap, rows);
-		if (json) {
-			ret = render_get_json(&ctx, rows, nm);
-		} else {
-			render_get_text(&ctx, rows, nm, source);
-			ret = ferror(stdout) ? 1 : 0;
-		}
-	}
-
-	get_map_rows_free(rows, nm);
-	map_summary_free(maps, nm);
-	upatch_get_ctx_free(&ctx);
-	return ret;
+	return upatch_get_show("upatch get", want, json, show_full, source,
+			       NULL);
 }
 
 enum upatch_reconcile_opt {
@@ -5515,10 +6132,10 @@ static const struct help_section upatch_reconcile_sections[] = {
 
 static const struct help upatch_reconcile_help = {
 	.usage   = "shirudo upatch reconcile [--report <path>]",
-	.summary = "Attach each loaded XDP upatch to the devices its signed "
-		   "classes select\nand that it is not attached to yet, and "
-		   "remove the pins of devices that\nare gone. One pass; udev "
-		   "and a timer run it (target).",
+	.summary = "Attach each loaded XDP and tcx upatch to the devices its "
+		   "signed classes\nselect and that it is not attached to yet, "
+		   "and remove the pins of devices\nthat are gone. One pass; "
+		   "udev and a timer run it (target).",
 	.sections   = upatch_reconcile_sections,
 	.n_sections = ARRAY_SIZE(upatch_reconcile_sections),
 	.footer  =
@@ -5648,7 +6265,7 @@ static int collect_one(const char *name, void *ctx)
 			 "cannot read the pins of a upatch");
 		return 1;
 	}
-	if (ret || !pins.nr_xdp_progs)
+	if (ret || !pins.nr_device_progs)
 		return 0;
 	grown = xreallocarray(c->work, c->nr, c->nr + 1, sizeof(*c->work));
 	if (!grown) {
@@ -5700,12 +6317,19 @@ struct link_scan {
 };
 
 /* The kernel clears a link's ifindex for good when its device goes away. */
+static bool device_link_dead(const struct bpf_link_info *info)
+{
+	if (info->type == BPF_LINK_TYPE_XDP)
+		return !info->xdp.ifindex;
+	return info->type == BPF_LINK_TYPE_TCX && !info->tcx.ifindex;
+}
+
 static int scan_link(__u32 index, const char *pin,
 		     const struct bpf_link_info *info, void *ctx)
 {
 	struct link_scan *scan = ctx;
 
-	if (info->type == BPF_LINK_TYPE_XDP && !info->xdp.ifindex) {
+	if (device_link_dead(info)) {
 		scan->dead = true;
 		if (scan->collect) {
 			int grant __cleanup(pin_grant_close) = -1;
@@ -5716,7 +6340,8 @@ static int scan_link(__u32 index, const char *pin,
 				return grant;
 			if (unlink(pin))
 				return -errno;
-			pr_info("xdp: removed %s, its device is gone",
+			pr_info("%s: removed %s, its device is gone",
+				info->type == BPF_LINK_TYPE_TCX ? "tcx" : "xdp",
 				pin);
 			return 0;
 		}
@@ -5743,13 +6368,16 @@ static int reconcile_attach(int prog_fd, const char *name,
 			 "no pin name left for the link");
 		return 1;
 	}
-	ret = xdp_attach_one(prog_fd, spec, dev, pin);
+	ret = device_attach_one(prog_fd, spec, dev, pin);
 	if (!ret) {
 		(*next)++;
-		pr_audit("xdp: %s attached to %s (ifindex %u, class %u)",
-			 name, dev->name, dev->ifindex, xdp_device_class(dev));
+		pr_audit("%s: %s attached to %s (ifindex %u, class %u)",
+			 kind_is_tcx(spec->kind) ? "tcx" : "xdp", name,
+			 dev->name, dev->ifindex, xdp_device_class(dev));
 	} else if (ret == -EACCES || ret == -EPERM) {
 		rep_fail(rep, "link_create", "lsm_denied", ret,
+			 kind_is_tcx(spec->kind) ?
+			 "the guards refused the tcx link" :
 			 "the guards refused the XDP link");
 		return 1;
 	} else if (ret == XDP_ERR_LINK_SCOPE) {
@@ -5758,8 +6386,9 @@ static int reconcile_attach(int prog_fd, const char *name,
 		return 1;
 	} else if (ret != XDP_ERR_NO_NATIVE && ret != XDP_ERR_OCCUPIED &&
 		   !xdp_attach_skippable(ret, dev)) {
-		pr_warn("xdp: %s cannot attach to %s (ifindex %u): %s",
-			name, dev->name, dev->ifindex, xdp_attach_strerror(ret));
+		pr_warn("%s: %s cannot attach to %s (ifindex %u): %s",
+			kind_is_tcx(spec->kind) ? "tcx" : "xdp", name,
+			dev->name, dev->ifindex, xdp_attach_strerror(ret));
 	}
 	/* All of this is about this device alone; the next pass looks again. */
 	return 0;
@@ -5768,10 +6397,10 @@ static int reconcile_attach(int prog_fd, const char *name,
 static int reconcile_prog_failed(const char *name, int err,
 				 struct op_report *rep)
 {
-	pr_err("upatch reconcile: an XDP program of %s: %s", name,
+	pr_err("upatch reconcile: a device program of %s: %s", name,
 	       strerror(-err));
 	rep_fail(rep, "pre_flight", cat_from_pin_errno(-err), err,
-		 "cannot open an XDP program pin");
+		 "cannot open a device program pin");
 	return 1;
 }
 
@@ -5784,7 +6413,7 @@ struct reconcile_pass {
 
 static int reconcile_device(int prog_fd, const struct prog_spec *spec,
 			    const struct xdp_device *dev, __u32 attached,
-			    void *ctx)
+			    int query_err, void *ctx)
 {
 	struct reconcile_pass *p = ctx;
 
@@ -5793,6 +6422,16 @@ static int reconcile_device(int prog_fd, const struct prog_spec *spec,
 	*p->needed = true;
 	if (!p->next)
 		return 0;
+	/*
+	 * Not knowing whether the chain holds the program, a link could put
+	 * it there twice: the device is left for the next pass.
+	 */
+	if (query_err) {
+		pr_warn("%s: upatch %s: query %s (ifindex %u): %s",
+			device_kind_label(spec->kind), p->name, dev->name,
+			dev->ifindex, strerror(-query_err));
+		return 0;
+	}
 	return reconcile_attach(prog_fd, p->name, spec, dev, p->next, p->rep);
 }
 
@@ -5809,8 +6448,9 @@ static int reconcile_walk(const struct xdp_work *w,
 	};
 	int ret;
 
-	ret = upatch_xdp_each_uncovered(w->name, w->specs, w->u.hdr.nr_progs,
-					devices, count, reconcile_device, &pass);
+	ret = upatch_device_each_uncovered(w->name, w->specs,
+					   w->u.hdr.nr_progs, devices, count,
+					   reconcile_device, &pass);
 	if (ret >= 0)
 		return ret;
 	if (!next) {
@@ -5971,7 +6611,7 @@ static const struct help_item upatch_subcmds[] = {
 	{ "info",   "describe a .upatch file, on any host" },
 	{ "get",    "describe a loaded upatch (target)" },
 	{ "map",    "show or export the maps of loaded upatches (target)" },
-	{ "reconcile", "attach loaded XDP upatches to new devices (target)" },
+	{ "reconcile", "attach loaded XDP and tcx upatches to new devices (target)" },
 };
 
 static const struct help_section upatch_help_sections[] = {

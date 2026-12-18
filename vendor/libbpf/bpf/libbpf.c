@@ -747,6 +747,8 @@ struct bpf_object {
 	 * it at load time.
 	 */
 	struct btf *btf_vmlinux;
+	/* btf_vmlinux is the caller's, not freed with the object */
+	bool btf_vmlinux_borrowed;
 	/* Path to the custom BTF to be used for BPF CO-RE relocations as an
 	 * override for vmlinux BTF.
 	 */
@@ -6202,6 +6204,174 @@ static const struct bpf_core_relo *find_relo_core(struct bpf_program *prog, int 
 	return NULL;
 }
 
+#define BPF_CORE_CANDS_LENS 64
+
+/* Do what bpf_core_add_cands() does for each of cnt local types, in one
+ * pass over targ_btf instead of one for each type: cands[i] gets the
+ * candidates of local_cands[i], the same ones in the same order.
+ */
+int bpf_core_add_cands_all(const struct bpf_core_cand *local_cands, size_t cnt,
+			   const struct btf *targ_btf, const char *targ_btf_name,
+			   int targ_start_id, struct bpf_core_cand_list *cands)
+{
+	const struct btf_type **local_t = NULL, *t;
+	int by_len[BPF_CORE_CANDS_LENS], *next = NULL, n, i, j, err = 0;
+	struct bpf_core_cand *new_cands;
+	const char **local_name = NULL;
+	size_t *local_len = NULL, targ_essent_len;
+	const char *targ_name;
+	__u32 kinds = 0;
+
+	if (!cnt)
+		return 0;
+	local_t = calloc(cnt, sizeof(*local_t));
+	local_name = calloc(cnt, sizeof(*local_name));
+	local_len = calloc(cnt, sizeof(*local_len));
+	next = calloc(cnt, sizeof(*next));
+	if (!local_t || !local_name || !local_len || !next) {
+		err = -ENOMEM;
+		goto out;
+	}
+	for (i = 0; i < BPF_CORE_CANDS_LENS; i++)
+		by_len[i] = -1;
+	for (i = cnt - 1; i >= 0; i--) {
+		local_t[i] = btf__type_by_id(local_cands[i].btf, local_cands[i].id);
+		if (!local_t[i]) {
+			err = -EINVAL;
+			goto out;
+		}
+		local_name[i] = btf__str_by_offset(local_cands[i].btf, local_t[i]->name_off);
+		local_len[i] = bpf_core_essential_name_len(local_name[i]);
+		j = min(local_len[i], (size_t)BPF_CORE_CANDS_LENS - 1);
+		next[i] = by_len[j];
+		by_len[j] = i;
+		kinds |= 1u << btf_kind(local_t[i]);
+		if (btf_is_any_enum(local_t[i]))
+			kinds |= 1u << BTF_KIND_ENUM | 1u << BTF_KIND_ENUM64;
+	}
+
+	n = btf__type_cnt(targ_btf);
+	for (i = targ_start_id; i < n; i++) {
+		t = btf__type_by_id(targ_btf, i);
+		if (!(kinds & (1u << btf_kind(t))))
+			continue;
+		targ_name = btf__name_by_offset(targ_btf, t->name_off);
+		if (str_is_empty(targ_name))
+			continue;
+		targ_essent_len = bpf_core_essential_name_len(targ_name);
+		j = by_len[min(targ_essent_len, (size_t)BPF_CORE_CANDS_LENS - 1)];
+		for (; j >= 0; j = next[j]) {
+			if (local_len[j] != targ_essent_len ||
+			    !btf_kind_core_compat(t, local_t[j]) ||
+			    strncmp(local_name[j], targ_name, targ_essent_len) != 0)
+				continue;
+			pr_debug("CO-RE relocating [%u] %s %s: found target candidate [%d] %s %s in [%s]\n",
+				 local_cands[j].id, btf_kind_str(local_t[j]),
+				 local_name[j], i, btf_kind_str(t), targ_name,
+				 targ_btf_name);
+			new_cands = libbpf_reallocarray(cands[j].cands, cands[j].len + 1,
+							sizeof(*new_cands));
+			if (!new_cands) {
+				err = -ENOMEM;
+				goto out;
+			}
+			new_cands[cands[j].len].btf = targ_btf;
+			new_cands[cands[j].len].id = i;
+			cands[j].cands = new_cands;
+			cands[j].len++;
+		}
+	}
+out:
+	free(local_t);
+	free(local_name);
+	free(local_len);
+	free(next);
+	return err;
+}
+
+/* Find the vmlinux candidates of every local type the object's CO-RE
+ * relocations look up with bpf_core_add_cands_all() and put them in
+ * cand_cache. A type without a vmlinux candidate is not cached, so
+ * bpf_core_find_cands() still looks in module BTFs for it.
+ */
+static int bpf_core_prefill_cands(struct bpf_object *obj, struct hashmap *cand_cache)
+{
+	const struct btf_ext_info *seg = &obj->btf_ext->core_relo_info;
+	const struct btf *targ_btf = obj->btf_vmlinux_override ?: obj->btf_vmlinux;
+	struct bpf_core_cand_list *lists = NULL, *list;
+	struct bpf_core_cand *locals = NULL, *l;
+	const struct btf_ext_info_sec *sec;
+	const struct bpf_core_relo *rec;
+	int cnt = 0, i, k, err = 0, sec_num = 0;
+	const struct btf_type *t;
+	struct bpf_program *prog;
+
+	if (obj->gen_loader || !targ_btf)
+		return 0;
+
+	for_each_btf_ext_sec(seg, sec) {
+		int sec_idx = seg->sec_idxs[sec_num++];
+
+		for_each_btf_ext_rec(seg, sec, i, rec) {
+			if (rec->kind == BPF_CORE_TYPE_ID_LOCAL)
+				continue;
+			prog = find_prog_by_sec_insn(obj, sec_idx, rec->insn_off / BPF_INSN_SZ);
+			if (!prog || prog->load_strategy == BPF_PROG_LOAD_STRATEGY_DISABLED)
+				continue;
+			t = btf__type_by_id(obj->btf, rec->type_id);
+			if (!t || str_is_empty(btf__name_by_offset(obj->btf, t->name_off)))
+				continue;
+			for (k = 0; k < cnt; k++)
+				if (locals[k].id == rec->type_id)
+					break;
+			if (k < cnt)
+				continue;
+			l = libbpf_reallocarray(locals, cnt + 1, sizeof(*locals));
+			if (!l) {
+				err = -ENOMEM;
+				goto out;
+			}
+			locals = l;
+			locals[cnt].btf = obj->btf;
+			locals[cnt].id = rec->type_id;
+			cnt++;
+		}
+	}
+	if (!cnt)
+		goto out;
+	lists = calloc(cnt, sizeof(*lists));
+	if (!lists) {
+		err = -ENOMEM;
+		goto out;
+	}
+	err = bpf_core_add_cands_all(locals, cnt, targ_btf, "vmlinux", 1, lists);
+	if (err)
+		goto out;
+
+	for (i = 0; i < cnt; i++) {
+		if (!lists[i].len)
+			continue;
+		list = malloc(sizeof(*list));
+		if (!list) {
+			err = -ENOMEM;
+			goto out;
+		}
+		*list = lists[i];
+		lists[i].cands = NULL;
+		err = hashmap__set(cand_cache, locals[i].id, list, NULL, NULL);
+		if (err) {
+			bpf_core_free_cands(list);
+			goto out;
+		}
+	}
+out:
+	for (i = 0; lists && i < cnt; i++)
+		free(lists[i].cands);
+	free(lists);
+	free(locals);
+	return err;
+}
+
 static int bpf_core_resolve_relo(struct bpf_program *prog,
 				 const struct bpf_core_relo *relo,
 				 int relo_idx,
@@ -6276,6 +6446,9 @@ bpf_object__relocate_core(struct bpf_object *obj, const char *targ_btf_path)
 		err = PTR_ERR(cand_cache);
 		goto out;
 	}
+	err = bpf_core_prefill_cands(obj, cand_cache);
+	if (err)
+		goto out;
 
 	seg = &obj->btf_ext->core_relo_info;
 	sec_num = 0;
@@ -9709,8 +9882,10 @@ static void bpf_object_cleanup_btf(struct bpf_object *obj, bool force)
 	zfree(&obj->btf_modules);
 
 	/* clean up vmlinux BTF */
-	btf__free(obj->btf_vmlinux);
+	if (!obj->btf_vmlinux_borrowed)
+		btf__free(obj->btf_vmlinux);
 	obj->btf_vmlinux = NULL;
+	obj->btf_vmlinux_borrowed = false;
 }
 
 static void bpf_object_post_load_cleanup(struct bpf_object *obj, bool force)
@@ -9859,6 +10034,17 @@ static int bpf_object_load(struct bpf_object *obj, int extra_log_level, const ch
 		return libbpf_err(err);
 	}
 
+	return 0;
+}
+
+int bpf_object__set_vmlinux_btf(struct bpf_object *obj, const struct btf *btf)
+{
+	if (!obj || !btf)
+		return libbpf_err(-EINVAL);
+	if (obj->state >= OBJ_PREPARED || obj->btf_vmlinux)
+		return libbpf_err(-EBUSY);
+	obj->btf_vmlinux = (struct btf *)btf;
+	obj->btf_vmlinux_borrowed = true;
 	return 0;
 }
 

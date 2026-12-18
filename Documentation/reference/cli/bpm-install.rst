@@ -112,10 +112,13 @@ runs the timer.
 reverse name order. BPM opens the directives from the installed version
 and reads each from the descriptor it checked. A load member without its
 directive stops uninstall. Cleanup removes load members before their
-directives, so an interrupted uninstall can finish on a retry. Successful
-uninstall removes the whole package directory, including archives and
-older versions left by upgrades. Uninstall refuses to cross mounts below
-the state root, as install and upgrade do.
+directives, so an interrupted uninstall can finish on a retry.
+Successful uninstall removes the whole package directory, including
+archives and older versions left by upgrades. Uninstall refuses to cross
+mounts below the state root, as install and upgrade do. A directive of a
+package never unloads a upatch a tree loaded, which only that tree's
+delete does (``tree_bound``, see :doc:`bpm-tree-sync`), and stops uninstall and
+upgrade there.
 
 ``list`` prints the installed packages under the heading ``Installed
 packages (<n>):`` as a table with the columns ``NAME``, ``VERSION`` and

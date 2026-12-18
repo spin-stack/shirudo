@@ -43,6 +43,7 @@ AR      ?= ar
 LDFLAGS ?=
 SHIRUDO_BUNDLE_RPATH ?= 0
 CLANG   ?= clang
+LLVM_STRIP ?= llvm-strip
 # libbpf, its BPF-side headers and the BPF UAPI headers are vendored under
 # vendor/libbpf (refreshed on demand with make bpf-deps); nothing in
 # a normal build reaches outside the repository for them. vmlinux.h is
@@ -233,6 +234,9 @@ endif
 # -fno-jump-tables keeps a switch in branches: clang 23 otherwise reads
 # its results from a table in .rodata at an offset the verifier cannot
 # bound, and refuses the program.
+# -g is what makes clang emit the BTF libbpf loads with. The DWARF it
+# also emits is read by nothing, and is three quarters of each object
+# shirudo embeds, so the bpf/%.bpf.o rule strips it after the compile.
 CLANG_BPF := $(CLANG) -target bpf -mcpu=v4 -fno-jump-tables -O2 -g -Wall -Wextra \
              -Wvla -Wshadow \
              -Wtype-limits -Wimplicit-fallthrough \
@@ -248,6 +252,7 @@ UTIL_SRCS := \
     util/loader.c \
     util/upatch.c \
     util/xdp.c \
+    util/tcx.c \
     util/measured.c \
     util/java_agent.c \
     util/keyring.c \
@@ -261,6 +266,7 @@ UTIL_SRCS := \
     util/harden.c \
     util/preflight.c \
     util/kernel_abi.c \
+    util/kernel_btf.c \
     util/kernel_prereq.c \
     util/log.c \
     util/io.c \
@@ -524,6 +530,7 @@ bpf/%.bpf.o: bpf/%.c $(VMLINUX_H) $(BPF_LIBBPF_HEADERS) \
 	$(Q)$(CLANG_BPF) -Iinclude -Ibpf/lib -I$(dir $(VMLINUX_H)) -I$(LIBBPF_VENDOR) \
 	    -I$(BPF_UAPI_INCLUDE) \
 	    -c $< -o $@
+	$(Q)$(LLVM_STRIP) -g $@
 
 bpf/bpf2.bpf.o build/unit/identity: include/shirudo/pin_grant.h
 
@@ -879,6 +886,7 @@ TEST_HELPERS := $(VERITY_TEST_HELPERS) \
 		testing/helper/test-bpm-source \
                 testing/helper/test-bpf-load \
                 testing/helper/test-bpf-cmd \
+                testing/helper/test-cgroup-device \
                 testing/helper/test-exec-fail \
                 testing/helper/test-exec-shared \
                 testing/helper/test-xfs-attrmulti \
@@ -892,6 +900,7 @@ TEST_HELPERS := $(VERITY_TEST_HELPERS) \
                 testing/helper/test-signed-load \
                 testing/helper/test-upatch-link-lockdown \
                 testing/helper/test-xdp \
+                testing/helper/test-tcx \
                 testing/helper/test-exec-churn \
 		testing/end2end/exec-paths \
 		testing/end2end/policy-exec
@@ -1020,6 +1029,10 @@ testing/helper/test-bpf-cmd: testing/helper/test-bpf-cmd.c
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $^
 
+testing/helper/test-cgroup-device: testing/helper/test-cgroup-device.c
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) -o $@ $^
+
 testing/helper/test-exec-fail: testing/helper/test-exec-fail.c
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $^
@@ -1044,6 +1057,10 @@ testing/helper/test-xdp: testing/helper/test-xdp.c $(LIBBPF_A)
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(LIBELF_LIBS) $(ZLIB_LIBS)
 
+testing/helper/test-tcx: testing/helper/test-tcx.c $(LIBBPF_A)
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(LIBELF_LIBS) $(ZLIB_LIBS)
+
 # Needs the vendored uapi bpf.h (excl_prog_hash / fd_array_cnt / keyring_id
 # are newer than a stock system header) and libcrypto for SHA-256.
 testing/helper/test-signed-load: testing/helper/test-signed-load.c
@@ -1056,7 +1073,8 @@ testing/helper/test-otel-map: testing/helper/test-otel-map.c util/upatch_maps.o 
                         util/tls_openssl.o util/serializer.o util/seal.o \
                         util/config.o util/image_config.o util/tenant.o \
                         util/upatch_decode.o util/upatch_pins.o \
-                        util/upatch_resolve.o \
+                        util/upatch_resolve.o util/kernel_btf.o util/tcx.o \
+                        util/xdp.o \
                         util/upatch.o util/json.o util/string.o util/log.o \
                         util/paths.o \
                         util/io.o util/malloc.o $(LIBBPF_A) util/hex.o util/timefmt.o
@@ -1075,6 +1093,7 @@ testing/helper/test-upatch-prog-metadata: testing/helper/test-upatch-prog-metada
 
 testing/helper/test-upatch-serializer-pages: testing/helper/test-upatch-serializer-pages.c \
                                        util/upatch_maps.o util/upatch_pins.o util/upatch_resolve.o \
+                                       util/kernel_btf.o util/tcx.o util/xdp.o \
                                        util/serializer.o util/seal.o \
                                        util/json.o util/string.o \
                                        util/config.o util/image_config.o \
@@ -1234,9 +1253,10 @@ build/unit/image_cache: CFLAGS += -pthread
 UNIT_COVERAGE_CFLAGS = $(if $(filter --coverage,$(CFLAGS)),-DUNIT_GCOV)
 
 # MemorySanitizer has no interceptor for scandirat(), which the code
-# calls as scandirat64(): unit.c wraps it.
+# calls as scandirat64(), nor for bpf(): unit.c wraps the two calls.
 UNIT_MSAN_CFLAGS = $(if $(SANITIZE_MEMORY),-DUNIT_MSAN \
-		   -Wl$(comma)--wrap=scandirat64)
+		   -Wl$(comma)--wrap=scandirat64 \
+		   -Wl$(comma)--wrap=bpf_btf_get_info_by_fd)
 
 build/unit/%: testing/unit/%.c testing/unit/unit.c testing/unit/unit.h \
 		testing/unit/unit_msan.h $(UNIT_LIB) $(LIBBPF_A)
@@ -1250,6 +1270,8 @@ build/unit/bpm_state: LDFLAGS += -Wl,--wrap=state_root_open
 build/unit/bpm_state: testing/unit/bpm_state_test.h
 build/unit/upatch_pins: testing/unit/upatch_pins_test.h
 build/unit/upatch_pins: LDFLAGS += -Wl,--wrap=opendir,--wrap=readdir64,--wrap=getxattr
+build/unit/upatch_verify: LDFLAGS += \
+	-Wl,--wrap=upatch_device_prog_open,--wrap=tcx_device_runs
 build/unit/image_cache: testing/unit/image_cache_test.h
 build/unit/image_cache: LDFLAGS += -Wl,--wrap=fsetxattr -Wl,--wrap=seal_label \
 				  -Wl,--wrap=dm_verity_create,--wrap=dm_verity_verify \
@@ -1257,6 +1279,7 @@ build/unit/image_cache: LDFLAGS += -Wl,--wrap=fsetxattr -Wl,--wrap=seal_label \
 				  -Wl,--export-dynamic-symbol,getaddrinfo -pthread
 build/unit/tpm: LDFLAGS += -Wl,--wrap=Esys_PCR_Read
 build/unit/measured: LDFLAGS += -Wl,--wrap=chain_live
+build/unit/libbpf_core: testing/unit/libbpf_core_test.h
 
 unit-tests: $(UNIT_TESTS)
 
@@ -1400,6 +1423,7 @@ $(FUZZ_OUT)/fuzz-elf: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-serializer: testing/fuzz/fuzz-serializer.c $(FUZZ_BASE) \
                               util/upatch_maps.c util/upatch_pins.c \
                               util/upatch_resolve.c util/serializer.c $(FUZZ_SEAL) util/io.c util/paths.c \
+                              util/kernel_btf.c util/tcx.c util/xdp.c \
                               util/timefmt.c $(LIBBPF_A)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
@@ -1442,7 +1466,7 @@ $(FUZZ_OUT)/fuzz-config-update: testing/fuzz/fuzz-config-update.c \
                                  $(FUZZ_BASE) util/config_update.c \
                                  util/config_measure.c testing/fuzz/chain.c \
                                  util/crypto_openssl.c util/io.c $(FUZZ_SEAL)
-FUZZ_TREE_STATE := util/bpm_tree_state.c util/bpm_tree.c \
+FUZZ_TREE_STATE := util/bpm_tree_state.c util/bpm_tree.c util/identity.c \
                    util/chain_history.c util/upatch.c $(FUZZ_OCI) \
                    util/kconfig.c util/kernel_build_id.c \
                    util/kernel_release.c \
@@ -1451,6 +1475,9 @@ $(FUZZ_OUT)/fuzz-tree-state: testing/fuzz/fuzz-tree-state.c $(FUZZ_BASE) \
                               $(FUZZ_TREE_STATE)
 $(FUZZ_OUT)/fuzz-kconfig: testing/fuzz/fuzz-kconfig.c $(FUZZ_BASE) \
                            $(FUZZ_TREE_STATE)
+$(FUZZ_OUT)/fuzz-tree-state $(FUZZ_OUT)/fuzz-kconfig: $(LIBBPF_A)
+$(FUZZ_OUT)/fuzz-tree-state $(FUZZ_OUT)/fuzz-kconfig: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
+$(FUZZ_OUT)/fuzz-tree-state $(FUZZ_OUT)/fuzz-kconfig: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS) $(ZLIB_LIBS)
 $(FUZZ_OUT)/fuzz-quote-check: testing/fuzz/fuzz-quote-check.c $(FUZZ_BASE) \
                                tools/quote-check/row.c util/tpm_wire.c \
                                util/crypto_openssl.c util/io.c util/seal.c
@@ -1462,6 +1489,7 @@ $(FUZZ_OUT)/fuzz-upatch-info: testing/fuzz/fuzz-upatch-info.c $(FUZZ_BASE) \
                               util/curl.c util/elf_target.c util/eventlog.c \
                               util/help.c util/identity.c util/initrd.c \
                               util/io.c util/java_agent.c util/kernel_abi.c \
+                              util/kernel_btf.c \
                               util/keyring.c util/keys.c util/measured.c \
                               util/nv_writer.c \
                               util/options.c util/paths.c util/report.c \
@@ -1474,7 +1502,7 @@ $(FUZZ_OUT)/fuzz-upatch-info: testing/fuzz/fuzz-upatch-info.c $(FUZZ_BASE) \
                               util/tenant.c \
                               util/upatch_resolve.c util/upatch_table.c \
                               util/upatch_usdt.c util/upatch_verify.c \
-                              util/version_id.c \
+                              util/version_id.c util/tcx.c \
                               util/xdp.c $(FUZZ_SEAL) $(LIBBPF_A)
 # util/upatch_decode.c defines upatch_decode_map_signal(), which
 # builtin-upatch.c calls, with LuaJIT alone; upatch info runs no Lua.

@@ -131,6 +131,7 @@ testing/helper/test-upatch-serializer-pages
 testing/helper/test-signed-load
 testing/helper/test-upatch-link-lockdown
 testing/helper/test-xdp
+testing/helper/test-tcx
 testing/helper/test-exec-churn
 testing/end2end/exec-paths
 testing/end2end/policy-exec
@@ -355,7 +356,10 @@ operations = [
     operation(7, "shirudo-test-tree-match", this_node, match_artifact),
     # t7106: an outcome of each kind, an operation after one without a
     # match for the sync it stops, and an artifact no test fetched yet.
-    operation(8, "shirudo-test-tree-match", this_node, match_artifact),
+    # Its delete takes out what t7105 left loaded, which only the tree
+    # that took it over unloads.
+    operation(8, "shirudo-test-tree-match", this_node,
+              match_unload_artifact, op="delete"),
     operation(9, "shirudo-test-tree-skip", other_node, skip_artifact),
     operation(10, "shirudo-test-uprobe-multi", this_node, absent_artifact),
     operation(11, "shirudo-test-tree-match", other_node, match_artifact),
@@ -569,6 +573,158 @@ build_tree_limit()
 	"$builder" --unload shirudo-test-limit-0001 --payload-sha256 "$payload" \
 		-o "$TMP_DIR/fixtures/shirudo-test-limit-0001.unload.upatch" \
 		--keys-dir "$FIXTURE_WORK/trusted" >/dev/null
+}
+
+# The trees t7117 holds a upatch's unload to: the node's own, which adds
+# shirudo-test-tree-match, then an operation of its own and its delete;
+# another tree that adds and deletes the same payload; and a source the
+# node's tree was forked from at seq 1, under the same tree ID, which
+# deletes it at seq 2. Each publication is a manifest named for it. t7126
+# takes held-1, which adds shirudo-test-uprobe-root, then held-2, which
+# deletes it, in a VM of its own.
+build_tree_bound_registry()
+{
+	local registry="$TMP_DIR/fixtures/bound-oci"
+	local payloads="$FIXTURE_WORK/bound-payload"
+	local name
+
+	python3 - "$registry" "$payloads" \
+		"$TMP_DIR/fixtures/shirudo-test-tree-match.upatch" \
+		"$TMP_DIR/fixtures/shirudo-test-tree-match.unload.upatch" \
+		"$TMP_DIR/fixtures/shirudo-test-tree-skip.upatch" \
+		"$tree_match_payload" "$tree_match_unload_payload" \
+		"$tree_skip_payload" \
+		"$TMP_DIR/fixtures/shirudo-test-uprobe-root.upatch" \
+		"$TMP_DIR/fixtures/shirudo-test-uprobe-root.unload.upatch" \
+		"$uprobe_root_payload" "$uprobe_root_unload_payload" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+registry, payloads, match, match_unload, skip = map(pathlib.Path,
+                                                    sys.argv[1:6])
+match_payload, match_unload_payload, skip_payload = sys.argv[6:9]
+probe, probe_unload = map(pathlib.Path, sys.argv[9:11])
+probe_payload, probe_unload_payload = sys.argv[11:13]
+
+def digest(body):
+    return "sha256:" + hashlib.sha256(body).hexdigest()
+
+def write(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+
+def compact(value):
+    return json.dumps(value, separators=(",", ":")).encode()
+
+def artifact(repository, path, payload_sha256):
+    body = path.read_bytes()
+    layer = {"mediaType": "application/vnd.shirudo.upatch.v1",
+             "digest": digest(body), "size": len(body),
+             "annotations": {"org.opencontainers.image.title": path.name}}
+    manifest = compact({"schemaVersion": 2,
+                        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                        "layers": [layer]})
+    root = registry.joinpath(*repository.split("/"))
+    write(root / "manifests" / digest(manifest), manifest)
+    write(root / "blobs" / layer["digest"], body)
+    return {"repository": "oci://127.0.0.1:5443/" + repository,
+            "manifest_digest": digest(manifest),
+            "layer_digest": layer["digest"],
+            "payload_sha256": "sha256:" + payload_sha256}
+
+def operation(seq, op, name, artifact_info):
+    unsigned = {"seq": seq, "op": op, "id": name, "selector": {},
+                "artifact": artifact_info}
+    canonical = json.dumps(unsigned, sort_keys=True, separators=(",", ":"))
+    return dict(unsigned, operation_digest=digest(canonical.encode()))
+
+add = artifact("shirudo/tree-match", match, match_payload)
+delete = artifact("shirudo/tree-match-unload", match_unload,
+                  match_unload_payload)
+other = artifact("shirudo/tree-skip", skip, skip_payload)
+MATCH, SKIP = "shirudo-test-tree-match", "shirudo-test-tree-skip"
+own = [operation(1, "add", MATCH, add), operation(2, "add", SKIP, other),
+       operation(3, "delete", MATCH, delete)]
+deleted = [operation(1, "add", MATCH, add),
+           operation(2, "delete", MATCH, delete)]
+PROBE = "shirudo-test-uprobe-root"
+held = [operation(1, "add", PROBE,
+                  artifact("shirudo/uprobe-root", probe, probe_payload)),
+        operation(2, "delete", PROBE,
+                  artifact("shirudo/uprobe-root-unload", probe_unload,
+                           probe_unload_payload))]
+publications = {
+    "own-1": ("shirudo-test-bound", 1, own[:1]),
+    "own-2": ("shirudo-test-bound", 2, own[:2]),
+    "own-3": ("shirudo-test-bound", 3, own),
+    "other": ("shirudo-test-bound-other", 2, deleted),
+    "source": ("shirudo-test-bound", 9, deleted),
+    "held-1": ("shirudo-test-bound", 1, held[:1]),
+    "held-2": ("shirudo-test-bound", 2, held),
+}
+for name, (tree_id, generation, operations) in publications.items():
+    write(payloads.with_name(payloads.name + "-" + name + ".json"),
+          compact({"schema": 1, "tree_id": tree_id,
+                   "generation": generation, "base": {"seq": 0},
+                   "operations": operations,
+                   "head": {"seq": operations[-1]["seq"]}}))
+PY
+
+	for name in own-1 own-2 own-3 other source held-1 held-2; do
+		openssl cms -sign -binary -md sha512 \
+			-in "$payloads-$name.json" \
+			-signer "$FIXTURE_WORK/trusted/cert.der" \
+			-inkey "$FIXTURE_WORK/trusted/signing_key.pem" \
+			-outform DER -out "$payloads-$name.sig" \
+			-nosmimecap -nocerts -keyid
+	done
+
+	python3 - "$registry" "$payloads" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+registry, payloads = map(pathlib.Path, sys.argv[1:3])
+repo = registry / "shirudo" / "upatch-tree"
+
+def digest(body):
+    return "sha256:" + hashlib.sha256(body).hexdigest()
+
+def write(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+
+# The manifest in the form bpm tree append writes, the one a target takes:
+# its keys sorted.
+empty_config = b"{}"
+write(repo / "blobs" / digest(empty_config), empty_config)
+for name in ("own-1", "own-2", "own-3", "other", "source", "held-1",
+             "held-2"):
+    stem = payloads.name + "-" + name
+    document = payloads.with_name(stem + ".json").read_bytes()
+    signature = payloads.with_name(stem + ".sig").read_bytes()
+    write(repo / "blobs" / digest(document), document)
+    write(repo / "blobs" / digest(signature), signature)
+    manifest = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "artifactType": "application/vnd.shirudo.upatch.tree.v1",
+        "config": {"mediaType": "application/vnd.oci.empty.v1+json",
+                   "digest": digest(empty_config),
+                   "size": len(empty_config)},
+        "layers": [
+            {"mediaType": "application/vnd.shirudo.upatch.tree.v1+json",
+             "digest": digest(document), "size": len(document)},
+            {"mediaType": "application/vnd.shirudo.upatch.tree.signature.v1",
+             "digest": digest(signature), "size": len(signature)},
+        ],
+    }
+    write(repo / "manifests" / name,
+          json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
+PY
 }
 
 # The tree t7108 walks: one operation per append with --segment-ops 2, so
@@ -1163,6 +1319,7 @@ queue_fixture build_fixture basic.bpf.c shirudo-test-tree-match "$FIXTURE_WORK/t
 queue_fixture build_fixture basic.bpf.c shirudo-test-tree-skip "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture marker.bpf.c shirudo-test-marker "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture map-export.bpf.c shirudo-test-map-export "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture map-by-id.bpf.c shirudo-test-map-by-id "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture otel-backend.bpf.c shirudo-test-otel-backend "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture serialized-metric.bpf.c shirudo-test-serialized-metric "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture arena-tree-serializer.bpf.c shirudo-test-arena-tree "$FIXTURE_WORK/trusted"
@@ -1195,6 +1352,10 @@ queue_fixture build_fixture scope-kprobe.bpf.c shirudo-test-scope-kprobe "$FIXTU
 queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-virtual "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture xdp-virtual.bpf.c shirudo-test-xdp-conflict "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture xdp-vm.bpf.c shirudo-test-xdp-vm "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture tcx-dscp.bpf.c shirudo-test-tcx-dscp "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture tcx-dscp.bpf.c shirudo-test-tcx-second "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture tcx-ingress.bpf.c shirudo-test-tcx-ingress "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture tcx-xdp.bpf.c shirudo-test-tcx-xdp "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture basic.bpf.c shirudo-test-foreign "$FIXTURE_WORK/foreign"
 queue_fixture build_fixture basic.bpf.c shirudo-test-own-keyring "$FIXTURE_WORK/own"
 queue_fixture build_plain_bpf_fixture
@@ -1218,6 +1379,9 @@ marker_payload="$($REPO_ROOT/shirudo upatch info \
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 map_export_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-map-export.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
+map_by_id_payload="$($REPO_ROOT/shirudo upatch info \
+	"$TMP_DIR/fixtures/shirudo-test-map-by-id.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 lifecycle_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-lifecycle.upatch" --json |
@@ -1291,8 +1455,9 @@ observability_payload="$($REPO_ROOT/shirudo upatch info \
 observability_anomaly_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/kernel-obs-cred-anomaly.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
-for xdp_kind in virtual conflict vm; do
-	xdp_name="shirudo-test-xdp-$xdp_kind"
+for xdp_name in shirudo-test-xdp-virtual shirudo-test-xdp-conflict \
+	shirudo-test-xdp-vm shirudo-test-tcx-dscp shirudo-test-tcx-second \
+	shirudo-test-tcx-ingress shirudo-test-tcx-xdp; do
 	xdp_payload="$($REPO_ROOT/shirudo upatch info \
 		"$TMP_DIR/fixtures/$xdp_name.upatch" --json | \
 		python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
@@ -1336,6 +1501,7 @@ shirudo-test-lifecycle $lifecycle_payload shirudo-test-lifecycle.unload.upatch
 shirudo-test-tree-match $tree_match_payload shirudo-test-tree-match.unload.upatch
 shirudo-test-tree-skip $tree_skip_payload shirudo-test-tree-skip.unload.upatch
 shirudo-test-map-export $map_export_payload shirudo-test-map-export.unload.upatch
+shirudo-test-map-by-id $map_by_id_payload shirudo-test-map-by-id.unload.upatch
 shirudo-test-otel-backend $otel_backend_payload shirudo-test-otel-backend.unload.upatch
 shirudo-test-serialized-metric $serialized_metric_payload shirudo-test-serialized-metric.unload.upatch
 shirudo-test-arena-tree $arena_tree_payload shirudo-test-arena-tree.unload.upatch
@@ -1363,6 +1529,9 @@ wait_fixture_jobs
 tree_match_unload_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-tree-match.unload.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
+uprobe_root_unload_payload="$($REPO_ROOT/shirudo upatch info \
+	"$TMP_DIR/fixtures/shirudo-test-uprobe-root.unload.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 tree_skip_unload_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-tree-skip.unload.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
@@ -1374,6 +1543,7 @@ java_unload_payload="$($REPO_ROOT/shirudo upatch info \
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 build_tree_test_registry
 build_tree_segments_registry
+build_tree_bound_registry
 
 mv /tmp/shirudo-test-uprobe-target \
 	"$TMP_DIR/fixtures/shirudo-test-uprobe-target"

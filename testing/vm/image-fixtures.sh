@@ -145,7 +145,7 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-tree-segments config-tree-segments-other \
 	config-tree-segments-none config-tree-segments-named \
 	config-tree-segments-otel \
-	config-tree-empty config-tree-limit \
+	config-tree-empty config-tree-limit config-tree-bound \
 	config-otel config-jsonl config-jsonl-bad config-interrupted config-end2end \
 	config-edge config-core config-assign \
 	config-enroll-local config-enroll-badtoken \

@@ -251,8 +251,9 @@ that the tests use.
        an ftrace direct call and refuses the attach without direct-call
        support.
    * - ``CONFIG_DEBUG_INFO_BTF``
-     - ``/sys/kernel/btf/vmlinux``: the ABI check, CO-RE relocation in
-       every signed loader, and attaching LSM programs by BTF id.
+     - The kernel's BTF, at ``/sys/kernel/btf/vmlinux`` and by its BTF
+       ID: the ABI check, CO-RE relocation in every signed loader, and
+       attaching LSM programs by BTF id.
    * - ``CONFIG_KEYS``
      - The ``.bpf`` and ``.dm-verity`` keyrings. Pre-flight check
        ``kernel_keyring``.
@@ -365,6 +366,8 @@ A upatch whose attach point is missing fails to load.
      - ``cgroup_skb`` upatches.
    * - ``CONFIG_NETFILTER``, ``CONFIG_NETFILTER_BPF_LINK``
      - ``netfilter`` upatches.
+   * - ``CONFIG_NET_XGRESS``
+     - ``tcx/ingress`` and ``tcx/egress`` upatches.
 
 :doc:`/upatches/write/attach-kinds` describes each attach kind.
 
