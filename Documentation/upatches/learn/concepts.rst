@@ -134,7 +134,9 @@ The sections hold:
     The Lua decoders the source declares, with their source text.
 ``SHPL``
     The policy labels of a load whose programs share the
-    ``shirudo_task_policy`` and ``shirudo_sock_policy`` maps: for each
+    ``shirudo_task_policy`` and ``shirudo_sock_policy`` maps of its
+    signer's policy slot and read its number in
+    ``shirudo_policy_slot``: for each
     label, a policy ID, a bit and an absolute file path, whose last
     component may be a pattern.
 

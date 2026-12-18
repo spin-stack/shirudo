@@ -33,6 +33,18 @@ static int public_matches_init(const char *hex)
 	return 0;
 }
 
+/*
+ * This helper has no runtime authority, so the state root the boot
+ * eventlog is read below is refused to it. It reads the init record by
+ * the log's path, as before enforcement; nothing else here asks.
+ */
+int __wrap_enforcement_active(void);
+
+int __wrap_enforcement_active(void)
+{
+	return 0;
+}
+
 static int sign_once(ESYS_CONTEXT *esys, ESYS_TR key)
 {
 	TPMT_TK_HASHCHECK validation = {

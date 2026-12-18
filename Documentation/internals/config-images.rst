@@ -222,7 +222,9 @@ A config image holds these files and directories:
   the certificate authority of a tree service it names;
 - ``etc/shirudo/node.labels``, the labels tree selectors match;
 - ``keys/trusted/``, further BPF certificates, each with a ``.vouch``
-  signature by a certificate already in the set;
+  signature by a certificate already in the set and, for a certificate
+  that may sign only some upatches, a ``.scope`` file
+  (:ref:`signer-scope`);
 - ``keys/revoked/``, revoked certificates named
   ``<fingerprint>.der``.
 
@@ -233,7 +235,8 @@ descriptor, never through a path string.
 
 The BPF trust set of a config is the runtime image's ``keys/cert.der``
 plus every certificate in ``keys/trusted/`` that a member of the set
-vouches for, less the revoked ones.
+vouches for, less the revoked ones. A vouch counts only from a member
+without a scope or one whose scope says ``vouch``.
 
 Activation
 ----------
@@ -262,7 +265,9 @@ It then activates it:
    and purge the archived upatches the certificate signed, unloading
    those that are loaded. Each purge checks the signer again under the
    register lock, so a upatch an upgrade replaced in the meantime with
-   one another key signed stays.
+   one another key signed stays. The purge reads the archive through the
+   archive directory below the state root without crossing a mount, and
+   unloads the upatch only when its loaded payload is the archive's.
 #. Mount the candidate at ``/run/shirudo/config``.
 #. Record the selection as complete.
 

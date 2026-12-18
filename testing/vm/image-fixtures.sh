@@ -146,6 +146,8 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-tree-segments-none config-tree-segments-named \
 	config-tree-segments-otel \
 	config-tree-empty config-tree-limit config-tree-bound \
+	config-tree-bound-next \
+	config-tree-scoped config-scope config-policy-unslotted \
 	config-otel config-jsonl config-jsonl-bad config-interrupted config-end2end \
 	config-edge config-core config-assign \
 	config-enroll-local config-enroll-badtoken \
@@ -210,6 +212,8 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 		# t7123 follows the tree that adds more upatches than a
 		# target holds, in the same registry.
 		config-tree-limit) reference=limit tree_id=shirudo-test-limit ;;
+		# t7129 leaves the tree of t7125 for another one there.
+		config-tree-bound-next) reference=bound tree_id=shirudo-test-bound-next ;;
 		esac
 		sed "s/@reference@/$reference/g" \
 			"$templates/upatch-tree.conf.in" \
@@ -327,6 +331,24 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	"$builder" keys vouch "$output/public/boot.der" \
 		-o "$root/keys/trusted/$boot_fp.vouch" --keys-dir "$keys_dir" \
 		>"$output/$name-boot-vouch.log" 2>&1
+	# t2104 and t7128: the boot signer may sign one name and nothing else.
+	# The boot config gives it every grant and policy slot 1, which t3109
+	# loads its policy-label upatch in, and config-policy-unslotted no
+	# slot.
+	case "$name" in
+	config-scope|config-tree-scoped)
+		printf 'upatch shirudo-test-scoped\n' \
+			>"$root/keys/trusted/$boot_fp.scope"
+		;;
+	config-boot-keys)
+		printf 'upatch *\nvouch\ntree\npolicy 1\n' \
+			>"$root/keys/trusted/$boot_fp.scope"
+		;;
+	config-policy-unslotted)
+		printf 'upatch *\nvouch\ntree\n' \
+			>"$root/keys/trusted/$boot_fp.scope"
+		;;
+	esac
 	if [[ "$name" == config-live-new-key || "$name" == config-live-revoke-a ]]; then
 		cp "$output/public/live.der" "$root/keys/trusted/$live_fp.der"
 		"$builder" keys vouch "$output/public/live.der" \
@@ -392,6 +414,92 @@ done
 	--extra-cflags "-I$source_dir/vendor/libbpf" \
 	--key "$output/private/boot/signing_key.pem" \
 	--cert "$output/public/boot.der"
+
+# t5104: the same name signed by the primary key, which a revocation of
+# the boot signer under a mount must leave loaded.
+"$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
+	-o "$output/public/shirudo-test-revoked-key-primary.upatch" \
+	--name shirudo-test-revoked-key \
+	--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+	--extra-cflags "-I$source_dir/vendor/libbpf" \
+	--key "$keys_dir/signing_key.pem" \
+	--cert "$keys_dir/cert.der"
+
+"$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
+	-o "$output/public/shirudo-test-scoped.upatch" \
+	--name shirudo-test-scoped \
+	--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+	--extra-cflags "-I$source_dir/vendor/libbpf" \
+	--key "$output/private/boot/signing_key.pem" \
+	--cert "$output/public/boot.der"
+
+# t3109: a policy-label upatch the boot signer signed, which loads in its
+# policy slot.
+unsandbox="$output/source/policy-unsandbox"
+mkdir "$unsandbox"
+cp "$source_dir/testing/fixtures/policy-unsandbox/Beefile" \
+	"$source_dir/testing/fixtures/policy-unsandbox/policy-unsandbox.bpf.c" \
+	"$unsandbox/"
+ln -s "$source_dir/vendor" "$unsandbox/vendor"
+ln -s "$source_dir/bpf" "$unsandbox/bpf"
+(
+	cd "$output/source"
+	SHIRUDO_BUILD="$builder" "$operator" bpm build "$unsandbox" \
+		--version 1.0.0 --keys-dir "$output/private/boot" \
+		--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+		>"$output/policy-unsandbox-build.log" 2>&1
+)
+for suffix in upatch unload.upatch; do
+	tar -xOf "$output/source/policy-unsandbox-1.0.0.bee" \
+		"policy-unsandbox-1.0.0/upatches/policy-unsandbox.$suffix" \
+		>"$output/public/shirudo-test-policy-unsandbox.$suffix"
+done
+
+# t3124: upatches/app-sandbox with the sandbox of fixtures/app-sandbox,
+# signed by the primary key, whose slot is 0, and by the boot signer,
+# which the boot config gives slot 1.
+for slot in 0 1; do
+	sandbox="$output/source/slot-$slot/app-sandbox"
+	mkdir -p "$sandbox"
+	cp "$source_dir/upatches/app-sandbox/app-sandbox.bpf.c" \
+		"$source_dir/upatches/app-sandbox/gen_policy.py" \
+		"$source_dir/testing/fixtures/app-sandbox/sandbox.toml" \
+		"$sandbox/"
+	cp "$source_dir/testing/fixtures/app-sandbox/probe.Beefile" \
+		"$sandbox/Beefile"
+	ln -s "$source_dir/vendor" "$sandbox/vendor"
+	ln -s "$source_dir/bpf" "$sandbox/bpf"
+	signer=$keys_dir
+	[ "$slot" = 0 ] || signer=$output/private/boot
+	(
+		cd "$output/source/slot-$slot"
+		SHIRUDO_BUILD="$builder" "$operator" bpm build "$sandbox" \
+			--version 1.0.0 --keys-dir "$signer" \
+			--vmlinux "$source_dir/vendor/linux/vmlinux.h" \
+			>"$output/app-sandbox-slot-$slot-build.log" 2>&1
+	)
+	for suffix in upatch unload.upatch; do
+		tar -xOf "$output/source/slot-$slot/app-sandbox-1.0.0.bee" \
+			"app-sandbox-1.0.0/upatches/app-sandbox.$suffix" \
+			>"$output/public/shirudo-test-app-sandbox-slot-$slot.$suffix"
+	done
+done
+
+# t2104 unloads with the boot signer a name inside its scope and one outside.
+for name in shirudo-test-scoped shirudo-test-revoked-key; do
+	payload=$("$operator" upatch info "$output/public/$name.upatch" --json |
+		python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')
+	"$builder" --unload "$name" --payload-sha256 "$payload" \
+		-o "$output/public/$name.unload.upatch" \
+		--key "$output/private/boot/signing_key.pem" \
+		--cert "$output/public/boot.der" >/dev/null
+done
+payload=$("$operator" upatch info \
+	"$output/public/shirudo-test-revoked-key-primary.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')
+"$builder" --unload shirudo-test-revoked-key --payload-sha256 "$payload" \
+	-o "$output/public/shirudo-test-revoked-key-primary.unload.upatch" \
+	--key "$keys_dir/signing_key.pem" --cert "$keys_dir/cert.der" >/dev/null
 
 "$builder" "$source_dir/testing/fixtures/basic.bpf.c" \
 	-o "$output/public/shirudo-test-live-key.upatch" \

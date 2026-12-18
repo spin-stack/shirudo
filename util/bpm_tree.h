@@ -141,8 +141,7 @@ struct tree_state {
 	__s64 segment_base_seq;
 	/*
 	 * The repository and the reference the node last synced the tree
-	 * from, or "" before its first sync: a leave reads the tree there
-	 * again for an artifact its cache no longer holds whole.
+	 * from, or "" before its first sync.
 	 */
 	char endpoint[512];
 	char reference[128];
@@ -325,6 +324,11 @@ int tree_pending_parse(const char *body, size_t len,
 		       struct tree_pending *out);
 int tree_pending_read(struct tree_pending *out);
 int tree_pending_write(const struct tree_operation *op);
+/*
+ * Whether an operation did not complete: tree_pending_read() finds a
+ * record, or cannot tell, which any failure but -ENOENT is.
+ */
+bool tree_pending_found(void);
 
 /*
  * A leave in progress, the record of BPM_TREE_LEAVING_PATH: the tree the

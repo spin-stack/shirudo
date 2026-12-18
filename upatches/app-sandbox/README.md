@@ -121,7 +121,11 @@ into a package already built, without compiling it again.
 ## What a load does
 
 The load labels each path of the Beefile that exists on the target with
-its policy bit, in the `security.bpf.shirudo.policy` xattr. shirudo
+its policy bit, in the `security.bpf.shirudo.policy` xattr, in the
+policy slot of the key that signed the package: slot 0 for the
+installation's own keys, the slot its scope names for another
+publisher's. The exec rule reads a file's bits in that slot alone, so
+another publisher's labels on the same file change nothing. shirudo
 gives a task the bits of every file it executes, and its children
 inherit them, so a task enters a sandbox at its next `execve()` of a
 labeled file: restart the application after the first load. An unload

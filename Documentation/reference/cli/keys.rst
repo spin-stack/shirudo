@@ -8,11 +8,11 @@
 shirudo keys
 ============
 
-Show the key material this host holds, and vouch for or add a signing
-certificate.
+Show the key material this host holds, write the certificate of a key
+held elsewhere, and vouch for or add a signing certificate.
 
-Runs on: any host for the display, the operator host for ``vouch`` and
-``add``. ``revoke`` refuses everywhere. Requires: root on a target, with
+Runs on: any host for the display, the operator host for ``cert``,
+``vouch`` and ``add``. ``revoke`` refuses everywhere. Requires: root on a target, with
 the runtime binary. Changes measured state: no.
 
 Usage
@@ -23,7 +23,8 @@ Usage
    shirudo keys [--keys-dir <dir>] [--json]
    shirudo keys add <cert.der> --vouch <file> [--keys-dir <dir>]
    shirudo keys vouch <cert.der> [-o <file>] [--keys-dir <dir>]
-                      [--key <signing_key.pem>] [--cert <cert.der>]
+                      [--key <signing_key.pem> | --key-fd <n>] [--cert <cert.der>]
+   shirudo keys cert <public-key.der> -o <cert.der>
    shirudo keys revoke [<fingerprint>]
    shirudo keys --list-cmds
 
@@ -42,7 +43,15 @@ Display
   ``--json`` adds ``cert_sha256``, the SHA-256 of the DER file
 - the trusted set: each member's SPKI fingerprint and its ``ROLE``,
   ``primary`` or the first 16 digits of the certificate that vouched for
-  it; ``--json`` adds the SHA-256 of each certificate
+  it, and for a member other than the primary its scope
+  (:ref:`signer-scope`) on the line below; ``--json`` adds the SHA-256
+  of each certificate. ``scope none (any upatch, vouch, tree)`` is a
+  member without a ``.scope`` file, which may sign everything the
+  primary may. A scoped member shows the names it may sign, ``upatch
+  none`` for none, the names it may never sign after ``not``, and
+  whether it may vouch and sign tree publications, and its policy slot,
+  as in ``scope upatch tls-* web; not tls-debug; vouch no; tree yes;
+  policy none``
 - the ``.bpf`` and ``.dm-verity`` keyrings ``init`` froze: each one's
   serial, the frozen serial and a table of every member, whatever its
   type, with ``FROZEN`` ``yes`` when ``init`` recorded it, ``no`` when
@@ -81,9 +90,10 @@ directory, so that ``init`` enrolls it at the next boot:
    reboot when appropriate (see :doc:`/operate/maintain/keys`).
 #. It requires an ML-DSA-87 certificate and a trusted set under the keys
    directory, and refuses a certificate listed under ``<dir>/revoked``.
-#. The vouch must verify under a certificate already in the set. With the
-   default keys directory, that certificate must also be in the ``.bpf``
-   keyring this boot.
+#. The vouch must verify under a certificate already in the set, one
+   without a ``.scope`` file or whose scope says ``vouch``
+   (:ref:`signer-scope`). With the default keys directory, that
+   certificate must also be in the ``.bpf`` keyring this boot.
 #. A certificate already in the set is reported and left alone. The set
    holds at most 16 certificates.
 #. It installs the certificate and its vouch under ``<dir>/trusted``,
@@ -104,6 +114,31 @@ for another certificate with this operator's key:
    certificate.
 #. It writes the vouch to ``-o``, else ``<certificate>.vouch``, and prints
    the vouched certificate's fingerprint.
+
+keys cert
+---------
+
+``keys cert`` executes the ``shirudo-build`` helper, which writes the
+certificate :doc:`genkey` writes for a key whose private half stays
+where it is held, in a KMS or a hardware module, and signs only through
+``SHIRUDO_SIGN_COMMAND`` (:doc:`build`):
+
+#. It refuses to run when ``SHIRUDO_SIGN_COMMAND`` is unset or empty.
+#. It reads ``<public-key>``, an ML-DSA-87 SubjectPublicKeyInfo in DER,
+   the form AWS KMS ``GetPublicKey`` returns, and refuses any other
+   algorithm.
+#. It fills the certificate as ``genkey`` does: X.509 v3, serial 1,
+   subject and issuer ``CN=shirudo``, valid from its creation with
+   ``notAfter`` ``99991231235959Z``, ``basicConstraints`` critical
+   ``CA:FALSE``, ``keyUsage`` ``digitalSignature``, and the subject and
+   authority key identifiers of the key.
+#. It has the command sign the DER ``tbsCertificate``, checks the
+   signature under the public key, writes the certificate in DER to
+   ``-o`` with mode 0644, and prints its SPKI fingerprint.
+
+The certificate then goes wherever ``genkey``'s ``cert.der`` goes: in a
+keys directory that holds no ``signing_key.pem``, for the signing
+commands, and in the config images and initrds of the targets.
 
 keys revoke
 -----------
@@ -143,7 +178,11 @@ Options
      - Print the key material as one JSON object: ``schema`` (1),
        ``cert`` and ``signing_key`` (objects, or ``null`` when absent or
        unreadable), ``trusted_set`` (a list of ``fingerprint``,
-       ``cert_sha256``, ``primary`` and ``voucher``), ``certs_revoked``
+       ``cert_sha256``, ``primary``, ``voucher`` and ``scope``: ``null``
+       for a member without a ``.scope`` file, else ``upatch`` and
+       ``upatch_denied``, the patterns that allow and deny in the file's
+       order, the booleans ``vouch`` and ``tree``, and ``policy``, the
+       slot or ``null``), ``certs_revoked``
        and ``certs_unvouched`` (its counts, ``null`` without a set) and
        ``keyrings`` (``.bpf`` and ``.dm-verity``, each with ``name``,
        ``present``, ``serial``, ``frozen_serial``, ``serial_matches``
@@ -154,13 +193,19 @@ Options
      - none, required
      - ``add``: the vouch an enrolled key signed for the certificate.
    * - ``-o``, ``--output``
-     - ``<file>``
-     - ``<cert.der>.vouch``
-     - ``vouch``: where to write the vouch.
+     - ``<file>``, or ``<cert.der>`` for ``cert``
+     - ``<cert.der>.vouch``; none, required, for ``cert``
+     - ``vouch``: where to write the vouch. ``cert``: where to write the
+       certificate.
    * - ``--key``
      - ``<signing_key.pem>``
      - from the keys directory
      - ``vouch``: the signing key.
+   * - ``--key-fd``
+     - ``<n>``
+     - none
+     - ``vouch``: the signing key, read from the inherited descriptor
+       ``<n>`` as :doc:`build` describes. Not with ``--key``.
    * - ``--cert``
      - ``<cert.der>``
      - from the keys directory
@@ -168,7 +213,7 @@ Options
    * - ``--list-cmds``
      - none
      -
-     - Print ``add``, ``revoke`` and ``vouch``, one per line.
+     - Print ``add``, ``cert``, ``revoke`` and ``vouch``, one per line.
 
 An option takes its value as the next argument or after ``=``.
 
@@ -184,7 +229,7 @@ Exit status
    * - 0
      - Display: key material was found and the keyring is consistent.
        ``add``: the certificate is trusted. ``vouch``: the vouch was
-       written.
+       written. ``cert``: the certificate was written.
    * - 1
      - Display: no key material on the host, the certificate or a keyring
        cannot be read, the signing key is not the certificate's, or a
@@ -192,14 +237,17 @@ Exit status
        including on a host with an active config image. ``vouch``: the
        key is unusable, the certificate cannot be read, is not ML-DSA-87
        or is the signing key's own, or signing or writing failed.
-       ``revoke``: always, but for a usage error.
+       ``cert``: ``SHIRUDO_SIGN_COMMAND`` is unset, the public key cannot
+       be read or is not ML-DSA-87, or the command failed, wrote no
+       ML-DSA-87 signature or one that does not verify, or writing
+       failed. ``revoke``: always, but for a usage error.
    * - 2
      - A usage error: an unknown option or subcommand, an option given
-       twice, a value missing or empty, a missing certificate or
-       ``--vouch``, or an extra argument. Display: an unusable keys
+       twice, a value missing or empty, a missing certificate,
+       ``--vouch``, public key or ``-o``, or an extra argument. Display: an unusable keys
        directory path.
    * - 127
-     - ``vouch``: ``shirudo`` cannot execute the helper.
+     - ``cert`` and ``vouch``: ``shirudo`` cannot execute the helper.
 
 Files and environment
 ---------------------
@@ -209,6 +257,8 @@ Files and environment
 - ``/run/shirudo/runtime/keys`` on a target with a config image
 - ``SHIRUDO_KEYS_DIR``: the default keys directory, refused by the image
   gate
+- ``SHIRUDO_SIGN_COMMAND``: the command ``cert`` and ``vouch`` sign
+  through (:doc:`build`)
 
 Examples
 --------
@@ -232,6 +282,7 @@ Show the key material on a target:
    Trusted set (2 members, 0 revoked, 0 unvouched):
      FINGERPRINT                                                       ROLE
      a8be2bb837b0f052f7652f9edf446594a5465eed614d939964ddfcc96e61ba7f  vouched by 6bd6b1a28b631295..
+       scope none (any upatch, vouch, tree)
      6bd6b1a28b631295a013102d358d371d52ab1c894587aedceaf02e472c88f858  primary
 
    Keyring (.bpf):

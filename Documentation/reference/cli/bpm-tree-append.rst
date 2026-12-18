@@ -196,6 +196,10 @@ Options take the value as the next argument or after ``=``:
    * - ``--key``, ``--cert``
      - from the keys directory
      - Signing key and certificate.
+   * - ``--key-fd``
+     - none
+     - The signing key, read from the inherited descriptor ``<n>`` as
+       :doc:`build` describes. Not with ``--key``.
    * - ``--previous-cert``
      - the signing certificate
      - Certificate that verifies the existing publication. Use the old

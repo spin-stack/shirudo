@@ -21,7 +21,7 @@ Usage
 .. code-block:: none
 
    shirudo bpm build [<context>] --version <version> [--file <file.bee>]
-                     [--keys-dir <dir>] [--vmlinux <vmlinux.h>]
+                     [--keys-dir <dir>] [--key-fd <n>] [--vmlinux <vmlinux.h>]
                      [--rodata-input <name>=<path>]...
                      [--sysroot <dir>] [--uprobe-file <path>=<file>]...
    shirudo bpm push <file.bee> oci://<registry>/<repository>
@@ -41,6 +41,10 @@ build
   ``<context>`` defaulting to the current directory.
 - The keys directory is ``--keys-dir`` (a leading ``~`` is expanded), else
   ``$SHIRUDO_KEYS_DIR``, else ``/var/lib/shirudo/keys``.
+- ``--key-fd <n>`` reads the signing key in PEM from the inherited
+  descriptor ``<n>``, as :doc:`build` describes, and the keys directory
+  then gives the certificate alone, so a signer that holds its key in
+  memory writes no key file.
 - ``vmlinux.h`` is ``--vmlinux``, else ``./vmlinux.h`` or
   ``./vendor/linux/vmlinux.h`` in the current directory, else the search
   of :doc:`build` in the Beefile's directory.

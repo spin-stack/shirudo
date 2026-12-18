@@ -686,6 +686,7 @@ Package tree
        ``tree_merge`` unit cases and the ``tree-union`` fuzz target run.
    * - ``bpm-tree-manifest``
      - ``bpm_tree_manifest()``, ``tree_manifest_canonical()``,
+       ``tree_earlier_manifest_emit()``,
        ``bpm_tree_snapshot_manifest()`` and ``tree_snapshot_layer()``,
        against ``bpm_oci_parse_manifest()``
      - Payload and signature layers of fixed digests and sizes of 0 and
@@ -694,6 +695,8 @@ Package tree
      - The manifest bpm tree append writes reads back as its two
        layers, and a node takes it as their canonical form; the layers
        swapped, or two payloads in the publisher's own form, refused.
+       It takes the same two layers in the earlier key order, and
+       refuses them swapped there.
        The manifest of a snapshot reads back as its one layer and is
        taken under the digest it hashes to, refused under another, and
        a publication's manifest is refused as a snapshot's.
@@ -760,7 +763,8 @@ Package tree
        the model refuses, a publication of another tree than the
        subscription names included. The harness also checks that
        per-upatch status is updated before the cursor commits a matched
-       operation.
+       operation, and that a registry with nothing at the tag gets no
+       write and a refusal exactly where the node has a state.
    * - ``bpm-tree-sync-application``
      - ``cmd_bpm_tree_sync()``
      - Two operations with no pending record; every selector answer
@@ -802,39 +806,25 @@ Package tree
        manifest, recorded head and base, both projection roots and the
        history root match the independent recovery model.
    * - ``bpm-tree-leave-model``
-     - ``tree_leave_run()``, with the scan of the artifact cache, the
-       unloads, the ``tree_leave`` measurement, the mark and the commit
-       under it
+     - ``tree_leave_run()``, with the scan of the sealed upatch
+       archives, the unloads, the ``tree_leave`` measurement, the mark
+       and the commit under it
      - Every state a recorded leave can stop in, with the tree's
        directory there or gone, a leftover of the rename or none and
        the state of the tree joined written or not, readable or not; a
-       record that names the snapshot of its join or none; a
-       cache of two artifacts in either order, each loaded as the tree
-       loaded it, loaded with another payload, not loaded, not loaded
-       and still archived as the tree loaded it, an unload directive, a
-       blob that is no upatch, one that is no longer the bytes its name
-       addresses or one that cannot be read; a state that says where
-       the node synced the tree or not, and a registry there that
-       serves the tree and each artifact or not, as one publication;
-       a node that joined the tree it leaves through a snapshot or
-       not, with each artifact named by that snapshot or by the
-       segment, and the snapshot served or not;
-       every first failing call or none, the read of what is loaded
-       under an artifact's name among them, and a second run that
-       nothing fails.
-     - Unloads exactly what the tree loaded, in name order, each once,
-       and removes an archive the tree left without a load, before the
-       leave is measured; on a damaged artifact reads the tree again
-       only where the state says, from the segment the node joined at
-       and no segment before it, and the snapshot of that segment only
-       for a node that joined through one, writes to the cache only a
-       damaged artifact, as the bytes its name addresses and before
-       anything is unloaded or measured, and goes on as with a whole
-       cache once the registry served the tree, that snapshot and every
-       damaged artifact; fails with nothing unloaded or measured while
-       one is still damaged, which without a failing call is one the
-       registry did not serve, or one of a tree or snapshot it did not;
-       measures the leave once, and not
+       record that names the snapshot of its join or none; an
+       archive directory there or not, listed with a held archive and
+       up to two archives in either order, each recording the tree
+       left, another tree or none, loaded with its payload, loaded
+       otherwise or not loaded, one whose record cannot be read and one
+       that is no upatch; every first failing call or none, and a
+       second run that nothing fails.
+     - Takes away exactly the archives that record the tree left, in
+       name order, each once, with the upatch loaded with their
+       payload, before the leave is measured, and leaves every other
+       archive and its upatch alone; fails with nothing taken away or
+       measured while an archive's record cannot be read or an archive
+       of the tree is no upatch; measures the leave once, and not
        again when it is this boot's last tree record; marks the tree as
        left only once the leave is measured, renames the directory away
        only once it is marked, writes the state of the tree joined, at
@@ -845,25 +835,27 @@ Package tree
        failed and returns the failure; a run that finds the state of the
        tree joined only removes the record; a second run ends with the
        left tree's directory and the record gone, the node on the tree
-       joined, nothing of the left tree loaded and the leave measured as
-       often as one run would have. A run whose eventlog append failed
-       after its extend has no second run.
+       joined, no archive of the left tree on the node and the leave
+       measured as often as one run would have. A run whose eventlog
+       append failed after its extend has no second run.
    * - ``bpm-tree-leave-point``
      - ``tree_leave_point()``
-     - Every state, in a join through a snapshot that is not finished
-       or not; a pending record at any ``seq``, none or one that cannot
-       be read; a tree eventlog that replays to the state's root, to the
+     - Every state, in a join through a snapshot that is not finished or
+       not; a pending record at any ``seq``, none or one that cannot be
+       read; a tree eventlog that replays to the state's root, to the
        root after the pending operation or to another root, or that is
-       absent or unreadable; either answer of this boot's eventlog or
-       its failure. The state's root has 32 symbolic bytes.
-     - The leave is at the state's generation, cursor and root unless
-       a sync left an operation in flight past the cursor it moves,
-       ``join_cursor`` during a join and ``last_seq`` otherwise, and
-       the tree eventlog or this boot's eventlog holds it; the root is
-       then the one after that operation and the cursor its ``seq``,
-       which a leave during a join keeps at the state's; a tree
-       eventlog at another root or unreadable and a boot eventlog that
-       cannot say refuse the leave.
+       absent, malformed or cannot be read; either answer of this boot's
+       eventlog, or one that is malformed or cannot be read. The state's
+       root has 32 symbolic bytes.
+     - The leave is at the state's generation, cursor and root unless a
+       sync left an operation in flight past the cursor it moves,
+       ``join_cursor`` during a join and ``last_seq`` otherwise, and the
+       tree eventlog or this boot's eventlog holds it; the root is then
+       the one after that operation and the cursor its ``seq``, which a
+       leave during a join keeps at the state's; a tree eventlog at
+       another root and a malformed eventlog refuse the leave with
+       ``EKEYREJECTED``, and an eventlog that cannot be read stops it
+       with the error of the read.
    * - ``bpm-tree-overlap-model``
      - ``tree_selectors_disjoint()``, ``selector_covers()`` and the list,
        prefix and pair checks under them
@@ -1454,8 +1446,9 @@ upatch format, metadata and writers
      - A refusal leaves no memory allocated and ``*out`` NULL; an
        accepted program has a known role and kind, a terminated target
        and map, uprobe fields only on a uprobe, kprobe names only on a
-       kprobe multi program, and device classes, set and within the
-       known mask, only on XDP and tcx
+       kprobe multi program, device classes, set and within the known
+       mask, only on XDP and tcx, and a BTF name and no offset on
+       fentry, fexit, lsm and tp_btf, the name optional on fmod_ret
    * - ``upatch-prog-count``
      - The program count ``prog_specs_parse()`` takes from the header
      - Tables of 3, 16, 176 and 336 bytes, any count larger than they
@@ -1503,7 +1496,8 @@ upatch format, metadata and writers
        the names strictly rising, everything freed
    * - ``upatch-loader``
      - ``loader_lddw()``, ``sys_bpf_call()``, ``map_create_slot()``,
-       ``map_update_slot()``, ``loader_store_source()``
+       ``map_update_slot()``, ``loader_store_source()`` with the
+       ``loader_rel_store()`` it calls
      - Loaders of 4, 5, 25 and 49 instructions
      - Reads only the loader, and only instructions before the call it
        looks back from; reports exactly what it matched; every slot
@@ -1566,8 +1560,9 @@ upatch format, metadata and writers
      - ``build_prog_metadata()`` and the section parsers it calls, read
        back by ``prog_specs_parse()``; libbpf's object and the ELF
        resolver modeled, each binary read at the path its section names
-     - 22 objects of 0 to 2 programs from a table: the sections attached
-       by BTF target, cgroup and netfilter, a test run, serializers of
+     - 25 objects of 0 to 2 programs from a table: the sections attached
+       by BTF name, the name at its limit and past it, cgroup and
+       netfilter, a test run, serializers of
        one and two maps, one with any 3 bytes behind its map's first,
        a map name at its limit, and the sections and programs the writer
        must refuse; any map count, any two map names and any output map,
@@ -2554,7 +2549,8 @@ a proof covers.
      - Mostly calls into the kernel, which CBMC has no body for: files,
        extended attributes, mounts, the device mapper, keyrings,
        ``bpf()``, netlink, ``/proc`` and the process's own limits
-   * - :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
+   * - :src:`util/certgen.c`,
+       :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
        :src:`util/elf_target.c`, :src:`util/http.c`,
        :src:`util/kernel_abi.c`,
        :src:`util/nv_writer.c`, :src:`util/sign.c`,
@@ -2604,17 +2600,21 @@ a proof covers.
        :src:`builtin-image.c`, :src:`builtin-init.c`,
        :src:`builtin-keys.c`, :src:`builtin-status.c`,
        :src:`builtin-upatch.c`, :src:`builtin-version.c`,
-       :src:`shirudo.c`, :src:`tools/shirudo-build/bpm-show.c`,
+       :src:`shirudo.c`, :src:`tools/shirudo-build/bpm-import.c`,
+       :src:`tools/shirudo-build/bpm-show.c`,
        :src:`tools/shirudo-build/compile.c`,
        :src:`tools/shirudo-build/image.c`,
        :src:`tools/shirudo-build/shirudo-build.c`,
+       :src:`tools/shirudo-build/sign-command.c`,
        :src:`tools/shirudo-build/vmlinux.c`,
        :src:`tools/shirudo-build/vouch.c`
      - Commands: options, the order of calls into :src:`util/` and
        output. ``Shirudo.UpatchLoad`` models the protocols of ``init``,
        ``upatch load`` and ``upatch unload``, by review, and the tree
        sync harnesses read ``builtin-bpm.c``; no proof reads the other
-       commands. ``vouch.c`` has OpenSSL sign the bytes
+       commands. ``bpm-import.c`` reads the archive, the index, the
+       manifest and the upatches through the parsers the proofs cover.
+       ``vouch.c`` has OpenSSL sign the bytes
        ``keys_vouch_payload()`` gives it, which ``vouch-payload`` covers
 
 Not covered yet
