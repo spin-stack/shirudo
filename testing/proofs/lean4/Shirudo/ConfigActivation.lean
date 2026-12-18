@@ -21,19 +21,23 @@ takes that root instead of the record's while the stage still copies the
 record (`config_update_staged()`), and an update, or a boot completed in
 another TPM boot than the stage's, removes it.
 
-The model is the journal, the TPM boot, which is the TPM's reset count,
+The model is the journal, the TPM boot, which is the TPM, by the name of
+its endorsement key, and its reset count (`struct config_tpm_boot`),
 every PCR as the list of its extensions, the config mounted and
 the one command the lock lets run, at the steps a crash, a failure or a
 lost TPM answer can fall between. An error return is a crash, as the C
 writes nothing on its error paths but `complete()`'s restore, which is a
 step. An extension whose answer is lost is `extend` followed by `crash`,
 or `extendLost`. Any other process may extend any PCR at any time (R4). A
-reboot, and a TPM reset or `TPM2_Clear` without one, start a TPM boot; a
-TPM Restart or Resume does not, as `config_update_boot()` and
-`check_record()` compare the reset count alone. The restart count, which
+reboot, onto the same TPM or, as a copy of the disk boots, onto another,
+and a TPM reset or `TPM2_Clear` without one, start a TPM boot; a TPM
+Restart or Resume does not, as `config_update_boot()` and
+`check_record()` compare the TPM boot alone. The restart count, which
 the read back of an extension compares, is left out: that check only
-refuses more. Every state any sequence of these reaches from a fresh
-target is `Reachable`.
+refuses more. A record an older shirudo wrote names no TPM and compares
+by its reset count alone (`config_tpm_boot_same()`); a fresh target holds
+none, so neither does any state the model reaches. Every state any
+sequence of these reaches from a fresh target is `Reachable`.
 
 Root decides when the TPM's boot changes and what a restart does: a
 suspend to RAM at any point of a command is a TPM Resume, or a Restart,
@@ -42,9 +46,10 @@ zero, so a later boot can have one an earlier one had. `rootTpm` is the
 model with all of these. `journal_wellformed`, `mounted_selected`,
 `boot_completion`, `completion_by_complete` and `extension_follows_save`
 hold for it, and `pending_until_reboot` for every TPM. Every other theorem
-is over `shirudo`, the same code on a calm TPM, whose reset count changes
-only between commands, to one it never had, and which restarts without a
-reboot only by a Resume between commands; `clear_in_flight_extends_twice`
+is over `shirudo`, the same code on a calm TPM, whose TPM boot changes
+only between commands, to one it never had: a new reset count, or another
+TPM whatever its count, as a copy of the disk boots on. It restarts
+without a reboot only by a Resume between commands; `clear_in_flight_extends_twice`
 breaks `extends_once` on root's TPM.
 
 For every such sequence:
@@ -114,7 +119,8 @@ inductive Kind
   deriving DecidableEq
 
 /-- A line of `events`: the fields `same_event()` compares. `boot` is the
-TPM's reset count, `initial` the `initial_pcr` the TPM
+TPM boot, the TPM's endorsement key name and reset count, `initial` the
+`initial_pcr` the TPM
 boot's boot event extended, as the extensions that value holds. -/
 structure Event (B R D : Type) where
   seq : Nat
@@ -172,7 +178,7 @@ end Model
 
 /-- What the C keeps across commands, and two ghosts. `state` and
 `events` with `torn`, a partial last line, are the journal under
-`/var/lib/shirudo/config-update`; `boot` the TPM's reset count; `pcr`
+`/var/lib/shirudo/config-update`; `boot` the TPM boot; `pcr`
 every PCR as its extensions this TPM boot, the newest
 first; `mounted` the root of the config at `/run/shirudo/config`;
 `cfgPcr` and `cfgImage` the runtime image's `config.pcr` and
@@ -487,7 +493,8 @@ inductive StepIn (v : Variant) : Sys B R D → Sys B R D → Prop
 
 /-- A step: one within the TPM boot, a reboot, a TPM reset or
 `TPM2_Clear` without one, or a TPM Restart or Resume. The TPM boot is the
-reset count. A reboot and a reset give it a value it never had, unless
+TPM's endorsement key name and reset count. A reboot, onto the same TPM
+or another, and a reset give it a value it never had, unless
 `repeatBoot` lets a `TPM2_Clear` bring back an old one; a Restart or a
 Resume keeps it. A reboot ends the command, empties `/run` and leaves the
 PCRs with what the firmware extended; it may bring a new runtime image.
@@ -511,8 +518,8 @@ inductive Step (v : Variant) : Sys B R D → Sys B R D → Prop
       (keep = true ∨ v.restartClears = true) →
       Step v s ⟨{ s.w with pcr := if keep then s.w.pcr else f }, s.proc⟩
 
-/-- A step that keeps the TPM's reset count: one within the TPM boot, or a
-TPM Restart or Resume. -/
+/-- A step that keeps the TPM boot: one within it, or a TPM Restart or
+Resume. -/
 inductive SameBoot (v : Variant) : Sys B R D → Sys B R D → Prop
   | inBoot {s s' : Sys B R D} : StepIn digest v s s' → SameBoot v s s'
   | restart (s : Sys B R D) (keep : Bool) (f : Nat → List D) :
@@ -2521,8 +2528,8 @@ theorem clear_in_flight_extends_twice (b0 b1 : B) (hb : b1 ≠ b0)
     fun hnd => (List.nodup_cons.1 hnd).1 List.mem_cons_self, rfl, ?_⟩
   simp [w3, w2, w1, worldA, booted, fresh, extendAt]
 
-/-- (a) A pending activation stays pending until the TPM's reset count
-changes, a reboot's: whatever commands run, crash or extend the PCR, and
+/-- (a) A pending activation stays pending until the TPM boot changes, a
+reboot's: whatever commands run, crash or extend the PCR, and
 however often the TPM resumes or restarts, at any point, `init` takes
 nothing, the record stays as it is and every command but `status` and
 `image status` refuses. -/
@@ -2570,7 +2577,7 @@ boot, so an interrupted activation stays pending until a reboot. The
 trace: the first boot with config `A`; `image update` to `B'` extends the
 PCR and gets no answer, leaving `B'` pending and the PCR holding its
 update event. Then however the TPM resumes or restarts, `init` records
-nothing and no command runs, until the reset count changes. -/
+nothing and no command runs, until the TPM boot changes. -/
 theorem resume_keeps_pending (b0 : B) (f : Nat → List D) (idx : Nat)
     (A B' : R) (hAB : B' ≠ A) :
     ∃ s1 : Sys B R D, Reachable digest shirudo s1 ∧ s1.proc = .idle ∧

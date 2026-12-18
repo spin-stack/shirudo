@@ -12,12 +12,12 @@ cleanup() {
 		    nv-stale-info nv-stale-certify nv-stale-extend \
 		    nv-stale-sign nv-unkept-sign nv-stale-nvpcr pcr-extend \
 		    nv-read pcr-read clock policy-digest identity evidence \
-		    keys challenge; do
+		    keys challenge lockout; do
 		rm -f "$WORK/$mode/permanent" "$WORK/$mode/volatile" "$WORK/$mode/NVChip"
 		rmdir "$WORK/$mode"
 	done
 	rm -f "$WORK/eventlog" "$WORK/keys.log" "$WORK/challenge.log" \
-		"$WORK/challenge.err"
+		"$WORK/challenge.err" "$WORK/lockout.log"
 	rmdir "$WORK"
 }
 trap cleanup EXIT
@@ -52,6 +52,13 @@ test_expect_success 'attest answers a challenge for its endorsement key, and non
 	SHIRUDO_EVENTLOG_PENDING_PATH="$WORK/challenge.log.pending" \
 		./helper/test-tpm-session challenge 2>"$WORK/challenge.err" &&
 	grep -q "the challenge was made for another endorsement key" "$WORK/challenge.err"
+'
+
+test_expect_success 'the NV writer extends the register and attest answers a challenge while the TPM is in dictionary-attack lockout' '
+	SHIRUDO_TPM_TCTI="cmd:exec $(pwd)/helper/tpmsim-cmd $WORK/lockout" \
+	SHIRUDO_EVENTLOG_PATH="$WORK/lockout.log" \
+	SHIRUDO_EVENTLOG_PENDING_PATH="$WORK/lockout.log.pending" \
+		./helper/test-tpm-session lockout
 '
 
 test_done
