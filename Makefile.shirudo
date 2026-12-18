@@ -1075,7 +1075,7 @@ testing/helper/test-otel-map: testing/helper/test-otel-map.c util/upatch_maps.o 
                         util/tls_openssl.o util/serializer.o util/seal.o \
                         util/config.o util/image_config.o util/tenant.o \
                         util/upatch_decode.o util/upatch_pins.o \
-                        util/upatch_resolve.o \
+                        util/upatch_resolve.o util/kernel_btf.o \
                         util/upatch.o util/json.o util/string.o util/log.o \
                         util/paths.o \
                         util/io.o util/malloc.o $(LIBBPF_A) util/hex.o util/timefmt.o
@@ -1094,7 +1094,8 @@ testing/helper/test-upatch-prog-metadata: testing/helper/test-upatch-prog-metada
 
 testing/helper/test-upatch-serializer-pages: testing/helper/test-upatch-serializer-pages.c \
                                        util/upatch_maps.o util/upatch_pins.o util/upatch_resolve.o \
-                                       util/upatch.o util/serializer.o util/seal.o \
+                                       util/kernel_btf.o util/upatch.o \
+                                       util/serializer.o util/seal.o \
                                        util/json.o util/string.o \
                                        util/config.o util/image_config.o \
                                        util/malloc.o util/io.o util/paths.o \
@@ -1431,6 +1432,7 @@ $(FUZZ_OUT)/fuzz-elf: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-serializer: testing/fuzz/fuzz-serializer.c $(FUZZ_BASE) \
                               util/upatch_maps.c util/upatch_pins.c util/upatch.c \
                               util/upatch_resolve.c util/serializer.c $(FUZZ_SEAL) util/io.c util/paths.c \
+                              util/kernel_btf.c \
                               util/timefmt.c $(LIBBPF_A)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
