@@ -5,7 +5,6 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/fs.h>
-#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1034,61 +1033,11 @@ int image_boot_keys(struct trusted_set *set)
 	return 0;
 }
 
-/*
- * Removing a mapping waits for RCU (the device's slab caches and its
- * bufio client are destroyed behind rcu_barrier()), time the vCPU spends
- * idle. So init unmounts the boot keys' two mappings at once, removes them
- * in a thread of its own while it loads the guards, and waits for that
- * removal in image_boot_keys_close() before it builds the identity and
- * attaches a guard, or leaves.
- */
-static struct boot_removal {
-	pthread_t thread;
-	struct dm_verity candidate;
-	struct dm_verity runtime;
-	int ret;
-	bool handed;
-	bool running;
-} boot_removal;
-
-static int remove_boot_mapping(struct dm_verity *device)
+int image_boot_keys_close(void)
 {
-	int err;
+	int ret = 0, err;
 
-	if (!device->name[0])
-		return 0;
-	err = dm_verity_remove(device, false);
-	if (err)
-		dm_verity_close(device);
-	return err && err != -ENXIO && err != -ENODEV ? err : 0;
-}
-
-static void *remove_boot_mappings(void *arg)
-{
-	struct boot_removal *removal = arg;
-	int ret, err;
-
-	ret = remove_boot_mapping(&removal->candidate);
-	err = remove_boot_mapping(&removal->runtime);
-	removal->ret = ret ? ret : err;
-	return NULL;
-}
-
-/* Hands a mapping to the removal: its loop devices are the thread's now. */
-static struct dm_verity take_mapping(struct dm_verity *device)
-{
-	struct dm_verity taken = *device;
-
-	device->data_loop_fd = -1;
-	device->hash_loop_fd = -1;
-	return taken;
-}
-
-int image_boot_keys_release(void)
-{
-	int ret = 0;
-
-	if (!image.boot_keys_open || boot_removal.handed)
+	if (!image.boot_keys_open)
 		return 0;
 	image_config_clear();
 	if (image.candidate_fd >= 0)
@@ -1098,36 +1047,22 @@ int image_boot_keys_release(void)
 	if (umount(CONFIG_CANDIDATE_DIR) && errno != EINVAL &&
 	    errno != ENOENT)
 		ret = -errno;
+	if (image.candidate_device.name[0]) {
+		err = dm_verity_remove(&image.candidate_device, false);
+		if (!ret && err && err != -ENXIO && err != -ENODEV)
+			ret = err;
+	}
 	config_image_close(&image.candidate);
 	if (umount(RUNTIME_DIR) && errno != EINVAL && errno != ENOENT &&
 	    !ret)
 		ret = -errno;
-	boot_removal.candidate = take_mapping(&image.candidate_device);
-	boot_removal.runtime = take_mapping(&image.boot_runtime);
-	boot_removal.ret = 0;
-	boot_removal.handed = true;
-	if (pthread_create(&boot_removal.thread, NULL, remove_boot_mappings,
-			   &boot_removal))
-		remove_boot_mappings(&boot_removal);
-	else
-		boot_removal.running = true;
-	return ret;
-}
-
-int image_boot_keys_close(void)
-{
-	int ret;
-
-	if (!image.boot_keys_open)
-		return 0;
-	ret = image_boot_keys_release();
-	if (boot_removal.running) {
-		pthread_join(boot_removal.thread, NULL);
-		boot_removal.running = false;
+	if (image.boot_runtime.name[0]) {
+		err = dm_verity_remove(&image.boot_runtime, false);
+		if (!ret && err && err != -ENXIO && err != -ENODEV)
+			ret = err;
 	}
-	boot_removal.handed = false;
 	image.boot_keys_open = false;
-	return ret ? ret : boot_removal.ret;
+	return ret;
 }
 
 int image_boot(void)
