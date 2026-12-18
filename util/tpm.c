@@ -996,20 +996,34 @@ static int policy_writer_signed(struct tpm *t, ESYS_TR session,
 	struct tpm_writer_authorization authorization = {};
 	__u8 signature[TPM_NV_WRITER_SIG_BYTES] = {};
 	ESYS_TR key = ESYS_TR_NONE;
-	struct tpm_nv_info nv;
+	TPM2B_NAME *name = NULL;
 	TSS2_RC ret;
+	ESYS_TR nv;
 	int err;
 
 	if (!t->writer_set)
 		return -EKEYREJECTED;
-	err = tpm_nv_info(t, index, &nv);
-	if (err)
-		return err;
-	if (!nv.defined || nv.name_len != TPM_NAME_LEN) {
+	err = nv_handle(t, index, &nv);
+	if (err == -ENOENT) {
 		pr_err("tpm: NV writer requires a defined register");
 		return -ENODEV;
 	}
-	err = tpm_writer_prepare(t, session, nv.name, event, &authorization);
+	if (err)
+		return err;
+	/*
+	 * The name the next NV_Extend's session HMAC carries. Signing it
+	 * without reading the index again binds the extend to the index
+	 * this connection knows: one redefined since fails the policy.
+	 */
+	ret = Esys_TR_GetName(t->esys, nv, &name);
+	if (ret != TSS2_RC_SUCCESS || name->size != TPM_NAME_LEN) {
+		pr_err("tpm: NV writer: no name for 0x%08x: rc=0x%08x", index,
+		       (__u32)ret);
+		Esys_Free(name);
+		return -EPROTO;
+	}
+	err = tpm_writer_prepare(t, session, name->name, event, &authorization);
+	Esys_Free(name);
 	if (err)
 		return err;
 	err = tpm_writer_load(t, t->writer_seed, t->writer_public, &key);
