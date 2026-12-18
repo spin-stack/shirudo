@@ -451,7 +451,10 @@ signed config image.
    * - ``t4005-tpm-session``
      - Salted HMAC and policy sessions, P-384 and RSA credential
        activation, rejected key pins, forged and replayed extension
-       replies, forged NV, PCR, clock and policy-digest readbacks, and
+       replies, forged NV, PCR, clock and policy-digest readbacks, the
+       read, public-area read, certification, register extension and
+       NvPCR extension refused through the NV handle a connection keeps
+       after another connection redefined the index, and
        refusal of TPM logging overrides during bootstrap and enforcement.
        An unsalted negative control accepts a forged acknowledgment
        with an empty or SHA-256 response HMAC; malformed lengths are refused.
