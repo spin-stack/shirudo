@@ -21,7 +21,8 @@
 #             rests on bpf
 #   test      the test kernel's build
 #
-# To follow upstream, rebase registry onto bpf and the others onto main first.
+# To follow upstream, run sync.sh beside this script, which rebases registry
+# onto bpf and the others onto main, runs this one and publishes the result.
 # A branch that conflicts with another stops the stack: resolve it, commit, and
 # run again. rerere replays the resolution and the stack goes on, but only in
 # the clone that recorded it, so keep two branches' edits of one file apart
@@ -32,10 +33,14 @@
 # builds it (shirudo-ci's README). Once that pull request merges, name the
 # branch after the base: rerere learns its resolution first, and the stack
 # takes it.
+#
+# SPIN_PATCHES names other refs to merge than origin/patch/<area>, for
+# sync.sh, which tries a stack before it publishes the branches.
 set -eu
 base=${1:?usage: stack.sh <base, origin/main> [<resolution>...]}
 shift
 patches="fork tpm boot bpf registry test"
+from=${SPIN_PATCHES:-origin/patch}
 
 git config rerere.enabled true
 git config rerere.autoUpdate true
@@ -50,7 +55,7 @@ for r; do
 done
 git switch -C spinbox "$base"
 for p in $patches; do
-	git merge --no-ff --no-edit -m "spinbox: stack patch/$p" "origin/patch/$p" &&
+	git merge --no-ff --no-edit -m "spinbox: stack patch/$p" "$from/$p" &&
 		continue
 	git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 1
 	test -z "$(git diff --name-only --diff-filter=U)" || exit 1

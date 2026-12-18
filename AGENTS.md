@@ -188,6 +188,10 @@ agents make on his behalf here, and certifies the Developer's
 Certificate of Origin for them. An agent never signs off as anyone
 else, and never as itself.
 
+The fork's `main` only follows shirudo-dev/shirudo's, and its own changes
+live on the `patch/*` branches `.github/spin/stack.sh` merges into
+`spinbox`. The `sync-upstream` skill brings them up to upstream.
+
 ## Invariants that are easy to break
 
 Each of these is enforced by the design, not by a compiler. Breaking
