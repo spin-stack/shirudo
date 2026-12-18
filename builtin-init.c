@@ -65,6 +65,20 @@
 #include "util/upatch_resolve.h"
 #include "util/upatch_verify.h"
 
+#include <time.h>
+/* lab only: wall per phase, and the monotonic clock to align with a trace */
+static void span(const char *what)
+{
+	static double last;
+	struct timespec ts;
+	double now;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	now = ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+	pr_info("span: %-28s %7.2f ms  at %.3f", what, last ? now - last : 0.0, now);
+	last = now;
+}
+
 static const char *preflight_result(const struct preflight_check *c)
 {
 	return !c->ok ? "fail" : c->skipped ? "note" : "ok";
@@ -518,14 +532,17 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		return -ENOENT;
 	}
 	obj = bpf_object__open_mem(blob->data, blob->size, NULL);
+	span("open seal");
 	err = libbpf_get_error(obj);
 	if (err) {
 		pr_err("seal: bpf_object__open_mem: %d", err);
 		return err;
 	}
 	err = share_policy_maps(policy, obj);
+	span("share_policy_maps");
 	if (!err)
 		err = bpf_object__load(obj);
+	span("bpf_object__load");
 	if (!err)
 		err = seal_map_freeze(obj, "seal_scratch_map");
 	if (!err)
@@ -537,6 +554,7 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 	}
 	err = attach_guard_group(obj, shirudo_seal_guards,
 				 ARRAY_SIZE(shirudo_seal_guards), links);
+	span("attach_guard_group");
 	if (!err)
 		err = attach_guard_group(obj, shirudo_image_seal_guards,
 					 ARRAY_SIZE(shirudo_image_seal_guards),
@@ -730,6 +748,7 @@ static int identity_build(struct identity *id)
 	int err;
 
 	err = identity_devices(id);
+	span("identity_devices");
 	if (err)
 		return err;
 
@@ -738,17 +757,21 @@ static int identity_build(struct identity *id)
 	id->config_pcr = shirudo_image_config_pcr();
 
 	err = bpf_anchor(id);
+	span("bpf_anchor");
 	if (err)
 		return err;
 	err = dm_verity_anchor(id);
+	span("dm_verity_anchor");
 	if (err)
 		return err;
 	err = nv_writer_create(id->nv_writer_seed, id->nv_writer_public);
+	span("nv_writer_create");
 	if (err) {
 		pr_err("init: create TPM P-256 NV writer: %s", strerror(-err));
 		return err;
 	}
 	err = record_session_key(id);
+	span("record_session_key");
 	if (err) {
 		pr_err("init: record the session key name: %s (tpm_error)",
 		       strerror(-err));
@@ -964,6 +987,7 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 	err = attach_guard_group(obj, shirudo_observer_guards,
 				 ARRAY_SIZE(shirudo_observer_guards),
 				 links->observers);
+	span("attach_guard_group");
 	if (!err)
 		err = attach_guard_group(obj, shirudo_image_observer_guards,
 					 IMAGE_OBSERVER_HOOK_COUNT,
@@ -972,6 +996,7 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 		return err;
 
 	err = find_gate_programs(obj, gates);
+	span("find_gate_programs");
 	if (err)
 		return err;
 
@@ -985,6 +1010,7 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 	 */
 	err = attach_gates(gates, early_gates, ARRAY_SIZE(early_gates),
 			   links->gates);
+	span("attach_gates");
 	if (err)
 		return err;
 	/*
@@ -992,11 +1018,13 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 	 * enforcement goes live.
 	 */
 	err = attach_mount_guards(obj, links->mounts);
+	span("attach_mount_guards");
 	if (err)
 		return err;
 
 	err = attach_seal(obj, &links->seal_obj, links->seal,
 			  links->image_seal);
+	span("attach_seal");
 	if (err)
 		return err;
 
@@ -1063,24 +1091,29 @@ static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 	int err;
 
 	err = label_kfuncs_set(obj);
+	span("label_kfuncs_set");
 	if (err)
 		return err;
 	err = bpf_object__load(obj);
+	span("bpf_object__load");
 	if (err) {
 		pr_err("init: load the embedded LSM object: %s", strerror(-err));
 		return err;
 	}
 	/* The boot keys' mappings are gone before the identity and a guard. */
 	err = image_boot_keys_close();
+	span("image_boot_keys_close");
 	if (err) {
 		pr_err("init: closing the boot key image failed: %s",
 		       strerror(-err));
 		return err;
 	}
 	err = identity_build(&id);
+	span("identity_build");
 	if (err)
 		return err;
 	err = identity_publish(obj, &id);
+	span("identity_publish");
 	if (err)
 		return err;
 	return attach_guards(obj, links);
@@ -1232,7 +1265,9 @@ static int init_lsm(void)
 		return -ENOENT;
 	}
 
+	span("pre-open bpf2");
 	obj = bpf_object__open_mem(blob->data, blob->size, NULL);
+	span("open bpf2");
 	err = libbpf_get_error(obj);
 	if (err) {
 		pr_err("init: open the embedded LSM object: %s", strerror(-err));
@@ -1985,26 +2020,32 @@ static int run_init(void)
 
 	/* Only the run that brings enforcement up may label an unlabelled tree. */
 	ret = enforcement_active();
+	span("enforcement_active");
 	if (ret < 0)
 		return init_phase_error(ret, "reading the enforcement state");
 	bootstrap = ret == 0;
 	ret = init_bpffs();
+	span("init_bpffs");
 	if (ret)
 		return init_phase_error(ret, "private bpffs setup");
 	/* Labelled before anyone else can make it, as RUN_DIR is. */
 	ret = java_agent_dir_prepare();
+	span("java_agent_dir_prepare");
 	if (ret)
 		return init_phase_error(ret, "Java agent directory setup");
 
 	ret = init_keyring();
+	span("init_keyring");
 	if (ret)
 		return init_phase_error(ret, "BPF keyring initialization");
 	ret = image_boot_keys_release();
+	span("image_boot_keys_release");
 	if (ret)
 		return init_phase_error(ret, "closing the boot key image");
 
 	/* Seal writable state before the hooks attach, then adopt the initrd log. */
 	ret = seal_label_tree(bootstrap);
+	span("seal_label_tree");
 	if (ret)
 		return init_phase_error(ret, "sealing persistent state");
 	if (bootstrap) {
@@ -2017,14 +2058,17 @@ static int run_init(void)
 			return init_phase_error(ret, "marking the directories above the state root");
 	}
 	ret = eventlog_adopt_pending();
+	span("eventlog_adopt_pending");
 	if (ret)
 		return init_phase_error(ret, "adopting the pending eventlog");
 
 	ret = init_lsm();
+	span("init_lsm");
 	if (ret)
 		return init_phase_error(ret, "loading enforcement");
 	/* Joined already when init_lsm() attached the guards. */
 	ret = image_boot_keys_close();
+	span("image_boot_keys_close");
 	if (ret)
 		return init_phase_error(ret, "closing the boot key image");
 
@@ -2032,12 +2076,15 @@ static int run_init(void)
 	if (ret)
 		return init_phase_error(ret, "sealing initialized state");
 	ret = image_runtime_mount();
+	span("image_runtime_mount");
 	if (ret)
 		return init_phase_error(ret, "mounting the authenticated runtime");
 	ret = image_boot();
+	span("image_boot");
 	if (ret)
 		return init_phase_error(ret, "loading authenticated boot settings");
 	ret = keys_load_enforced(true, &enrolled);
+	span("keys_load_enforced");
 	if (ret)
 		return init_phase_error(ret, "loading trusted keys");
 
@@ -2047,6 +2094,7 @@ static int run_init(void)
 	 * it. Either says the restore has happened.
 	 */
 	ret = eventlog_boot_init(&rec);
+	span("eventlog_boot_init");
 	if (ret && ret != -ENOENT) {
 		pr_err("init: eventlog %s unreadable: %s", eventlog_path(),
 		       strerror(-ret));
@@ -2054,6 +2102,7 @@ static int run_init(void)
 	}
 	recorded = ret == 0 || chain_bound();
 	ret = boot_restore(recorded, &set, &n);
+	span("boot_restore");
 	if (ret) {
 		pr_err("init: boot-restore failed; further changes and attestation remain blocked");
 		xfree(set, n * sizeof(*set));
@@ -2061,6 +2110,7 @@ static int run_init(void)
 	}
 
 	ret = chain_extend_init(set, n);
+	span("chain_extend_init");
 	xfree(set, n * sizeof(*set));
 	if (ret) {
 		pr_err("init: incomplete: LSM active and upatches loaded, but the TPM register did not advance");
@@ -2068,6 +2118,7 @@ static int run_init(void)
 	}
 
 	ret = image_boot_complete();
+	span("image_boot_complete");
 	if (ret)
 		return init_phase_error(ret, "completing authenticated boot");
 
@@ -2107,13 +2158,17 @@ int cmd_init(int argc, const char **argv)
 		opt_usage(&p, "--json takes --check-only");
 		return EXIT_USAGE;
 	}
+	span("main");
 	initrd_mode = in_initrd();
 	ret = image_bootstrap_load();
+	span("image_bootstrap_load");
 	if (ret < 0 && !check_only) {
 		pr_err("init: authenticated image settings: %s", strerror(-ret));
 		return 1;
 	}
+	span("start");
 	preflight_run(&res, min(ret, 0));
+	span("preflight_run");
 	if (json) {
 		if (print_preflight_json(&res))
 			return 1;
@@ -2133,6 +2188,7 @@ int cmd_init(int argc, const char **argv)
 	if (initrd_mode && initrd_enter())
 		return 1;
 	ret = run_init();
+	span("run_init");
 	image_leave();
 	if (initrd_mode)
 		initrd_leave();
