@@ -1546,12 +1546,17 @@ $(FUZZ_STAMP): FORCE_FUZZ_FLAGS
 	    cmp -s - $@ 2>/dev/null || \
 	    printf '%s\n' '$(subst ','\'',$(FUZZ_SIGNATURE))' > $@
 
+# <target>.d lists every file the target's sources read, for a CI run to
+# tell which targets a change reaches.
 $(FUZZ_TARGETS): $(FUZZ_HEADERS) $(FUZZ_STAMP)
 	@printf '  FUZZ    $@\n'
 	$(Q)$(FUZZ_CC) $(FUZZ_CFLAGS) $(LDFLAGS) -o $@ \
 		$(filter-out $(FUZZ_INCLUDED),$(filter %.c,$^)) $(FUZZ_LIBS)
+	$(Q)$(FUZZ_CC) $(FUZZ_CFLAGS) -MM \
+		$(filter-out $(FUZZ_INCLUDED),$(filter %.c,$^)) >$@.d
 
-fuzz-targets: $(FUZZ_TARGETS)
+# FUZZERS, as make -C testing fuzz takes it, builds only the targets it runs.
+fuzz-targets: $(if $(strip $(FUZZERS)),$(addprefix $(FUZZ_OUT)/fuzz-,$(FUZZERS)),$(FUZZ_TARGETS))
 
 # ----- clean ------------------------------------------------------
 

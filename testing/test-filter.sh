@@ -3,8 +3,10 @@
 # Copyright (c) 2026 Authors of shirudo
 
 : "${TEST_FILTER:=}"
-while getopts 't:' opt; do
+# A runner that takes -j as well, run-tests.sh, sets test_options=j:t:.
+while getopts "${test_options:-t:}" opt; do
 	case "$opt" in
+	j) TEST_JOBS=$OPTARG && export TEST_JOBS ;;
 	t) TEST_FILTER=$OPTARG ;;
 	*) exit 2 ;;
 	esac
