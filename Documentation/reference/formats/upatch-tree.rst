@@ -130,8 +130,8 @@ Registry objects
        reproduces: the keys ``artifactType``, ``config``, ``layers``,
        ``mediaType`` and ``schemaVersion``, and each descriptor's
        ``digest``, ``mediaType`` and ``size``, with no space. A target and
-       ``bpm tree append`` refuse a manifest in any other form, so that the
-       manifest digest a target records and a successor names as its
+       ``bpm tree append`` refuse a manifest in any other form but the
+       one of `Trees of an earlier form`_, so that the manifest digest a target records and a successor names as its
        parent or segment follows from the two signed layers.
    * - Sealed segment
      - A publication manifest that a later segment names in
@@ -468,9 +468,31 @@ order; it keeps lists in their published order. Beyond the RFC:
   it publishes.
 
 The target recomputes the digest from the parsed operation and refuses the
-publication when one differs. The digest of each applied operation enters
+publication when one is neither this digest nor the one of `Trees of an
+earlier form`_. The digest of each applied operation enters
 the measurement register as a ``tree_op`` event, see
 :doc:`/reference/eventlog`.
+
+Trees of an earlier form
+------------------------
+
+A tree published before the RFC 8785 form was adopted keeps the bytes it
+was published with, because nodes recorded digests of them. Targets and
+the ``bpm tree`` commands read it, and ``bpm tree append`` continues it:
+the operations it holds keep their digests, and the appended operation
+and the new manifest have the RFC 8785 form. The earlier form has the same
+keys and values, without space, in this order:
+
+- Publication manifest: ``schemaVersion``, ``mediaType``,
+  ``artifactType``, ``config``, ``layers``, and in each descriptor
+  ``mediaType``, ``digest``, ``size``.
+- Digested operation: ``seq``, ``op``, ``id``, ``selector``,
+  ``artifact``, and in ``artifact`` ``repository``, ``manifest_digest``,
+  ``layer_digest``, ``payload_sha256``.
+
+A snapshot has no earlier form. A backend that recomputes
+``operation_digest`` accepts either digest. A shirudo from before the RFC
+8785 form refuses every publication appended since.
 
 From the Beefile
 ----------------

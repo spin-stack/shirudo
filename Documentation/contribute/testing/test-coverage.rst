@@ -1188,6 +1188,13 @@ signed config image.
        the registry unchanged. Refuses a tree that merges none, a source
        replaced by a shorter tree and one whose history was rewritten,
        each with nothing written.
+   * - ``t7016-bpm-tree-earlier-form``
+     - ``bpm tree show`` reads a tree published before the RFC 8785 form,
+       frozen in ``testing/fixtures/tree-earlier-form``, and ``bpm tree
+       append`` continues it with the digests of its operations
+       unchanged and the new operation and manifest in the RFC 8785
+       form; a changed operation digest and a manifest of another key
+       order are refused.
    * - ``t7101-bpm-tree``
      - Tree sync with a selector.
    * - ``t7102-bpm-tree-sequential``

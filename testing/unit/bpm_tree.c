@@ -666,6 +666,28 @@ static void operation_validates_against_its_digest(void)
 	xfree(op, sizeof(*op));
 }
 
+/*
+ * The digest is the one shirudo took of this operation before the RFC
+ * 8785 form, with the keys in the order seq, op, id, selector, artifact
+ * and the artifact's repository, manifest_digest, layer_digest,
+ * payload_sha256.
+ */
+static void operation_validates_against_its_earlier_digest(void)
+{
+	struct tree_operation *op = operation();
+
+	set(op->operation_digest, sizeof(op->operation_digest),
+	    "sha256:d28f85b49f8e495760edadb49dbdacb746338cc0e1936199f74b399e529604be");
+	EXPECT_EQ(tree_operation_validate(op), 0);
+	op->seq = 2;
+	EXPECT_EQ(tree_operation_validate(op), -EKEYREJECTED);
+	op->seq = 1;
+	set(op->id, sizeof(op->id), "u");
+	EXPECT_EQ(tree_operation_validate(op), -EKEYREJECTED);
+	tree_selector_free(&op->selector);
+	xfree(op, sizeof(*op));
+}
+
 static void publication_runs_from_base_to_head(void)
 {
 	struct tree_operation ops[2] = { { .seq = 1 }, { .seq = 2 } };
@@ -1008,6 +1030,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(segment_refuses_malformed_keys),
 	UNIT_CASE(operation_digest_is_of_rfc8785),
 	UNIT_CASE(operation_validates_against_its_digest),
+	UNIT_CASE(operation_validates_against_its_earlier_digest),
 	UNIT_CASE(publication_runs_from_base_to_head),
 	UNIT_CASE(publication_verifies_as_sync_does),
 	UNIT_CASE(segment_names_its_base),

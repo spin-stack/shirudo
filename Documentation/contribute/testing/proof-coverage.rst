@@ -686,6 +686,7 @@ Package tree
        ``tree_merge`` unit cases and the ``tree-union`` fuzz target run.
    * - ``bpm-tree-manifest``
      - ``bpm_tree_manifest()``, ``tree_manifest_canonical()``,
+       ``tree_earlier_manifest_emit()``,
        ``bpm_tree_snapshot_manifest()`` and ``tree_snapshot_layer()``,
        against ``bpm_oci_parse_manifest()``
      - Payload and signature layers of fixed digests and sizes of 0 and
@@ -694,6 +695,8 @@ Package tree
      - The manifest bpm tree append writes reads back as its two
        layers, and a node takes it as their canonical form; the layers
        swapped, or two payloads in the publisher's own form, refused.
+       It takes the same two layers in the earlier key order, and
+       refuses them swapped there.
        The manifest of a snapshot reads back as its one layer and is
        taken under the digest it hashes to, refused under another, and
        a publication's manifest is refused as a snapshot's.
