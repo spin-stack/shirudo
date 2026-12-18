@@ -1080,6 +1080,17 @@ static int parse_usdt_specs(const __u8 **pos, const __u8 *end, struct prog_spec 
 	return 0;
 }
 
+/* A usdt entry always names its probe, a tcx entry never has a target. */
+static __u32 prog_entry_kind(const struct upatch_prog_entry *prog)
+{
+	__u32 kind = le32_to_cpu(prog->kind);
+
+	if (kind < UPATCH_ATTACH_EARLIER_FIRST || kind > UPATCH_ATTACH_EARLIER_LAST ||
+	    (kind == UPATCH_ATTACH_USDT && prog->target[0]))
+		return kind;
+	return kind - UPATCH_ATTACH_EARLIER_FIRST + UPATCH_ATTACH_TCX_INGRESS;
+}
+
 int prog_specs_parse(const void *metadata, __u32 metadata_len,
 		     __u32 nr_maps, __u32 nr_progs, struct prog_spec **out)
 {
@@ -1151,7 +1162,7 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 			goto out;
 		spec->role = role;
 
-		kind = le32_to_cpu(prog.kind);
+		kind = prog_entry_kind(&prog);
 		switch (kind) {
 		case UPATCH_ATTACH_RAW_TRACEPOINT:
 			spec->kind = kind;
