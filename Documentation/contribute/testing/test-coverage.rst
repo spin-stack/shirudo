@@ -1231,7 +1231,8 @@ unit tests offline with the pinned Rust toolchain.
        index does not pin, a
        ``cert.der`` other than ``--signer-cert``, one upatch another key
        signed, a header name other than the signed one, a upatch without
-       a signed name, two upatches of one signed name, a upatch that
+       a signed name, one with policy labels of format 1, whose refusal
+       names both formats, two upatches of one signed name, a upatch that
        calls helper 9999, one whose kfunc call has no relocation, and a
        package whose archive holds ``Beefile`` twice, a member below
        ``Beefile``, a symbolic link, a member out of its directory, its

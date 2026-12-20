@@ -60,6 +60,8 @@ struct upatch {
 	__u32				signed_policy_map_idx;
 	__u32				signed_socket_policy_map_idx;
 	__u32				signed_slot_map_idx;
+	/* For a message: the version of policy labels not taken, or 0. */
+	__u32				refused_policy_labels_version;
 	const __u8			*signed_type;	/* __le32 */
 	const __u8			*signed_jar;
 	__u32				signed_jar_len;
@@ -121,6 +123,13 @@ int upatch_decoder_view(const struct upatch *u, __u32 idx,
  * shows what there is.
  */
 const char *upatch_signed_name(const struct upatch *u);
+
+/*
+ * The version of the policy labels that made the reader take the signed
+ * sections for none, 0 when their version did not. It explains a missing
+ * section and says nothing of the rest of the labels.
+ */
+__u32 upatch_refused_policy_labels_version(const struct upatch *u);
 
 /*
  * A member of a set of measured upatches, as an init record and the

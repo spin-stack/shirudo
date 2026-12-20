@@ -13,7 +13,8 @@
 # key, a version the index does not list, a manifest other than the
 # pinned one, a cert.der other than --signer-cert, one upatch signed by
 # another key, a header name other than the signed one, a upatch
-# without a signed name, two upatches of one signed name, a upatch that
+# without a signed name, one whose signed policy labels are of format 1,
+# two upatches of one signed name, a upatch that
 # calls a helper bpf.h does not name and one that calls a kfunc its
 # loader looks up by no name are refused, and nothing is written for
 # them; so is a --report
@@ -236,15 +237,38 @@ push() {
 }
 
 # $1 publisher A's package, $2 the package to write, $3 how A's
-# t7017-b.upatch changes in it, $4 the package of the other key for
-# "foreign". A registry that holds A's index key could serve any of them.
+# t7017-b.upatch, or for "labels" t7017-a.upatch, changes in it, $4 the
+# package of the other key for "foreign", $5 A's keys. A registry that
+# holds A's index key could serve any of them.
 repack() {
 	python3 - "$@" <<'PY'
-import io, struct, sys, tarfile
+import hashlib, io, struct, subprocess, sys, tarfile
 src_path, out_path, mode = sys.argv[1:4]
 src = tarfile.open(src_path)
 b_load = "t7017-1.0.0/upatches/t7017-b.upatch"
 a_load = "t7017-1.0.0/upatches/t7017-a.upatch"
+
+# Publisher A signs the labels of its upatch as format 1.
+def earlier_labels(body):
+    header = bytearray(body[:360])
+    ioff, ilen = struct.unpack_from("<2I", body, 304)
+    doff, dlen = struct.unpack_from("<2I", body, 328)
+    labels = struct.pack("<2I", 0x4c504853, 2)
+    data = body[doff:doff + dlen]
+    assert data.count(labels) == 1
+    content = body[ioff:ioff + ilen] + \
+        data.replace(labels, struct.pack("<2I", 0x4c504853, 1))
+    keys = sys.argv[5]
+    sig = subprocess.run(
+        ["openssl", "cms", "-sign", "-binary", "-outform", "DER", "-keyid",
+         "-nocerts", "-nosmimecap", "-md", "sha512", "-signer", keys + ".pem",
+         "-inkey", keys + "/signing_key.pem"],
+        input=content, stdout=subprocess.PIPE, check=True).stdout
+    header[272:304] = hashlib.sha256(content).digest()
+    struct.pack_into("<4I", header, 304, 360, ilen, 360 + len(content),
+                     len(sig))
+    struct.pack_into("<2I", header, 328, 360 + ilen, dlen)
+    return bytes(header) + content + sig
 
 def changed(body):
     if mode == "foreign":
@@ -273,15 +297,19 @@ with tarfile.open(out_path, "w:gz", format=tarfile.USTAR_FORMAT) as out:
         if data is None:
             out.addfile(m)
             continue
-        if m.name == b_load:
+        if mode == "labels":
+            if m.name == a_load:
+                data = earlier_labels(data)
+        elif m.name == b_load:
             data = changed(data)
         m.size = len(data)
         out.addfile(m, io.BytesIO(data))
 PY
 }
 
-for mode in foreign header-name split twin; do
-	repack "$WORK/a/$PKG.bee" "$WORK/$mode.bee" "$mode" "$WORK/c/$PKG.bee" ||
+for mode in foreign header-name split twin labels; do
+	repack "$WORK/a/$PKG.bee" "$WORK/$mode.bee" "$mode" \
+		"$WORK/c/$PKG.bee" "$WORK/publisher" ||
 		test_skip_all "cannot repack the package ($mode)"
 done
 
@@ -341,13 +369,14 @@ DIGEST_MIXED=$(push "$WORK/foreign.bee" ns-mixed publisher)
 DIGEST_HEADER_NAME=$(push "$WORK/header-name.bee" ns-header-name publisher)
 DIGEST_SPLIT=$(push "$WORK/split.bee" ns-split publisher)
 DIGEST_TWIN=$(push "$WORK/twin.bee" ns-twin publisher)
+DIGEST_LABELS=$(push "$WORK/labels.bee" ns-labels publisher)
 DIGEST_HELPER=$(push "$WORK/helper/$PKG.bee" ns-helper publisher)
 DIGEST_KFUNC=$(push "$WORK/kfunc/$PKG.bee" ns-kfunc publisher)
 [ -n "$DIGEST" ] && [ -n "$DIGEST_OTHER_INDEX" ] &&
 	[ -n "$DIGEST_OTHER_CERT" ] && [ -n "$DIGEST_MIXED" ] &&
 	[ -n "$DIGEST_HEADER_NAME" ] && [ -n "$DIGEST_SPLIT" ] &&
-	[ -n "$DIGEST_TWIN" ] && [ -n "$DIGEST_HELPER" ] &&
-	[ -n "$DIGEST_KFUNC" ] || test_skip_all "bpm push failed"
+	[ -n "$DIGEST_TWIN" ] && [ -n "$DIGEST_LABELS" ] &&
+	[ -n "$DIGEST_HELPER" ] && [ -n "$DIGEST_KFUNC" ] || test_skip_all "bpm push failed"
 for mode in twice below symlink dotdot bare-root many; do
 	d=$(push "$WORK/$mode.bee" "ns-$mode" publisher)
 	[ -n "$d" ] || test_skip_all "bpm push failed ($mode)"
@@ -604,6 +633,13 @@ test_expect_success 'bpm import refuses a upatch without a signed name' '
 	refused ns-split "$DIGEST_SPLIT" split-import &&
 	grep -q "upatches/t7017-b.upatch carries no signed name" \
 		"$WORK/split-import.err"
+'
+
+test_expect_success 'bpm import names the policy label format it does not take' '
+	refused ns-labels "$DIGEST_LABELS" labels-import &&
+	grep -q "upatches/t7017-a.upatch carries policy labels of format 1, and this shirudo-build takes 2" \
+		"$WORK/labels-import.err" &&
+	! grep -q "signed name" "$WORK/labels-import.err"
 '
 
 test_expect_success 'bpm import refuses two upatches of one signed name' '

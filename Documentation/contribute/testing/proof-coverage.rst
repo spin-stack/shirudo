@@ -1444,8 +1444,9 @@ upatch format, metadata and writers
        where the trailer begins, so that the signed trailer gives the
        length of the data, each section inside the data below the
        directory; none of a directory with a reserved word set or a tag
-       unknown or repeated; no ``CONFIG`` binding without a map; nothing
-       kept on refusal
+       unknown or repeated; no ``CONFIG`` binding without a map; no
+       section kept on refusal, and a refused policy label version
+       recorded only then
    * - ``upatch-config-binding``
      - ``upatch_config_parse()``, ``config_section_valid()`` and the
        ``UCFG`` rules of ``parse_signed_sections()``

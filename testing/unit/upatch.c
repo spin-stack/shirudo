@@ -1022,6 +1022,71 @@ static void configs_go_last_to_load_and_first_to_unload(void)
 	unit_tmpdir_leave(&tmp);
 }
 
+/* A BPF upatch with its name and the first bytes of policy labels. */
+struct labels_fixture {
+	struct upatch_header header;
+	__u8 signature[8];
+	__u8 insns[8];
+	char name[UPATCH_NAME_MAX];
+	__le32 labels[2];
+	struct upatch_signed_section dir[2];
+	struct upatch_signed_trailer trailer;
+};
+
+#define LABELS_DATA_OFF	offsetof(struct labels_fixture, name)
+
+static void labels_load(struct labels_fixture *f, __u32 magic, __u32 version)
+{
+	memset(f, 0, sizeof(*f));
+	f->header.magic = cpu_to_le64(UPATCH_MAGIC);
+	f->header.version = cpu_to_le32(UPATCH_VERSION);
+	f->header.type = cpu_to_le32(UPATCH_TYPE_SIGNED_BPF);
+	memcpy(f->header.name, "fix", sizeof("fix"));
+	f->header.signature_off =
+		cpu_to_le32(offsetof(struct labels_fixture, signature));
+	f->header.signature_len = cpu_to_le32(sizeof(f->signature));
+	f->header.loader_insns_off =
+		cpu_to_le32(offsetof(struct labels_fixture, insns));
+	f->header.loader_insns_len = cpu_to_le32(sizeof(f->insns));
+	f->header.data_off = cpu_to_le32(LABELS_DATA_OFF);
+	f->header.data_len = cpu_to_le32(sizeof(*f) - LABELS_DATA_OFF);
+	memcpy(f->name, "fix", sizeof("fix"));
+	f->labels[0] = cpu_to_le32(magic);
+	f->labels[1] = cpu_to_le32(version);
+	f->dir[0].tag = cpu_to_le32(UPATCH_SECTION_NAME);
+	f->dir[0].len = cpu_to_le32(sizeof(f->name));
+	f->dir[1].tag = cpu_to_le32(UPATCH_SECTION_POLICY_LABELS);
+	f->dir[1].off = cpu_to_le32(sizeof(f->name));
+	f->dir[1].len = cpu_to_le32(sizeof(f->labels));
+	f->trailer.magic = cpu_to_le32(UPATCH_SIGNED_TRAILER_MAGIC);
+	f->trailer.version = cpu_to_le32(UPATCH_SIGNED_VERSION);
+	f->trailer.dir_off =
+		cpu_to_le32(offsetof(struct labels_fixture, dir) -
+			    LABELS_DATA_OFF);
+	f->trailer.nr_sections = cpu_to_le32(2);
+}
+
+static void refused_labels_version(__u32 magic, __u32 version, __u32 want)
+{
+	struct labels_fixture f;
+	struct upatch u;
+
+	labels_load(&f, magic, version);
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_TRUE(!upatch_signed_name(&u));
+	EXPECT_EQ(upatch_refused_policy_labels_version(&u), want);
+	upatch_close(&u);
+}
+
+static void refused_labels_keep_only_their_version(void)
+{
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC, 1, 1);
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC, 3, 3);
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC,
+			       UPATCH_POLICY_LABELS_VERSION, 0);
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC + 1, 1, 0);
+}
+
 static void attach_kinds_have_the_names_upatch_get_prints(void)
 {
 	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_RAW_TRACEPOINT),
@@ -1077,6 +1142,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(config_binding_names_a_upatch_and_a_pinned_map),
 	UNIT_CASE(config_section_names_its_own_map_and_no_program),
 	UNIT_CASE(configs_go_last_to_load_and_first_to_unload),
+	UNIT_CASE(refused_labels_keep_only_their_version),
 	UNIT_CASE(attach_kinds_have_the_names_upatch_get_prints),
 	{}
 };
