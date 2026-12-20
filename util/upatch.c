@@ -172,6 +172,18 @@ static bool policy_map_idx_valid(__u32 idx, __u32 nr_maps)
 	return idx < nr_maps && idx < UPATCH_MAPS_MAX;
 }
 
+/* The version of labels this reader does not take, 0 for any other bytes. */
+static __u32 other_policy_labels_version(const __u8 *p, __u32 len)
+{
+	__u32 version;
+
+	if (len < 2 * sizeof(__le32) ||
+	    get_le32(p) != UPATCH_POLICY_LABELS_MAGIC)
+		return 0;
+	version = get_le32(p + 4);
+	return version == UPATCH_POLICY_LABELS_VERSION ? 0 : version;
+}
+
 /* The section and the indices of the three maps a load binds in its place. */
 static bool parse_policy_labels(struct upatch *u, const __u8 *p, __u32 len)
 {
@@ -359,8 +371,12 @@ static void parse_signed_sections(struct upatch *u)
 			break;
 		case UPATCH_SECTION_POLICY_LABELS:
 			bit = 16;
-			if (!parse_policy_labels(u, data + off, len))
+			if (!parse_policy_labels(u, data + off, len)) {
+				u->refused_policy_labels_version =
+					other_policy_labels_version(data + off,
+								    len);
 				goto reject;
+			}
 			break;
 		case UPATCH_SECTION_TYPE:
 			bit = 32;
@@ -530,6 +546,11 @@ void upatch_prog_name(const struct upatch *u, char *out, size_t size)
 const char *upatch_signed_name(const struct upatch *u)
 {
 	return u->map ? u->signed_name : NULL;
+}
+
+__u32 upatch_refused_policy_labels_version(const struct upatch *u)
+{
+	return u->refused_policy_labels_version;
 }
 
 const void *upatch_signed_attach(const struct upatch *u, __u32 *len)

@@ -1399,7 +1399,8 @@ upatch format, metadata and writers
        where the trailer begins, so that the signed trailer gives the
        length of the data, each section inside the data below the
        directory; none of a directory with a reserved word set or a tag
-       unknown or repeated; nothing kept on refusal
+       unknown or repeated; no section kept on refusal, and a refused
+       policy label version recorded only then
    * - ``upatch-signed-name``
      - The ``NAME`` and ``DECODERS`` sections of
        ``parse_signed_sections()``

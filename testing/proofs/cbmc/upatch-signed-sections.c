@@ -112,6 +112,8 @@ void harness(void)
 		forgotten(&u);
 		return;
 	}
+	__CPROVER_assert(!u.refused_policy_labels_version,
+			 "a refused version only with nothing kept");
 	dir_off = get_le32(&tr->dir_off);
 	nr = get_le32(&tr->nr_sections);
 	__CPROVER_assert(get_le32(&tr->magic) == UPATCH_SIGNED_TRAILER_MAGIC &&

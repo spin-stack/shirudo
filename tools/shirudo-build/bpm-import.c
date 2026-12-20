@@ -669,7 +669,13 @@ static int import_take_upatch(struct bpm_import *im,
 			      const struct upatch *parsed)
 {
 	struct import_upatch *u = &im->upatches[im->n_upatches];
+	__u32 labels = upatch_refused_policy_labels_version(parsed);
 
+	if (!upatch_signed_name(parsed) && labels) {
+		pr_err("bpm import: %s carries policy labels of format %u, and this shirudo-build takes %u",
+		       m->rel, labels, UPATCH_POLICY_LABELS_VERSION);
+		return -EKEYREJECTED;
+	}
 	if (!upatch_signed_name(parsed)) {
 		pr_err("bpm import: %s carries no signed name", m->rel);
 		return -EKEYREJECTED;
