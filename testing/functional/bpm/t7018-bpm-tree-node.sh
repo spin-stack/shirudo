@@ -7,23 +7,36 @@
 # it, bpm tree show prints it, the generations after it carry it in the
 # segment and the head until another --node takes its place, one with
 # --node alone keeps the tree's operations, and a merged tree takes no
-# name from its sources.
-# Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
+# name from its sources. Two nodes, a source and its clone with TPMs of
+# their own, then sync: each takes the publication for itself and refuses
+# the other's under tree_node, and in the check before a leave. With
+# node_bound = yes a node refuses a publication for no node too, and a
+# node_bound that is neither yes nor no fails the subscription. The TPM is
+# asked only about a publication for a node.
+# The nodes sync with --dry-run in helper/test-tree-node.
+# Needs clang, shirudo-build, python3, libtpms and an OpenSSL >= 3.5
+# (ML-DSA).
 
 cd "$(dirname "$0")/../.."
 . ./test-lib.sh
 
 S=../shirudo
 SHB=../tools/shirudo-build/shirudo-build
+H=$(pwd)/helper/test-tree-node
+SIM=$(pwd)/helper/tpmsim-cmd
 
 command -v clang >/dev/null 2>&1 || test_skip_all "no clang"
 command -v openssl >/dev/null 2>&1 || test_skip_all "no openssl"
 command -v python3 >/dev/null 2>&1 || test_skip_all "no python3"
 [ -x "$S" ] || test_skip_all "shirudo not built"
 [ -x "$SHB" ] || test_skip_all "shirudo-build not built (make shirudo-build)"
+[ -x "$H" ] || test_skip_all "test-tree-node not built"
+[ -x "$SIM" ] || test_skip_all "tpmsim-cmd not built (libtpms required)"
 [ -e ../vendor/linux/vmlinux.h ] || test_skip_all "no vendor/linux/vmlinux.h (build the tree)"
 openssl list -public-key-algorithms 2>/dev/null | grep -qi 'ML-DSA' ||
 	test_skip_all "openssl without ML-DSA (needs OpenSSL >= 3.5)"
+# The nodes read what they left there, and a host with shirudo has some.
+[ ! -e /var/lib/shirudo ] || test_skip_all "the host has a /var/lib/shirudo"
 
 REPO=$(cd .. && pwd)
 case "$SHB" in
@@ -78,6 +91,40 @@ while [ ! -e "$WORK/ready" ]; do
 done
 NS="oci://127.0.0.1:$PORT/ns"
 
+# Run the helper on the TPM of the node $1, with $2 on as its arguments.
+on_node() {
+	node=$1
+	shift
+	SHIRUDO_TPM_TCTI="cmd:exec $SIM $WORK/tpm-$node" "$H" "$@"
+}
+
+# subscribe <repository> [<line>...]: the node's upatch-tree.conf.
+subscribe() {
+	printf 'endpoint = %s/%s\nreference = stable\n' "$NS" "$1" \
+		>"$WORK/tree.conf"
+	shift
+	[ $# -eq 0 ] || printf '%s\n' "$@" >>"$WORK/tree.conf"
+}
+
+# The node $1, which follows the tree $2 if given, syncs what it
+# subscribes to. What it says is in $WORK/sync.
+syncs() {
+	node=$1
+	shift
+	on_node "$node" sync "$WORK/tree.conf" "$CERT" "$@" \
+		>"$WORK/sync" 2>&1
+}
+
+# The node $1 refuses it with the message $2, under the phase $3.
+refuses() {
+	node=$1 msg=$2 phase=$3
+	shift 3
+	rc=0
+	syncs "$node" "$@" || rc=$?
+	[ "$rc" -eq 1 ] && grep -qF "$msg" "$WORK/sync" &&
+		grep -q "bpm tree sync: $phase failed: " "$WORK/sync"
+}
+
 # A key of the document at the tag of the repository $1, or None.
 shown() {
 	"$S" bpm tree show "$NS/$1" --cert "$CERT" | python3 -c '
@@ -120,9 +167,15 @@ append_usage() {
 	[ "$rc" -eq 2 ] && grep -qF "bpm tree append: $msg" "$WORK/err"
 }
 
-# The names of two attestation keys, of a source and its clone.
-SOURCE=000b$(printf %064d 1)
-CLONE=000b$(printf %064d 2)
+SOURCE=$(on_node source name)
+CLONE=$(on_node clone name)
+
+test_expect_success 'each TPM gives its attestation key a name of its own' '
+	printf "%s\n%s\n" "$SOURCE" "$CLONE" >"$WORK/names" &&
+	[ "$(grep -cx "000b[0-9a-f]\{64\}" "$WORK/names")" = 2 ] &&
+	[ "$SOURCE" != "$CLONE" ] &&
+	[ "$(on_node source name)" = "$SOURCE" ]
+'
 
 test_expect_success '--node takes the TPM name of an attestation key alone' '
 	for name in 000b "${SOURCE%?}" "${SOURCE}0" "000c${SOURCE#000b}" \
@@ -150,6 +203,13 @@ assert document == {"schema": 1, "tree_id": "fleet", "generation": 1,
 PY
 '
 
+test_expect_success 'the node it names takes it, and its clone refuses it' '
+	subscribe source "tree_id = fleet" &&
+	syncs source &&
+	refuses clone "the publication of tree fleet is for node $SOURCE, this node is $CLONE" \
+		tree_node
+'
+
 # A clone starts from a copy of its source: its disk is on the same tree.
 cp -R "$REG/ns/source" "$REG/ns/clone"
 
@@ -159,6 +219,13 @@ test_expect_success 'tree append --node alone names another node in a tree witho
 	[ "$(shown clone generation)" = 2 ] &&
 	[ "$(shown clone operations)" = "[]" ] &&
 	[ "$(shown source node)" = "$SOURCE" ]
+'
+
+test_expect_success 'the clone takes its publication, and the source refuses it' '
+	subscribe clone "tree_id = fleet" &&
+	syncs clone &&
+	refuses source "the publication of tree fleet is for node $CLONE, this node is $SOURCE" \
+		tree_node
 '
 
 test_expect_success 'the generations after it carry the node in the segment and the head' '
@@ -206,7 +273,9 @@ PY
 
 test_expect_success 'an append of operations can name the node as well' '
 	append source fleet --op delete --node "$SOURCE" "$BEE" &&
-	[ "$(shown source node)" = "$SOURCE" ]
+	[ "$(shown source node)" = "$SOURCE" ] &&
+	subscribe source "tree_id = fleet" &&
+	refuses clone "is for node $SOURCE, this node is $CLONE" tree_node
 '
 
 test_expect_success 'an append without a package needs --node and a tree, and takes no option of one' '
@@ -240,6 +309,56 @@ test_expect_success 'a merged tree takes no node from its sources and keeps its 
 		--keys-dir "$WORK/keys" >/dev/null 2>"$WORK/err" &&
 	[ "$(shown merged node)" = "$CLONE" ] &&
 	segment merged | grep -q "\"node\": \"$CLONE\""
+'
+
+test_expect_success 'a publication for no node is refused with node_bound = yes alone' '
+	create any --tree-id any &&
+	[ "$(shown any node)" = None ] &&
+	for line in "" "node_bound = no" "node_bound = \"no\""; do
+		subscribe any "$line" && syncs source || return 1
+	done &&
+	subscribe any "node_bound = yes" &&
+	refuses source "the publication of tree any names no node, and upatch-tree.conf has node_bound = yes" \
+		tree_node &&
+	subscribe source "node_bound = yes" &&
+	syncs source &&
+	refuses clone "is for node $SOURCE, this node is $CLONE" tree_node
+'
+
+test_expect_success 'a node_bound that is neither yes nor no fails the subscription' '
+	: >"$WORK/requests.log" &&
+	for value in "" true YES 1 "yes no" 0123456789abcdef; do
+		subscribe source "node_bound = $value" &&
+		rc=0 &&
+		{ syncs source || rc=$?; } &&
+		[ "$rc" -eq 1 ] &&
+		grep -q "tree_config failed: Invalid argument" "$WORK/sync" ||
+			return 1
+	done &&
+	! grep -q "/v2/" "$WORK/requests.log"
+'
+
+# A TPM that does not answer.
+test_expect_success 'the TPM is asked only about a publication for a node' '
+	subscribe any &&
+	SHIRUDO_TPM_TCTI="cmd:exec false" "$H" sync "$WORK/tree.conf" "$CERT" \
+		>"$WORK/sync" 2>&1 &&
+	subscribe source &&
+	! SHIRUDO_TPM_TCTI="cmd:exec false" "$H" sync "$WORK/tree.conf" "$CERT" \
+		>"$WORK/sync" 2>&1 &&
+	grep -qF "is for node $SOURCE, and the TPM did not give the name of this node" \
+		"$WORK/sync" &&
+	grep -q "tree_node failed: " "$WORK/sync"
+'
+
+test_expect_success 'a node stays on its tree when the one it is told to join is for another node' '
+	subscribe source "tree_id = fleet" &&
+	refuses clone "is for node $SOURCE, this node is $CLONE" leave_check old &&
+	grep -q "the node follows tree old and cannot join tree fleet; it stays" \
+		"$WORK/sync" &&
+	subscribe any "tree_id = any" "node_bound = yes" &&
+	refuses clone "names no node, and upatch-tree.conf has node_bound = yes" \
+		leave_check old
 '
 
 test_done

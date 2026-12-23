@@ -289,9 +289,12 @@ bool tree_publication_accepts(const struct tree_publication *pub,
 			      const char *tree_id);
 /*
  * Whether node is the TPM name of an attestation key as a publication
- * writes it: 68 lowercase hex digits, the first four 000b.
+ * writes it: 68 lowercase hex digits, the first four 000b. And whether pub
+ * is for the node whose attestation key has the name ak_name.
  */
 bool tree_node_valid(const char *node);
+bool tree_publication_names(const struct tree_publication *pub,
+			    const __u8 ak_name[TPM_NAME_LEN]);
 int tree_segment_precedes(const struct tree_publication *pred,
 			  const char *pred_manifest_digest,
 			  const struct tree_publication *succ) __must_check;

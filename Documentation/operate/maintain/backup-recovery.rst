@@ -151,7 +151,9 @@ a reboot when the config revoked a key you need again
 (:doc:`/reference/cli/image`). A target without a TPM fails ``init`` at
 boot and reports ``lsm-off`` (:ref:`status-lsm-off`); with a new TPM it
 boots, and its new attestation key needs a new enrollment
-(:doc:`/reference/cli/attest-enroll`).
+(:doc:`/reference/cli/attest-enroll`). A tree published for the old key
+is refused until it names the new one, see
+:ref:`deliver-packages-bind-tree`.
 
 .. figure:: /images/operate-recovery-states.svg
    :alt: Eight states around ok. reboot-pending returns to ok with a

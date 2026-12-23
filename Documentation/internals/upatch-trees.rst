@@ -71,8 +71,9 @@ Steps of a sync
 #. When the file or the service names a tree other than the one
    ``state.json`` names, it leaves that tree.
 #. It fetches the publication at the reference and runs the checks of
-   :ref:`upatch-tree-format`: signature, form, tree ID, generation,
-   parent and head, and the mark of an earlier leave of the tree.
+   :ref:`upatch-tree-format`: signature, form, tree ID, the node it is
+   for, generation, parent and head, and the mark of an earlier leave of
+   the tree.
 #. A target with no state for the tree walks back from the publication
    to the first one that names a snapshot and joins through it, and one
    whose state records a join it did not finish goes on with it, see
@@ -318,6 +319,10 @@ Rules that keep a target on one tree
 - One ``state.json`` names one tree. A sync refuses a publication of a
   tree other than the one its state names (``EINVAL``), so it never
   applies the operations of two trees to one state.
+- A sync refuses a publication whose ``node`` is not the name of the
+  target's attestation key (``EPERM``), so two targets with one
+  ``state.json``, a clone and its source, do not take each other's. The
+  check reads the TPM only for a publication that has ``node``.
 - A target leaves its tree only when ``tree_id`` of
   ``upatch-tree.conf`` or a tree service names a different tree. A
   subscription with an ``oci://`` endpoint and no ``tree_id`` never

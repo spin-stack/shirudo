@@ -623,6 +623,17 @@ recorded.
        (:doc:`/reference/formats/upatch-tree`). Without the key, a node
        that has recorded no tree takes the tree of the first publication
        it is served, and a node that follows a tree never leaves it.
+   * - ``node_bound``
+     - Optional, ``yes`` or ``no``, by default ``no``; any other value
+       is refused with ``EINVAL``. With ``yes``, ``bpm tree sync``
+       refuses a publication that names no node in ``node``
+       (``EPERM``). One that names another node than the target is
+       refused with either value. The key goes with both kinds of
+       endpoint: with a tree service, it holds the publication of the
+       tree the service names to the same rule, because the service's
+       answer is not signed and cannot say whom a tree is for. Set it
+       where every target has a tree of its own, and publish each tree
+       with ``--node`` first.
 
 A value may be enclosed in double quotes. An opening quote without
 a closing one is refused with ``EINVAL``. Lines without ``=`` and other

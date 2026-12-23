@@ -1021,6 +1021,36 @@ Action
    Point ``endpoint`` and ``reference`` at the tree that ``tree_id``
    names, or correct the tree service's assignment.
 
+``tree_node``
+~~~~~~~~~~~~~
+
+Meaning
+   The publication is not for this node. The line before says why:
+   ``bpm tree sync: the publication of tree <id> is for node <ak-name>,
+   this node is <ak-name>``, or ``... names no node, and
+   upatch-tree.conf has node_bound = yes``. Nothing is recorded or
+   applied, and the node keeps what it has loaded.
+
+Causes
+   - The node is a clone and is served its source's tree, or the source
+     is served the clone's.
+   - The node has a new attestation key since the tree was published
+     for it, as after its TPM was replaced.
+   - The tree was published without ``--node`` and the config has
+     ``node_bound = yes``.
+   - The line before ends in ``the TPM did not give the name of this
+     node's attestation key``: the TPM or the key cannot be used, see
+     ``shirudo status --show-full``.
+
+Action
+   - Compare the ``node`` that ``bpm tree show`` prints with ``ak.name``
+     in the target's evidence. When the node is served another node's
+     tree, correct ``endpoint`` and ``reference`` or the tree service's
+     assignment.
+   - For a clone, publish a tree of its own, and for a new attestation
+     key, enroll the key and name it in the tree. "Bind a tree to one
+     target" in :doc:`/operate/run/deliver-packages` has both.
+
 ``segment_chain``, ``history_base``, ``history_prefix``, ``tree_rejoin``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1193,6 +1223,8 @@ Causes
    - A tree service named the new tree, and its publication does not
      list the old tree in ``accepts``: ``bpm tree sync: tree <id> does
      not accept nodes from tree <id>``.
+   - The new tree's publication is for another node, or for none while
+     the config has ``node_bound = yes``, as under ``tree_node`` above.
    - The node left the new tree before, and its publication is older
      than the one the node left it at.
    - A cached artifact of the old tree is gone or damaged, and the

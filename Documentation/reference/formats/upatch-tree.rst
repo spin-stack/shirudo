@@ -711,6 +711,13 @@ Target acceptance
 #. ``tree_id`` equals the one ``upatch-tree.conf`` names, when it names
    one, and the one the node recorded. A node whose state names another
    tree than the file leaves that tree first, see `Leaving a tree`_.
+#. The publication ``<reference>`` names is for this node: its ``node``
+   is the TPM name of the node's attestation key, read from the TPM at
+   each such sync, or it has no ``node`` and ``upatch-tree.conf`` does
+   not say ``node_bound = yes``. The sync is refused under
+   ``tree_node`` otherwise, before it writes to the tree's state. The
+   ``node`` of a segment is not compared: the signature at
+   ``<reference>`` says whom the tree is for now.
 #. A node that left this tree before takes a publication whose
    ``generation`` is not below the one it left the tree at and whose
    ``head.seq`` is not below its cursor then, at every sync. A node
@@ -764,9 +771,23 @@ removing it, on a boot that does not find its uprobe target as built,
 and each sync loads a held archive that records its ``tree_id`` again
 before it fetches.
 Two trees with one ``tree_id`` are one tree to this record, and which of
-their publications a node takes is decided by the checks above alone,
-so a node forked from another under the same ``tree_id`` takes the
-other's deletes (R1 of :doc:`/security/threat-model`).
+their publications a node takes is decided by the checks above alone. Of
+a node and one forked from it under the same ``tree_id``, each refuses
+the other's publications when they have ``node``, and takes the other's
+deletes when they have none (R1 of :doc:`/security/threat-model`).
+
+A clone whose disk is a copy of its source's, with an attestation key of
+its own, applies nothing of a tree with ``node`` until ``<reference>``
+names a publication for it. That publication is held to the state on the
+disk as any other is: its ``generation`` is higher than the recorded one
+and its operations up to the recorded ``last_seq`` are the ones the
+source processed. A copy of the source's tree in a repository of the
+clone's own, on which ``bpm tree append --node`` publishes the next
+generation, is such a tree. The same append takes a tree along when the
+attestation key of its node changes.
+
+A runtime from before this key ignores ``node`` and ``node_bound`` and
+takes a publication for any node.
 
 Walk
 ----
@@ -789,7 +810,7 @@ documents.
    (``ERANGE``). A segment the registry does not serve refuses the sync;
    the node never skips ahead.
 #. Oldest first, the node fetches each segment again by its digest and
-   checks it as before, then runs checks 4 to 9 and applies it as above.
+   checks it as before, then runs checks 4 to 10 and applies it as above.
    The publication ``<reference>`` names, which the walk holds, comes
    last; a head has no operation to apply.
 
@@ -842,7 +863,7 @@ tree:
    ``join_seq`` with outcome 4, the projection root it has and the
    snapshot's ``history_root``, and sets ``last_seq`` to ``join_seq``.
 #. The sync goes on from there as on any node: a walk from
-   ``<reference>`` back to the publication found, checks 4 to 9, and the
+   ``<reference>`` back to the publication found, checks 4 to 10, and the
    operations of each publication after ``join_seq``, the segment's own
    among them; a head holds none.
 
@@ -1115,8 +1136,9 @@ leave: a publication of another tree is then refused, as before.
 
 Before it unloads or loads a upatch, ``bpm tree sync`` checks that it
 can join the tree it is told to follow: the publication verifies, is of
-that tree, accepts the node's tree when a service named it, is not older
-than the node left that tree at if it did, and the snapshot it names is
+that tree, is for this node as `Target acceptance`_ has it, accepts the
+node's tree when a service named it, is not older than the node left
+that tree at if it did, and the snapshot it names is
 served and is the one named or, for a tree without snapshots, the walk
 back to its first operation is within the limit and every segment of it
 is served. It then scans ``artifacts/`` for what the tree loaded, as the

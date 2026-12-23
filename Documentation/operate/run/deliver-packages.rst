@@ -600,6 +600,45 @@ answer.
 The target then asks the service at every sync and fetches the tree it
 is told from the registry, with the checks of a tree the config names.
 
+.. _deliver-packages-bind-tree:
+
+Bind a tree to one target
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Where each target has a tree of its own, name the target in it. A copy
+of the target, such as a clone of its virtual machine, then cannot take
+the target's publications, nor the target the copy's, though both hold
+the same state and follow the same tree ID (:ref:`R1 <tm-r1>` in
+:doc:`/security/threat-model`).
+
+#. Take the name of the target's attestation key from its enrollment or
+   its evidence:
+
+   .. code-block:: console
+
+      operator$ jq -r .ak.name ev.json
+
+#. Name it in the tree, with ``--node`` on ``bpm tree create`` or, for a
+   tree that exists, on an append, which needs no package:
+
+   .. code-block:: console
+
+      operator$ shirudo bpm tree append oci://<registry-host>/<repository> --tree-id <tree-id> --node <ak-name> --keys-dir ~/shirudo-keys
+
+   Later appends keep the name.
+#. In the config source directory, add ``node_bound = yes`` to
+   ``etc/shirudo/bpm/upatch-tree.conf``, then build, sign and activate
+   the config. The target then refuses a publication that names no
+   target. Name every tree first: the target applies nothing of one
+   that names none.
+
+For a clone, copy the source's tree to a repository of the clone's own,
+append to the copy with ``--node <the-clone's-ak-name>``, and point the
+clone at it. The copy has to hold every operation the source had
+processed when it was cloned. Until the clone is served it, the clone
+keeps what it loaded and refuses the source's tree. For a target with a
+new attestation key, append with the new name to the tree it has.
+
 .. _deliver-packages-move-tree:
 
 Move a target to another tree
