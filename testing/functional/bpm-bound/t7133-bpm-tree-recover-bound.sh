@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t7130 -- the recovery of an operation a sync left pending reads the
+# t7133 -- the recovery of an operation a sync left pending reads the
 # tree's own files. A sync stops at the fetch of a delete with the delete
 # in pending.json. Labeled inodes are interchangeable (R22), so root binds
 # the tree's own state.json over pending.json or over the tree eventlog:
@@ -13,7 +13,7 @@
 # with the add measured and pending; the recovery then refuses the tree
 # eventlog bound over the boot eventlog, instead of taking the add for
 # one not measured; and without the bind the add counts as applied.
-# After t7129, on the tree it leaves the node on.
+# After t7132, on the tree it leaves the node on.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -37,7 +37,7 @@ do
 	[ -s "$fixture" ] || test_skip_all "missing tree fixture: $fixture"
 done
 [ "$(tree_state_field tree_id)" = shirudo-test-bound-next ] ||
-	test_skip_all "the node does not follow the tree t7129 left it on"
+	test_skip_all "the node does not follow the tree t7132 left it on"
 [ "$(tree_state_field last_seq)" = 1 ] ||
 	test_skip_all "the node is not at seq 1 of its tree"
 [ -e "$SKIP_PIN" ] || test_skip_all "the tree has not loaded its upatch"

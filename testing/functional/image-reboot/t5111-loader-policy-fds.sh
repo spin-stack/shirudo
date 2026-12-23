@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t5110 -- a loader reaches every map whose descriptor its process holds,
+# t5111 -- a loader reaches every map whose descriptor its process holds,
 # through bpf_sys_bpf(), so while it runs the process may hold no map but
 # its own and its signer's slot's task, socket and slot maps: not another
 # slot's, not the outer maps the seal reads them by and not the seal's

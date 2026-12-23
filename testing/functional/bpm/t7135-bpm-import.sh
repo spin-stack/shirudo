@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t7127 -- a package bpm import signed again loads on a target whose
+# t7135 -- a package bpm import signed again loads on a target whose
 # .bpf keyring holds the import key and not the publisher's: the
 # publisher's own package is refused and leaves no directory, the import
 # installs, the loaded upatch carries the publisher's payload sha256 and

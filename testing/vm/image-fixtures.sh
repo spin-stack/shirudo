@@ -213,7 +213,7 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 		# t7123 follows the tree that adds more upatches than a
 		# target holds, in the same registry.
 		config-tree-limit) reference=limit tree_id=shirudo-test-limit ;;
-		# t7129 leaves the tree of t7125 for another one there.
+		# t7132 leaves the tree of t7131 for another one there.
 		config-tree-bound-next) reference=bound tree_id=shirudo-test-bound-next ;;
 		esac
 		sed "s/@reference@/$reference/g" \
@@ -456,7 +456,7 @@ for suffix in upatch unload.upatch; do
 		>"$output/public/shirudo-test-policy-unsandbox.$suffix"
 done
 
-# t3124: the programs and the rules of upatches/app-sandbox with the
+# t3127: the programs and the rules of upatches/app-sandbox with the
 # sandbox of fixtures/app-sandbox, signed by the primary key, whose slot
 # is 0, and by the boot signer, which the boot config gives slot 1.
 for slot in 0 1; do

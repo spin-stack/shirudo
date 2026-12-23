@@ -695,10 +695,10 @@ build_tree_limit()
 # shirudo-test-tree-match, then an operation of its own and its delete;
 # another tree that adds and deletes the same payload; and a source the
 # node's tree was forked from at seq 1, under the same tree ID, which
-# deletes it at seq 2. Each publication is a manifest named for it. t7126
+# deletes it at seq 2. Each publication is a manifest named for it. t7134
 # takes held-1, which adds shirudo-test-uprobe-root, then held-2, which
-# deletes it, in a VM of its own. t7129 has the node leave its own tree
-# for next, a third tree that adds shirudo-test-tree-skip alone, and t7130
+# deletes it, in a VM of its own. t7132 has the node leave its own tree
+# for next, a third tree that adds shirudo-test-tree-skip alone, and t7133
 # takes next-2, which deletes it, then next-3, which adds it again.
 build_tree_bound_registry()
 {
@@ -1620,7 +1620,7 @@ path.write_bytes(bytes(header) + upatch[loader_off:sig_off] + sig + data)
 PY
 }
 
-# t7127 installs a package a publisher whose key the target does not
+# t7135 installs a package a publisher whose key the target does not
 # trust built and listed in an index of its own, and its import: bpm
 # import checks both against the publisher's certificate and signs the
 # upatch again with the trusted key. The report says what payload the

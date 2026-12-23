@@ -996,7 +996,7 @@ seal's own label. Only the seal calls them, and it loads before the
 admission gates attach. ``lsm/bpf_prog_load`` then reads the
 instructions of every program before the verifier does, a signed
 loader's own loads included, and refuses one that calls any of them
-(``LoadLabelKfunc``, ``t3125``). A loader cannot route around it: the
+(``LoadLabelKfunc``, ``t3128``). A loader cannot route around it: the
 hook sees what the kernel is about to load, not what the signed data
 says the loader will load.
 
@@ -1202,7 +1202,7 @@ environment or an option points elsewhere (:ref:`U3 <tm-u3>`).
    ``SealSignal``, ``SealCoreDump``, ``SealUprobe``, ``SealRlimit``,
    ``ExecTraced``, ``ExecShared``, ``XattrHandle``,
    ``ExeIdentity``, ``LoadLabelKfunc``
-:Tests: ``t3125``, ``t6001``, ``t6006``, ``t6007``, ``t6110``,
+:Tests: ``t3128``, ``t6001``, ``t6006``, ``t6007``, ``t6110``,
    ``t6111``, ``t6112``, ``t6113``, ``t6114``, ``t6115``, ``t6118``,
    ``t6123``, ``t6124``, ``t6127``, ``t6129``, ``t6131``, ``t6133``, ``t6134``,
    ``t6135``, ``t6136``, ``t6137``, ``t6144``, ``t6145``, ``t6146``,
@@ -1271,7 +1271,7 @@ write the archive anew without the record. A leave of a tree takes
 its list from the archives and unloads only a upatch whose archive
 records that tree, and keeps one loaded by hand or by another tree with
 the same name and payload; the tree's artifact cache, which a mount
-can empty, names nothing there (``t7129``).
+can empty, names nothing there (``t7132``).
 
 The pins live in ``/run`` and the archive with its record on the state
 disk, from which boot restore loads the upatch again. A restore that
@@ -1342,8 +1342,8 @@ payload is (``PinXattr``).
 :Counters: ``PinXattr`` for a forged payload or config binding,
    ``SealXattr`` for a forged tree binding; none for a modified loader,
    which the kernel refuses first
-:Tests: ``t2002``, ``t3104``, ``t3125``, ``t6117``, ``t6138``, ``t7125``,
-   ``t7126``, ``t7129``
+:Tests: ``t2002``, ``t3104``, ``t3125``, ``t6117``, ``t6138``, ``t7131``,
+   ``t7132``, ``t7134``
 :Proofs: ``upatch-header``, ``upatch-signed-sections``,
    ``upatch-signed-name``, ``upatch-name``, ``upatch-prog-specs``,
    ``upatch-prog-uprobes``, ``upatch-uprobe-targets``,
@@ -1656,9 +1656,9 @@ of the transport (:ref:`U3 <tm-u3>`).
    kernel verifies each loader (:ref:`T1 <tm-t1>`)
 :Refusal: the ``bpm`` command fails and installs no package
 :Counters: none
-:Tests: ``t7005``, ``t7008``, ``t7014``, ``t7101``, ``t7102``,
+:Tests: ``t7005``, ``t7008``, ``t7017``, ``t7101``, ``t7102``,
    ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
-   ``t7016``, ``t7111``, ``t7117``, ``t7118``, ``t7119``, ``t7125``, ``t7127``,
+   ``t7016``, ``t7111``, ``t7117``, ``t7118``, ``t7119``, ``t7131``, ``t7135``,
    ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
@@ -1960,7 +1960,7 @@ and an export by ``shirudo upatch map`` drains a serializer unless
 :Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open``
 :Refusal: ``EACCES`` from ``bpf()`` and from opening a pin
 :Counters: ``ObjGet``, ``MapFdWrite``, ``MapWrite``, ``ProgRun``
-:Tests: ``t5110``, ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
+:Tests: ``t5111``, ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
 :Residual: :ref:`R2 <tm-r2>`
 
 .. _tm-t14:
@@ -2687,7 +2687,7 @@ R21 upatches can be neutralized by changing their targets
    debugfs cases are readings of the kernel source and are not tested;
    ``t5108`` replaces a probed binary, ``t3122`` reads the condition,
    ``t5109`` reboots with one probed binary gone and another replaced by
-   another build, and ``t7126`` reboots a tree's upatch onto another
+   another build, and ``t7134`` reboots a tree's upatch onto another
    build and has the tree's sync load it again.
 
    XDP coverage is reconciled, not continuous. A device added after load
@@ -2800,8 +2800,8 @@ R22 Labeled inodes are interchangeable
    reject a mount crossing. A mount over
    the archive directory, over a file in it or over the held archive
    then fails the lookup with ``EXDEV``, and an entry counts as gone
-   only when the sealed directory holds none of its name (``t7126``,
-   ``t7129``, ``t7130``).
+   only when the sealed directory holds none of its name (``t7132``,
+   ``t7133``, ``t7134``).
    Some reads of the archive directory still go by path: boot restore's
    scan of the archives, ``shirudo upatch list``, the archive count in
    ``status`` and a Java agent's jar, and of the
@@ -2810,7 +2810,7 @@ R22 Labeled inodes are interchangeable
    wherever its records are replayed or searched, the recovery's
    fallback included: a labeled file bound over it fails the read with
    ``EXDEV``, and an operation is not taken for one this boot never
-   measured (``t7130``). ``status`` still reads it by path for display,
+   measured (``t7133``). ``status`` still reads it by path for display,
    and its size check and the appends still name it by path.
 
 .. _tm-r23:

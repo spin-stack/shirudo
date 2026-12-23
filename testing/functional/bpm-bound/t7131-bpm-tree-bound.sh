@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t7125 -- a upatch a tree loaded is unloaded only by a delete of that
+# t7131 -- a upatch a tree loaded is unloaded only by a delete of that
 # tree: its own unload directive by hand, the publication of another tree
 # that deletes the same payload, and that of the tree it was forked from
 # are refused, and its own tree's delete unloads it. In a VM of its own,

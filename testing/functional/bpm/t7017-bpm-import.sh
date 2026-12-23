@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t7014 -- bpm import: a package publisher A built and listed in an index
+# t7017 -- bpm import: a package publisher A built and listed in an index
 # A signed is imported with key B. The upatches keep A's payload sha256
 # and carry B's signature, cert.der and build-environment.json name B,
 # and the report lists each upatch with its members, attach points,
@@ -25,7 +25,7 @@
 # index once it verifies against A's certificate, and nothing for another
 # certificate or an index without a signature. Where systemd runs, an
 # import as a service with RestrictSUIDSGID=yes, whose seccomp filter
-# answers openat2() with ENOSYS, writes the same members. t7127 loads the
+# answers openat2() with ENOSYS, writes the same members. t7135 loads the
 # import on a target.
 # Needs clang, shirudo-build, python3 and an OpenSSL >= 3.5 (ML-DSA).
 
@@ -68,8 +68,8 @@ done
 mkdir -p "$WORK/pkg"
 ln -s "$REPO/vendor" "$WORK/pkg/vendor"
 ln -s "$REPO/bpf" "$WORK/pkg/bpf"
-# t7014-a signs a policy label, so its load binds shirudo's policy maps.
-cat >"$WORK/pkg/t7014-a.bpf.c" <<'BPF'
+# t7017-a signs a policy label, so its load binds shirudo's policy maps.
+cat >"$WORK/pkg/t7017-a.bpf.c" <<'BPF'
 // SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
@@ -79,23 +79,23 @@ cat >"$WORK/pkg/t7014-a.bpf.c" <<'BPF'
 char _license[] SEC("license") = "Dual BSD/GPL";
 
 SEC("kprobe/do_nanosleep")
-int BPF_KPROBE(t7014_fn)
+int BPF_KPROBE(t7017_fn)
 {
 	return 0;
 }
 
 SEC("fentry/do_nanosleep")
-int BPF_PROG(t7014_entry)
+int BPF_PROG(t7017_entry)
 {
 	return 0;
 }
 BPF
-# t7014-b runs two programs that attach nowhere: a serializer of
-# t7014_count and a test-run program, which its load runs once. Its
+# t7017-b runs two programs that attach nowhere: a serializer of
+# t7017_count and a test-run program, which its load runs once. Its
 # programs call three helpers, one of them twice, and two kfuncs twice
 # each, so that its loader looks each kfunc up once and copies it to the
 # second call.
-cat >"$WORK/pkg/t7014-b.bpf.c" <<'BPF'
+cat >"$WORK/pkg/t7017-b.bpf.c" <<'BPF'
 // SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
@@ -109,7 +109,7 @@ struct {
 	__uint(max_entries, 1);
 	__type(key, __u32);
 	__type(value, __u64);
-} t7014_count SEC(".maps");
+} t7017_count SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
@@ -119,45 +119,45 @@ struct {
 } shirudo_ser SEC(".maps");
 
 SEC("kprobe/do_nanosleep")
-int BPF_KPROBE(t7014_fn)
+int BPF_KPROBE(t7017_fn)
 {
 	__u32 key = 0;
 
 	bpf_rcu_read_lock();
-	bpf_map_lookup_elem(&t7014_count, &key);
+	bpf_map_lookup_elem(&t7017_count, &key);
 	bpf_rcu_read_unlock();
 	bpf_rcu_read_lock();
-	bpf_map_lookup_elem(&t7014_count, &key);
+	bpf_map_lookup_elem(&t7017_count, &key);
 	bpf_rcu_read_unlock();
 	return bpf_override_return(ctx, 0);
 }
 
 SEC("syscall")
-int shirudo_serialize__t7014_count(struct serialize_ctx *ctx)
+int shirudo_serialize__t7017_count(struct serialize_ctx *ctx)
 {
 	return 0;
 }
 
 SEC("syscall")
-int shirudo_test__t7014(void *ctx)
+int shirudo_test__t7017(void *ctx)
 {
 	return bpf_ktime_get_ns() ? 0 : 1;
 }
 BPF
 cat >"$WORK/pkg/Beefile" <<'TOML'
 [package]
-name = "t7014"
+name = "t7017"
 
 [[upatches]]
-source = "t7014-a.bpf.c"
+source = "t7017-a.bpf.c"
 
 [[upatches.policy]]
-id = "t7014"
+id = "t7017"
 bit = 0x1
-paths = ["/nonexistent/t7014"]
+paths = ["/nonexistent/t7017"]
 
 [[upatches]]
-source = "t7014-b.bpf.c"
+source = "t7017-b.bpf.c"
 TOML
 
 # $1 the keys, $2 the directory the package lands in, $3 the package
@@ -168,13 +168,13 @@ build_with() {
 		--keys-dir "$WORK/$1" --vmlinux "$REPO/vendor/linux/vmlinux.h" )
 }
 
-# $1 the package source to write, of one upatch t7014-c that runs the
+# $1 the package source to write, of one upatch t7017-c that runs the
 # body on standard input on a kprobe.
 one_upatch() {
 	mkdir "$1" &&
 	ln -s "$REPO/vendor" "$1/vendor" &&
 	ln -s "$REPO/bpf" "$1/bpf" &&
-	printf '[package]\nname = "t7014"\n\n[[upatches]]\nsource = "t7014-c.bpf.c"\n' \
+	printf '[package]\nname = "t7017"\n\n[[upatches]]\nsource = "t7017-c.bpf.c"\n' \
 		>"$1/Beefile" &&
 	{
 		cat <<-\BPF
@@ -186,12 +186,12 @@ one_upatch() {
 		char _license[] SEC("license") = "Dual BSD/GPL";
 
 		SEC("kprobe/do_nanosleep")
-		int BPF_KPROBE(t7014_fn)
+		int BPF_KPROBE(t7017_fn)
 		{
 		BPF
 		cat
 		printf '}\n'
-	} >"$1/t7014-c.bpf.c"
+	} >"$1/t7017-c.bpf.c"
 }
 
 # Helper 9999 is past the last that bpf.h names. A kfunc call written as
@@ -207,7 +207,7 @@ build_with publisher "$WORK/a" >&2 && build_with other "$WORK/c" >&2 &&
 	build_with publisher "$WORK/helper" "$WORK/pkg-helper" >&2 &&
 	build_with publisher "$WORK/kfunc" "$WORK/pkg-kfunc" >&2 ||
 	test_skip_all "bpm build failed"
-PKG=t7014-1.0.0
+PKG=t7017-1.0.0
 
 export BPM_OCI_SCHEME=http
 export REGISTRY_AUTH_FILE="$WORK/absent-auth.json" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
@@ -231,20 +231,20 @@ UNREACHABLE=127.0.0.1:$(python3 -c 'import socket; s = socket.socket(); s.bind((
 # $1 the package, $2 the namespace, $3 the keys of its index. Prints the
 # manifest digest.
 push() {
-	"$S" bpm push "$1" "oci://$REGISTRY/$2/t7014" --keys-dir "$WORK/$3" \
+	"$S" bpm push "$1" "oci://$REGISTRY/$2/t7017" --keys-dir "$WORK/$3" \
 		--new-index | cut -d' ' -f2
 }
 
 # $1 publisher A's package, $2 the package to write, $3 how A's
-# t7014-b.upatch changes in it, $4 the package of the other key for
+# t7017-b.upatch changes in it, $4 the package of the other key for
 # "foreign". A registry that holds A's index key could serve any of them.
 repack() {
 	python3 - "$@" <<'PY'
 import io, struct, sys, tarfile
 src_path, out_path, mode = sys.argv[1:4]
 src = tarfile.open(src_path)
-b_load = "t7014-1.0.0/upatches/t7014-b.upatch"
-a_load = "t7014-1.0.0/upatches/t7014-a.upatch"
+b_load = "t7017-1.0.0/upatches/t7017-b.upatch"
+a_load = "t7017-1.0.0/upatches/t7017-a.upatch"
 
 def changed(body):
     if mode == "foreign":
@@ -253,7 +253,7 @@ def changed(body):
         return src.extractfile(a_load).read()
     header = bytearray(body[:360])
     if mode == "header-name":
-        header[16:16 + 256] = b"t7014-x".ljust(256, b"\0")
+        header[16:16 + 256] = b"t7017-x".ljust(256, b"\0")
         return bytes(header) + body[360:]
     # The header is not signed: giving the loader's last instruction to
     # the data keeps the signed bytes and their digest, and loses the
@@ -293,7 +293,7 @@ malform() {
 import gzip, io, sys, tarfile
 src_path, out_path, mode = sys.argv[1:4]
 src = tarfile.open(src_path)
-root = "t7014-1.0.0"
+root = "t7017-1.0.0"
 members = [m for m in src.getmembers() if m.name.rstrip("/") != root]
 buf = io.BytesIO()
 
@@ -371,7 +371,7 @@ INDEX_CERT="$WORK/publisher/cert.der"
 import() {
 	ns=$1 digest=$2 out=$3
 	shift 3
-	"$S" bpm import "oci://$REGISTRY/$ns/t7014:$VERSION" \
+	"$S" bpm import "oci://$REGISTRY/$ns/t7017:$VERSION" \
 		--package-digest "$digest" \
 		--index-cert "$INDEX_CERT" \
 		--signer-cert "$WORK/publisher/cert.der" \
@@ -450,7 +450,7 @@ test_expect_success 'bpm import signs the package of another publisher again' '
 if command -v systemd-run >/dev/null 2>&1 &&
 	restricted "$S" version >/dev/null 2>&1; then
 	test_expect_success 'bpm import signs the package under RestrictSUIDSGID=yes' '
-		restricted "$S" bpm import "oci://$REGISTRY/ns/t7014:1.0.0" \
+		restricted "$S" bpm import "oci://$REGISTRY/ns/t7017:1.0.0" \
 			--package-digest "$DIGEST" \
 			--index-cert "$WORK/publisher/cert.der" \
 			--signer-cert "$WORK/publisher/cert.der" \
@@ -464,20 +464,20 @@ if command -v systemd-run >/dev/null 2>&1 &&
 fi
 
 test_expect_success 'each upatch keeps its payload and carries the import signature' '
-	for f in t7014-a.upatch t7014-b.upatch t7014-a.unload.upatch \
-		 t7014-b.unload.upatch; do
+	for f in t7017-a.upatch t7017-b.upatch t7017-a.unload.upatch \
+		 t7017-b.unload.upatch; do
 		split_upatch "$WORK/out/$PKG/upatches/$f" "$WORK/out-$f" &&
 		cms_verify "$WORK/out-$f" "$WORK/install.pem" &&
 		! cms_verify "$WORK/out-$f" "$WORK/publisher.pem" || exit 1
 	done &&
-	for f in t7014-a.upatch t7014-b.upatch; do
+	for f in t7017-a.upatch t7017-b.upatch; do
 		split_upatch "$WORK/in/$PKG/upatches/$f" "$WORK/in-$f" &&
 		cmp "$WORK/in-$f.payload" "$WORK/out-$f.payload" || exit 1
 	done
 '
 
 test_expect_success 'the unload directives name the payloads imported' '
-	for u in t7014-a t7014-b; do
+	for u in t7017-a t7017-b; do
 		"$S" upatch info "$WORK/out/$PKG/upatches/$u.upatch" --json \
 			>"$WORK/$u.load.json" &&
 		"$S" upatch info "$WORK/out/$PKG/upatches/$u.unload.upatch" \
@@ -499,15 +499,15 @@ test_expect_success 'the report lists each upatch with its payload and attach po
 	r = json.load(open(sys.argv[1]))
 	digest, publisher, install, upatches, shirudo = sys.argv[2:]
 	assert r["schema"] == 1, r
-	assert (r["name"], r["version"]) == ("t7014", "1.0.0"), r
+	assert (r["name"], r["version"]) == ("t7017", "1.0.0"), r
 	assert r["manifest_digest"] == digest, r
 	assert r["publisher_fingerprint"] == publisher, r
 	assert r["fingerprint"] == install, r
-	assert [u["name"] for u in r["upatches"]] == ["t7014-a", "t7014-b"], r
+	assert [u["name"] for u in r["upatches"]] == ["t7017-a", "t7017-b"], r
 	kprobe = {"kind": "kprobe", "target": "do_nanosleep", "path": None,
 	          "offset": 0, "symbols": [], "device_classes": 0}
-	attach = {"t7014-a": [kprobe, dict(kprobe, kind="fentry")],
-	          "t7014-b": [kprobe]}
+	attach = {"t7017-a": [kprobe, dict(kprobe, kind="fentry")],
+	          "t7017-b": [kprobe]}
 	for u in r["upatches"]:
 	    info = json.loads(subprocess.run(
 	        [shirudo, "upatch", "info", upatches + "/" + u["name"] + ".upatch",
@@ -524,8 +524,8 @@ test_expect_success 'the report names the members, serializers and test run of e
 	import json, subprocess, sys
 	r = json.load(open(sys.argv[1]))
 	package, shirudo = sys.argv[2:]
-	want = {"t7014-a": (False, []),
-	        "t7014-b": (True, [{"map": "t7014_count"}])}
+	want = {"t7017-a": (False, []),
+	        "t7017-b": (True, [{"map": "t7017_count"}])}
 	for u in r["upatches"]:
 	    test_run, serializers = want[u["name"]]
 	    assert u["test_run"] is test_run, u
@@ -547,7 +547,7 @@ test_expect_success 'the report says which upatch binds the policy maps' '
 	python3 - "$WORK/imported.json" <<-\PY
 	import json, sys
 	r = json.load(open(sys.argv[1]))
-	want = {"t7014-a": True, "t7014-b": False}
+	want = {"t7017-a": True, "t7017-b": False}
 	for u in r["upatches"]:
 	    assert u["policy_maps"] is want[u["name"]], u
 	PY
@@ -557,8 +557,8 @@ test_expect_success 'the report names the helpers and kfuncs each upatch calls' 
 	python3 - "$WORK/imported.json" <<-\PY
 	import json, sys
 	r = json.load(open(sys.argv[1]))
-	want = {"t7014-a": ([], []),
-	        "t7014-b": (["bpf_ktime_get_ns", "bpf_map_lookup_elem",
+	want = {"t7017-a": ([], []),
+	        "t7017-b": (["bpf_ktime_get_ns", "bpf_map_lookup_elem",
 	                     "bpf_override_return"],
 	                    ["bpf_rcu_read_lock", "bpf_rcu_read_unlock"])}
 	for u in r["upatches"]:
@@ -574,7 +574,7 @@ test_expect_success 'bpm import refuses an index another key signed' '
 test_expect_success 'bpm import refuses a version the index does not list' '
 	VERSION=9.9.9 &&
 	refused ns "$DIGEST" unlisted &&
-	grep -q "the repository index lists no ns/t7014 at version 9.9.9" \
+	grep -q "the repository index lists no ns/t7017 at version 9.9.9" \
 		"$WORK/unlisted.err"
 '
 
@@ -590,42 +590,42 @@ test_expect_success 'bpm import refuses a package whose cert.der is not --signer
 
 test_expect_success 'bpm import refuses a package with one upatch another key signed' '
 	refused ns-mixed "$DIGEST_MIXED" mixed-import &&
-	grep -q "upatches/t7014-b.upatch is not a upatch signed by --signer-cert" \
+	grep -q "upatches/t7017-b.upatch is not a upatch signed by --signer-cert" \
 		"$WORK/mixed-import.err"
 '
 
 test_expect_success 'bpm import refuses a upatch whose header names another than its signed name' '
 	refused ns-header-name "$DIGEST_HEADER_NAME" header-name-import &&
-	grep -q "the header of upatches/t7014-b.upatch names another upatch than its signed name" \
+	grep -q "the header of upatches/t7017-b.upatch names another upatch than its signed name" \
 		"$WORK/header-name-import.err"
 '
 
 test_expect_success 'bpm import refuses a upatch without a signed name' '
 	refused ns-split "$DIGEST_SPLIT" split-import &&
-	grep -q "upatches/t7014-b.upatch carries no signed name" \
+	grep -q "upatches/t7017-b.upatch carries no signed name" \
 		"$WORK/split-import.err"
 '
 
 test_expect_success 'bpm import refuses two upatches of one signed name' '
 	refused ns-twin "$DIGEST_TWIN" twin-import &&
-	grep -q "upatches/t7014-a.upatch and upatches/t7014-b.upatch both carry the signed name t7014-a" \
+	grep -q "upatches/t7017-a.upatch and upatches/t7017-b.upatch both carry the signed name t7017-a" \
 		"$WORK/twin-import.err"
 '
 
 test_expect_success 'bpm import refuses a upatch that calls a helper bpf.h does not name' '
 	refused ns-helper "$DIGEST_HELPER" helper-import &&
-	grep -q "upatches/t7014-c.upatch calls BPF helper 9999, which this shirudo-build does not name" \
+	grep -q "upatches/t7017-c.upatch calls BPF helper 9999, which this shirudo-build does not name" \
 		"$WORK/helper-import.err"
 '
 
 test_expect_success 'bpm import refuses a upatch that calls a kfunc its loader looks up by no name' '
 	refused ns-kfunc "$DIGEST_KFUNC" kfunc-import &&
-	grep -q "upatches/t7014-c.upatch calls a kfunc that its loader looks up by no name" \
+	grep -q "upatches/t7017-c.upatch calls a kfunc that its loader looks up by no name" \
 		"$WORK/kfunc-import.err"
 '
 
 test_expect_success 'bpm import refuses a --report that is the file -o names' '
-	! "$S" bpm import "oci://$REGISTRY/ns/t7014:1.0.0" \
+	! "$S" bpm import "oci://$REGISTRY/ns/t7017:1.0.0" \
 		--package-digest "$DIGEST" \
 		--index-cert "$WORK/publisher/cert.der" \
 		--signer-cert "$WORK/publisher/cert.der" \
@@ -688,7 +688,7 @@ test_expect_success 'bpm import fails with 3 for an --index-cert it cannot read'
 test_expect_success 'bpm import signs with the key on a descriptor' '
 	mkdir "$WORK/certonly" &&
 	cp "$WORK/install/cert.der" "$WORK/certonly/cert.der" &&
-	"$S" bpm import "oci://$REGISTRY/ns/t7014:1.0.0" \
+	"$S" bpm import "oci://$REGISTRY/ns/t7017:1.0.0" \
 		--package-digest "$DIGEST" \
 		--index-cert "$WORK/publisher/cert.der" \
 		--signer-cert "$WORK/publisher/cert.der" \
@@ -696,7 +696,7 @@ test_expect_success 'bpm import signs with the key on a descriptor' '
 		3<"$WORK/install/signing_key.pem" >&2 &&
 	mkdir "$WORK/out-fd" &&
 	tar -xzf "$WORK/fd.bee" -C "$WORK/out-fd" &&
-	split_upatch "$WORK/out-fd/$PKG/upatches/t7014-a.upatch" "$WORK/fd-a" &&
+	split_upatch "$WORK/out-fd/$PKG/upatches/t7017-a.upatch" "$WORK/fd-a" &&
 	cms_verify "$WORK/fd-a" "$WORK/install.pem"
 '
 
@@ -734,7 +734,7 @@ test_expect_success 'bpm index list prints the entries of the index the certific
 	assert r["generated_at"] == signed["generated_at"], (r, signed)
 	assert r["packages"] == signed["packages"], (r, signed)
 	assert r["packages"] == [{
-	    "name": "t7014", "version": "1.0.0", "repository": "ns/t7014",
+	    "name": "t7017", "version": "1.0.0", "repository": "ns/t7017",
 	    "manifest_digest": digest,
 	    "package_digest": "sha256:" + hashlib.sha256(body).hexdigest(),
 	    "package_size": len(body), "signer_fingerprint": publisher}], r

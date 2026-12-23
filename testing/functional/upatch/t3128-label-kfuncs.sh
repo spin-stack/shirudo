@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t3125 -- lsm/bpf_prog_load refuses a program that calls a kfunc that
+# t3128 -- lsm/bpf_prog_load refuses a program that calls a kfunc that
 # writes security.bpf xattrs past the seal's xattr hooks, and counts it as
 # LoadLabelKfunc: bpf_set_dentry_xattr, bpf_remove_dentry_xattr and
 # bpf_inode_init_xattr, each loaded by a signed gen_loader loader, and a

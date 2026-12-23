@@ -546,13 +546,13 @@ unit tests offline with the pinned Rust toolchain.
        A chain query that fails on one device
        is covered by the ``upatch_verify`` unit cases: the walk hands
        that device's errno on and goes on to the others.
-   * - ``t3124-app-sandbox-slots``
+   * - ``t3127-app-sandbox-slots``
      - ``upatches/app-sandbox``, signed by a key of slot 0 and by one of
        slot 1, lets a sandboxed task execute the file its rules allow
        and refuses the one they do not, in either slot, while another
        slot's label on the same file gives the refused one the allowed
        bit and the allowed one a bit of its own.
-   * - ``t3125-label-kfuncs``
+   * - ``t3128-label-kfuncs``
      - ``lsm/bpf_prog_load`` refuses a program that calls
        ``bpf_set_dentry_xattr()``, ``bpf_remove_dentry_xattr()`` or
        ``bpf_inode_init_xattr()``, from a signed gen_loader loader and
@@ -839,7 +839,7 @@ unit tests offline with the pinned Rust toolchain.
        and a config upatch in its slot whose name sorts before the
        base's: the next boot restores the config after its base, and the
        base reads it again
-   * - ``t5110-loader-policy-fds``
+   * - ``t5111-loader-policy-fds``
      - In ``functional/image-reboot/``, with ``t5106``. A loader holds
        no map descriptor but its own and its signer's slot's task,
        socket and slot maps, at a load and at the next boot's restore:
@@ -1215,7 +1215,7 @@ unit tests offline with the pinned Rust toolchain.
      - ``bpm tree append`` publishes the ``add`` of a config upatch after
        its base and the ``delete`` before it, though the Beefile lists
        the config first.
-   * - ``t7014-bpm-import``
+   * - ``t7017-bpm-import``
      - ``bpm import`` signs a package another key built and indexed with
        the import key: each upatch keeps its payload sha256 and carries
        the import signature, the unload directives name the payloads,
@@ -1553,7 +1553,7 @@ unit tests offline with the pinned Rust toolchain.
        config upatch after it: both get outcome 3, the config the
        status ``skipped: base not loaded``, and the next sync has
        nothing left to apply.
-   * - ``t7125-bpm-tree-bound``
+   * - ``t7131-bpm-tree-bound``
      - In ``functional/bpm-bound/``, a VM of its own, as the node starts
        without a tree: a upatch no tree loaded unloads by hand; a tree's
        ``add`` takes over the same payload loaded by hand and records
@@ -1563,8 +1563,8 @@ unit tests offline with the pinned Rust toolchain.
        refused, and past the fork a publication of the source tree under
        the same ID that deletes it is refused ``history_prefix``; the
        delete of its own tree unloads it
-   * - ``t7129-bpm-tree-leave-bound``
-     - In ``functional/bpm-bound/``, after ``t7125``, on the tree it
+   * - ``t7132-bpm-tree-leave-bound``
+     - In ``functional/bpm-bound/``, after ``t7131``, on the tree it
        leaves the node on: a ``tree-leaving.json`` root binds over the
        bpm directory is refused with ``EXDEV`` where a dry run reads it;
        a signed config that names another tree makes the node leave,
@@ -1572,8 +1572,8 @@ unit tests offline with the pinned Rust toolchain.
        cache unloads the upatch the tree loaded and keeps the archive and
        the load of one root loaded by hand with the name and payload of
        the tree's earlier add
-   * - ``t7130-bpm-tree-recover-bound``
-     - In ``functional/bpm-bound/``, after ``t7129``: a sync stops at the
+   * - ``t7133-bpm-tree-recover-bound``
+     - In ``functional/bpm-bound/``, after ``t7132``: a sync stops at the
        fetch of a delete with the delete in ``pending.json``; the tree's
        labeled ``state.json`` root binds over ``pending.json`` or the
        ``tree-eventlog`` fails the recovery at the read with ``EXDEV``,
@@ -1584,7 +1584,7 @@ unit tests offline with the pinned Rust toolchain.
        measured and pending; the ``tree-eventlog`` bound over the boot
        eventlog then fails the recovery with ``EXDEV`` with nothing
        measured again, and without the bind the add counts as applied
-   * - ``t7126-bpm-tree-held``
+   * - ``t7134-bpm-tree-held``
      - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
        A tree loads a upatch whose uprobe target root then replaces with
        another build. The second boot leaves it out and holds its
@@ -1598,7 +1598,7 @@ unit tests offline with the pinned Rust toolchain.
        nothing covers them, the next sync loads it again as the add the
        tree's state holds and applies the delete, which drops the add,
        and a later sync loads nothing back
-   * - ``t7127-bpm-import``
+   * - ``t7135-bpm-import``
      - A package ``bpm import`` signed with the trusted key installs on
        a target whose keyring lacks the publisher's key, which refuses
        the publisher's own package and, once bpm resumes, leaves no
@@ -2293,7 +2293,7 @@ Coverage by area
        ``config-update``, ``image``. Unit: ``config_update``
    * - Packages and repositories
      - ``t7001``, ``t7002``, ``t7003``, ``t7004``, ``t7005``,
-       ``t7006``, ``t7014``, ``t7114``, ``t7127``. Fuzz:
+       ``t7006``, ``t7017``, ``t7114``, ``t7135``. Fuzz:
        ``beefile``, ``bpm-index``, ``bpm-info``, ``bpm-package``,
        ``bpm-tar``, ``oci-http``, ``oci-manifest``, ``oci-ref``,
        ``registry-auth``. Unit:
@@ -2302,7 +2302,7 @@ Coverage by area
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
        ``t7015``, ``t7100``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
        ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7109``, ``t7110``,
-       ``t7113``, ``t7125``, ``t7129``, ``t7130``, ``t9105``, ``t9109``,
+       ``t7113``, ``t7131``, ``t7132``, ``t7133``, ``t9105``, ``t9109``,
        ``t9110``, ``t9111``, ``t9121``, ``t9122``, ``t9123``, ``t9124``,
        ``t9125``, ``t9126``. Fuzz: ``tree``, ``tree-merge``,
        ``tree-union``, ``tree-service``, ``tree-state``, ``kconfig``.
@@ -2314,7 +2314,7 @@ Coverage by area
    * - Policy labels
      - upatch labels and Beefile serialization: ``t3109``, ``t7006``.
        Labels at boot restore: ``t5108``. The maps a loader of a
-       slot reaches: ``t5110``. A labeled file without its
+       slot reaches: ``t5111``. A labeled file without its
        label in ``status``: ``t3122``. Unauthorized policy-xattr
        changes: ``t6111``. Task and socket inheritance: ``t6141``,
        ``t6142``. Unit: ``upatch_files``
@@ -2365,7 +2365,7 @@ The threats are those of :doc:`/security/threat-model`.
        ``t6109``, ``t6116``, ``t6119``, ``t6120``, ``t6121``,
        ``t6138``, ``t6159``
    * - :ref:`T3 <tm-t3>` Tampering with shirudo's files and process
-     - ``t3125``, ``t6001``, ``t6006``, ``t6007``, ``t6110``, ``t6111``,
+     - ``t3128``, ``t6001``, ``t6006``, ``t6007``, ``t6110``, ``t6111``,
        ``t6112``, ``t6114``, ``t6115``, ``t6118``, ``t6123``,
        ``t6124``, ``t6127``, ``t6129``, ``t6133``, ``t6134``,
        ``t6135``, ``t6136``, ``t6137``
@@ -2378,9 +2378,9 @@ The threats are those of :doc:`/security/threat-model`.
    * - :ref:`T6 <tm-t6>` The boot window
      - ``t1006``, ``t4101``, ``t6115``, ``t6126``
    * - :ref:`T7 <tm-t7>` The delivery path
-     - ``t7002``, ``t7003``, ``t7005``, ``t7014``, ``t7101``, ``t7102``,
+     - ``t7002``, ``t7003``, ``t7005``, ``t7017``, ``t7101``, ``t7102``,
        ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
-       ``t7127``, ``t8005``, ``t9105``
+       ``t7135``, ``t8005``, ``t9105``
    * - :ref:`T8 <tm-t8>` Quantum and cryptanalytic attacks
      - ``t2001``, ``t2002``, ``t2003``, ``t2004``, ``t5001``, ``t5003``,
        ``t5010``, ``t5101``, ``t7001``, ``t7003``, ``t7008``, ``t8005``.

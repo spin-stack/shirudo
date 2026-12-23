@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t7129 -- a leave of a upatch tree takes only what that tree holds. A
+# t7132 -- a leave of a upatch tree takes only what that tree holds. A
 # leave record root binds over the bpm directory is refused where the
 # sync reads it, by a dry run that reads no other state first. A leave
 # under a mount over the upatch archives stops with the tree's upatch
 # still loaded. A leave under a mount over the tree's artifact cache
 # still unloads the upatch the tree loaded, and it keeps one root loaded
 # by hand with the name and payload of the tree's earlier add. After
-# t7125, on the tree it leaves the node on.
+# t7131, on the tree it leaves the node on.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -36,8 +36,8 @@ do
 	[ -s "$fixture" ] || test_skip_all "missing tree fixture: $fixture"
 done
 [ "$(tree_state_field tree_id)" = shirudo-test-bound ] ||
-	test_skip_all "the node does not follow the tree t7125 left it on"
-[ -e "$SKIP_PIN" ] || test_skip_all "the tree of t7125 has not loaded $SKIP"
+	test_skip_all "the node does not follow the tree t7131 left it on"
+[ -e "$SKIP_PIN" ] || test_skip_all "the tree of t7131 has not loaded $SKIP"
 [ ! -e "$MATCH_PIN" ] || test_skip_all "$MATCH is loaded"
 
 cleanup()

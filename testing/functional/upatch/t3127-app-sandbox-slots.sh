@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t3124 -- upatches/app-sandbox confines exec in the policy slot of its
+# t3127 -- upatches/app-sandbox confines exec in the policy slot of its
 # signer: loaded in slot 0 and in slot 1, each time with the rules the
 # same key signed, a sandboxed task executes the file its sandbox allows
 # and is refused the one it does not, and the label another slot holds on
