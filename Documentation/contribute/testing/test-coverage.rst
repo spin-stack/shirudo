@@ -1249,6 +1249,16 @@ unit tests offline with the pinned Rust toolchain.
        signature, and 3 for a namespace without an index and, as ``bpm
        import`` does, for a registry that does not answer. ``bpm
        import`` exits 3 as well for an ``--index-cert`` it cannot read.
+   * - ``t7018-bpm-tree-node``
+     - A tree for one node. ``bpm tree create --node`` and ``bpm tree
+       append --node`` sign the TPM name of its attestation key and
+       refuse any other string; ``bpm tree show`` prints it; later
+       appends carry it into the segment, sealed or not, and the head,
+       until another ``--node`` takes its place; ``--node`` without a
+       package keeps the operations of the open segment and those of a
+       tree without any, and is refused without a tree and with an
+       option of a package. A merged tree takes no name from its sources
+       and keeps its own.
    * - ``t7100-bpm-tree-unpublished``
      - A tree with nothing at the tag syncs with nothing to apply and
        records no state.
@@ -2026,7 +2036,8 @@ differ on one, naming a pair of their operations that share it.
 rest, of each release prefix, of each value of each label key and
 kconfig option, and the limits of 4096 classes and of the work.
 ``bpm_tree`` pins the canonical operation digest for a simple label,
-a label that needs JSON escapes and a full list of long escaped labels.
+a label that needs JSON escapes and a full list of long escaped labels,
+and the bytes of a publication with ``node`` and without it.
 ``quote_check`` covers the rows of
 ``shirudo-quote-check`` in :src:`tools/quote-check/row.c`, on quotes a
 software P-384 key signs: every reject reason, the signer's qualified
@@ -2301,11 +2312,11 @@ Coverage by area
        ``bpm_oci``, ``bpm_package``
    * - upatch tree
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
-       ``t7015``, ``t7100``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
-       ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7109``, ``t7110``,
-       ``t7113``, ``t7131``, ``t7132``, ``t7133``, ``t9105``, ``t9109``,
-       ``t9110``, ``t9111``, ``t9121``, ``t9122``, ``t9123``, ``t9124``,
-       ``t9125``, ``t9126``. Fuzz: ``tree``, ``tree-merge``,
+       ``t7015``, ``t7018``, ``t7100``, ``t7101``, ``t7102``, ``t7103``,
+       ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7109``,
+       ``t7110``, ``t7113``, ``t7131``, ``t7132``, ``t7133``, ``t9105``,
+       ``t9109``, ``t9110``, ``t9111``, ``t9121``, ``t9122``, ``t9123``,
+       ``t9124``, ``t9125``, ``t9126``. Fuzz: ``tree``, ``tree-merge``,
        ``tree-union``, ``tree-service``, ``tree-state``, ``kconfig``.
        Unit: ``bpm_tree``,
        ``bpm_tree_overlap``, ``bpm_tree_state``, ``tree_classes``,

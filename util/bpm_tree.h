@@ -7,6 +7,7 @@
 #include <stddef.h>
 
 #include <shirudo/misc.h>
+#include <shirudo/tpm.h>
 
 #include "chain.h"
 
@@ -112,6 +113,11 @@ struct tree_publication {
 	/* The trees whose nodes may leave them for this one, each once. */
 	char accepts[TREE_MAX_ACCEPTS][TREE_STRING_MAX];
 	int n_accepts;
+	/*
+	 * The node it is for, by the TPM name of its attestation key in
+	 * hex, or "" for one of any node.
+	 */
+	char node[2 * TPM_NAME_LEN + 1];
 	__s64 base_seq;
 	/* Past the first segment: its sealed predecessor, history at base. */
 	char segment_manifest_digest[128];
@@ -281,6 +287,11 @@ int tree_accepts_add(struct tree_publication *pub, const char *tree_id);
 /* Whether pub names tree_id among the trees it accepts nodes from. */
 bool tree_publication_accepts(const struct tree_publication *pub,
 			      const char *tree_id);
+/*
+ * Whether node is the TPM name of an attestation key as a publication
+ * writes it: 68 lowercase hex digits, the first four 000b.
+ */
+bool tree_node_valid(const char *node);
 int tree_segment_precedes(const struct tree_publication *pred,
 			  const char *pred_manifest_digest,
 			  const struct tree_publication *succ) __must_check;

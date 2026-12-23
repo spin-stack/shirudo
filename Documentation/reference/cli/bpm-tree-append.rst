@@ -20,6 +20,7 @@ Usage
 .. code-block:: none
 
    shirudo bpm tree append <package> oci://<registry>/<repository> [<append-options>]
+   shirudo bpm tree append oci://<registry>/<repository> --tree-id <id> --node <ak-name> [<append-options>]
 
 Description
 -----------
@@ -36,6 +37,17 @@ when it ends, and refuses it with ``bpm tree append: <package> serves
 manifest sha256:<hex>, not <digest>`` when the tag names another
 manifest: a registry can point a tag at any package the key ever signed,
 an older one included. Either form without the other is a usage error.
+
+Without ``<package>``, ``--node`` names the node of a tree that exists,
+and the append adds no operation. It writes the next generation of the
+open segment with the operations it has, and the head after it. A tree
+without operations gets one signed publication and no head, as from
+:doc:`tree create <bpm-tree-create>`. The append never seals the
+segment, takes a merged tree as well, and is refused with ``bpm tree
+append: <repository>:<reference> holds no publication; bpm tree create
+makes a tree without operations`` where there is no tree. ``--op``,
+``--entry``, ``--segment-ops`` and ``--package-digest`` are usage errors
+there.
 
 The operations follow the order of the entries in the Beefile, with
 those of config upatches after the others in an ``add`` and before them
@@ -276,6 +288,15 @@ Options take the value as the next argument or after ``=``:
      - off
      - Drop the list the last generation carried, before
        ``--accept-from`` adds to it.
+   * - ``--node``
+     - the node the last generation named, if any
+     - ``<ak-name>``, the one node the tree is for from here on: the TPM
+       name of its attestation key, 68 lowercase hex digits starting
+       ``000b``, as ``ak.name`` of its :doc:`evidence
+       </reference/formats/evidence>` holds it. The
+       publication carries it in ``node``
+       (:doc:`/reference/formats/upatch-tree`). Any other value is a
+       usage error.
 
 Exit status
 -----------

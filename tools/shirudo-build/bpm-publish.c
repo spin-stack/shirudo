@@ -63,6 +63,7 @@ enum tree_append_opt {
 	TREE_APPEND_PACKAGE_DIGEST,
 	TREE_APPEND_ACCEPT_FROM,
 	TREE_APPEND_ACCEPT_NONE,
+	TREE_APPEND_NODE,
 };
 
 static const struct opt_spec tree_append_opts[] = {
@@ -98,6 +99,8 @@ static const struct opt_spec tree_append_opts[] = {
 		"a tree whose nodes may leave it for this one (repeatable)" },
 	[TREE_APPEND_ACCEPT_NONE] = { "--accept-none", 0, 0, NULL,
 		"drop the trees accepted so far, before --accept-from" },
+	[TREE_APPEND_NODE] = { "--node", 0, 0, "<ak-name>",
+		"the one node the tree is for from here on" },
 };
 
 static const struct help_section tree_append_sections[] = {
@@ -105,21 +108,25 @@ static const struct help_section tree_append_sections[] = {
 };
 
 static const struct help tree_append_help = {
-	.usage	    = "shirudo bpm tree append <package> <repository> "
+	.usage	    = "shirudo bpm tree append [<package>] <repository> "
 		      "[options]",
 	.summary    = "Publish the [upatches.tree] entries of a built package "
 		      "as the next\noperations of the signed tree at "
 		      "<repository>:<ref>. A package is a .bee\nfile or an "
 		      "oci:// reference, which needs --package-digest, the "
-		      "digest of\nits manifest. The key defaults to --keys-dir, "
-		      KEYS_DIR_ENV " or\n" KEYS_DIR ". Runs on the operator "
-		      "host.",
+		      "digest of\nits manifest. Without one, --node names the "
+		      "tree's node in a generation\nthat adds no operation. "
+		      "The key defaults to --keys-dir,\n" KEYS_DIR_ENV
+		      " or " KEYS_DIR ".\nRuns on the operator host.",
 	.sections   = tree_append_sections,
 	.n_sections = ARRAY_SIZE(tree_append_sections),
 	.footer	    = "Examples:\n"
 		      "  shirudo bpm tree append ./kernel-obs-1.0.0.bee \\\n"
 		      "      oci://quay.io/namespace/upatch-tree "
-		      "--keys-dir <keys-dir>",
+		      "--keys-dir <keys-dir>\n"
+		      "  shirudo bpm tree append "
+		      "oci://quay.io/namespace/node-7 \\\n"
+		      "      --tree-id node-7 --node <ak-name>",
 };
 
 /* Indexed by what each stands for, so that a value names itself. */
@@ -1332,6 +1339,7 @@ static int tree_start_segment(const struct tree_publication *sealed,
 	bpm_copy_string(pub->tree_id, sizeof(pub->tree_id), sealed->tree_id);
 	memcpy(pub->accepts, sealed->accepts, sizeof(pub->accepts));
 	pub->n_accepts = sealed->n_accepts;
+	bpm_copy_string(pub->node, sizeof(pub->node), sealed->node);
 	bpm_copy_string(pub->segment_manifest_digest,
 			sizeof(pub->segment_manifest_digest), sealed_digest);
 	ret = tree_history_at(sealed, sealed->head_seq, root);
@@ -1493,6 +1501,8 @@ struct tree_append {
 	const char		*merge_from[TREE_MERGE_MAX_SOURCES];
 	int			n_merge_from;
 	bool			accept_none;
+	/* The TPM name of --node, or NULL. */
+	const char		*node;
 	int			segment_ops;
 	bool			unload;
 	const char		*entry;
@@ -1581,6 +1591,47 @@ static int tree_opt_accept_from(struct opt_parser *p, struct tree_append *ta)
 	return 0;
 }
 
+static int tree_opt_node(struct opt_parser *p, struct tree_append *ta)
+{
+	if (!tree_node_valid(p->value)) {
+		opt_usage(p, "--node %s is not the TPM name of an attestation key, 000b and 64 lowercase hex",
+			  p->value);
+		return EXIT_USAGE;
+	}
+	ta->node = p->value;
+	return 0;
+}
+
+/*
+ * The arguments of an append, whose one argument with --node is the
+ * repository: 0, or EXIT_USAGE, reported.
+ */
+static int tree_append_args(struct opt_parser *p, struct tree_append *ta)
+{
+	if (ta->node && !ta->raw_repository) {
+		ta->raw_repository = ta->package;
+		ta->package = NULL;
+	}
+	if (!ta->raw_repository) {
+		opt_usage(p, "takes <package> and <repository>, or <repository> alone with --node");
+		return EXIT_USAGE;
+	}
+	if (!ta->package) {
+		if (!opt_given(p, TREE_APPEND_OP) &&
+		    !opt_given(p, TREE_APPEND_ENTRY) &&
+		    !opt_given(p, TREE_APPEND_SEGMENT_OPS) &&
+		    !opt_given(p, TREE_APPEND_PACKAGE_DIGEST))
+			return 0;
+		opt_usage(p, "--op, --entry, --segment-ops and --package-digest need a <package>");
+		return EXIT_USAGE;
+	}
+	if (!!str_has_prefix(ta->package, "oci://") != !!ta->package_digest) {
+		opt_usage(p, "--package-digest names the manifest of an oci:// package, and one needs it");
+		return EXIT_USAGE;
+	}
+	return 0;
+}
+
 /*
  * 0, or EXIT_USAGE for a usage error, reported, or OPT_DONE where help
  * or the option list was printed.
@@ -1658,6 +1709,10 @@ static int tree_append_parse(struct tree_append *ta, int argc,
 		case TREE_APPEND_ACCEPT_NONE:
 			ta->accept_none = true;
 			break;
+		case TREE_APPEND_NODE:
+			if (tree_opt_node(&p, ta))
+				return EXIT_USAGE;
+			break;
 		case OPT_ARG:
 			if (ta->raw_repository) {
 				opt_usage(&p, "unexpected argument '%s'",
@@ -1675,14 +1730,8 @@ static int tree_append_parse(struct tree_append *ta, int argc,
 			return EXIT_USAGE;
 		}
 	}
-	if (!ta->package || !ta->raw_repository) {
-		opt_usage(&p, "takes <package> and <repository>");
+	if (tree_append_args(&p, ta))
 		return EXIT_USAGE;
-	}
-	if (!!str_has_prefix(ta->package, "oci://") != !!ta->package_digest) {
-		opt_usage(&p, "--package-digest names the manifest of an oci:// package, and one needs it");
-		return EXIT_USAGE;
-	}
 	ta->unload = op_delete;
 	return key_fd ? build_key_fd(&p, TREE_APPEND_KEY, key_fd, &ta->key) : 0;
 }
@@ -2083,6 +2132,9 @@ static int tree_append_extend(struct tree_append *ta)
 	ret = tree_append_own_head(ta);
 	if (ret)
 		return ret;
+	/* The open segment stays open, with the operations it has. */
+	if (!ta->package)
+		return tree_append_next_generation(ta);
 	if (ta->merge->n_sources) {
 		publish_err("bpm tree append: %s is a merged tree, which takes its operations from the trees it merges; append to one of them",
 			    ta->pub.tree_id);
@@ -2093,14 +2145,17 @@ static int tree_append_extend(struct tree_append *ta)
 }
 
 /*
- * The trees the new generation accepts nodes from: the ones the last
- * generation named, unless --accept-none drops them, and the ones
- * --accept-from adds.
+ * The nodes the new generation is for: the one --node names, or the one
+ * the last generation named, if any. And the trees it accepts nodes from:
+ * the ones the last generation named, unless --accept-none drops them,
+ * and the ones --accept-from adds.
  */
-static int tree_append_accepts(struct tree_append *ta)
+static int tree_append_audience(struct tree_append *ta)
 {
 	int i, ret;
 
+	if (ta->node)
+		bpm_copy_string(ta->pub.node, sizeof(ta->pub.node), ta->node);
 	if (ta->accept_none) {
 		memset(ta->pub.accepts, 0, sizeof(ta->pub.accepts));
 		ta->pub.n_accepts = 0;
@@ -2142,6 +2197,22 @@ static int tree_append_expect_parent(const struct tree_append *ta, bool held)
 	return 0;
 }
 
+/* A new tree's first generation, where the reference holds none. */
+static int tree_append_first(struct tree_append *ta)
+{
+	int ret;
+
+	if (!ta->package) {
+		publish_err("%s: %s:%s holds no publication; bpm tree create makes a tree without operations",
+			    ta->cmd, ta->repo_ref, ta->reference);
+		return -ENOENT;
+	}
+	ta->pub = (struct tree_publication){ .schema = 1, .generation = 1 };
+	ret = tree_new_id(ta->tree_id, ta->info.name, ta->reference,
+			  ta->pub.tree_id, sizeof(ta->pub.tree_id));
+	return ret ? ret : tree_append_base_snapshot(ta, &ta->pub);
+}
+
 /* The next generation of the tree at the reference, or a new tree's first. */
 static int tree_append_head(struct tree_append *ta)
 {
@@ -2158,22 +2229,13 @@ static int tree_append_head(struct tree_append *ta)
 	ret = tree_append_expect_parent(ta, held);
 	if (ret)
 		return ret;
-	if (held) {
-		ret = tree_append_extend(ta);
-	} else {
-		ta->pub = (struct tree_publication){ .schema = 1,
-						     .generation = 1 };
-		ret = tree_new_id(ta->tree_id, ta->info.name, ta->reference,
-				  ta->pub.tree_id, sizeof(ta->pub.tree_id));
-		if (!ret)
-			ret = tree_append_base_snapshot(ta, &ta->pub);
-	}
+	ret = held ? tree_append_extend(ta) : tree_append_first(ta);
 	if (ret)
 		return ret;
 	ta->pub.schema = 1;
 	bpm_copy_string(ta->pub.parent_manifest_digest,
 			sizeof(ta->pub.parent_manifest_digest), ta->parent);
-	return tree_append_accepts(ta);
+	return tree_append_audience(ta);
 }
 
 /*
@@ -2505,9 +2567,8 @@ static int tree_write_publication(struct tree_append *ta,
 }
 
 /*
- * The publication of the run, signed by tree create, which writes no
- * head, and left unsigned by an append or a merge, which sign the head
- * after it.
+ * The publication of the run: signed where no head follows it, and left
+ * unsigned where the run signs the head after it.
  */
 static int tree_append_write(struct tree_append *ta, bool sign)
 {
@@ -2644,10 +2705,12 @@ static int tree_push_document(struct tree_append *ta)
 
 static int tree_append_publish(struct tree_append *ta)
 {
+	/* A tree without operations has no segment for a head to name. */
+	bool head = ta->pub.head_seq > 0;
 	int ret;
 
-	ret = tree_append_write(ta, false);
-	if (!ret)
+	ret = tree_append_write(ta, !head);
+	if (!ret && head)
 		ret = tree_append_sign_head(ta);
 	if (ret)
 		return ret;
@@ -2665,15 +2728,16 @@ static int tree_append_run(struct tree_append *ta)
 	ret = tree_append_signing_keys(ta);
 	if (!ret)
 		ret = tree_append_trim_repository(ta);
-	if (!ret)
+	if (!ret && ta->package)
 		ret = tree_append_fetch_package(ta);
-	if (!ret)
+	if (!ret && ta->package)
 		ret = tree_append_read_package(ta);
 	if (!ret)
 		ret = tree_append_head(ta);
 	if (!ret)
-		ret = tree_append_carry_fixes(ta, ta->spec->n_upatches);
-	if (!ret)
+		ret = tree_append_carry_fixes(ta, ta->package ?
+					      ta->spec->n_upatches : 0);
+	if (!ret && ta->package)
 		ret = tree_append_operations(ta);
 	if (!ret)
 		ret = tree_append_publish(ta);
@@ -2737,6 +2801,7 @@ enum tree_create_opt {
 	TREE_CREATE_REFERENCE,
 	TREE_CREATE_ACCEPT_FROM,
 	TREE_CREATE_MERGE_FROM,
+	TREE_CREATE_NODE,
 };
 
 static const struct opt_spec tree_create_opts[] = {
@@ -2756,6 +2821,8 @@ static const struct opt_spec tree_create_opts[] = {
 	[TREE_CREATE_MERGE_FROM] = { "--merge-from", 0, OPT_REPEAT,
 		"<repository>#<tree-id>",
 		"a tree whose operations this one takes (repeatable)" },
+	[TREE_CREATE_NODE] = { "--node", 0, 0, "<ak-name>",
+		"the one node the tree is for" },
 };
 
 static const struct help_section tree_create_sections[] = {
@@ -2848,6 +2915,10 @@ static int tree_create_parse(struct tree_append *ta, int argc,
 			break;
 		case TREE_CREATE_MERGE_FROM:
 			if (tree_opt_merge_from(&p, ta))
+				return EXIT_USAGE;
+			break;
+		case TREE_CREATE_NODE:
+			if (tree_opt_node(&p, ta))
 				return EXIT_USAGE;
 			break;
 		case OPT_ARG:
@@ -3028,7 +3099,7 @@ static int tree_create_head(struct tree_append *ta)
 	ta->pub = (struct tree_publication){ .schema = 1, .generation = 1 };
 	if (strscpy(ta->pub.tree_id, ta->tree_id, sizeof(ta->pub.tree_id)) < 0)
 		return -E2BIG;
-	ret = tree_append_accepts(ta);
+	ret = tree_append_audience(ta);
 	if (ret)
 		return ret;
 	return tree_create_sources(ta);
