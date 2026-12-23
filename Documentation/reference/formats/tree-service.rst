@@ -144,12 +144,12 @@ Assignment
 An ``assigned`` answer names all three, and an ``unassigned`` one none
 of them; the target refuses any other. An assignment is not signed. The
 target fetches the publication at the reference, verifies it against the
-signer set of its config and holds it to the tree ID, as it does a tree
-its config names, and leaves the tree it follows for the one assigned
-only when that tree's publication lists its own in ``accepts``. An
-``unassigned`` answer ends the sync with exit status 0 and a report
-whose ``assigned`` is false, and the target stays on its tree with what
-that tree loaded.
+signer set of its config and holds it to the tree ID and to the node it
+is for, as it does a tree its config names, and leaves the tree it
+follows for the one assigned only when that tree's publication lists its
+own in ``accepts``. An ``unassigned`` answer ends the sync with exit
+status 0 and a report whose ``assigned`` is false, and the target stays
+on its tree with what that tree loaded.
 
 :src:`testing/helper/tree-mock.py` is a service for tests that answers
 with one assignment, or keeps a query without an answer.

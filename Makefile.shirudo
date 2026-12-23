@@ -882,6 +882,7 @@ verity-test-helpers: $(VERITY_TEST_HELPERS) build/verity-tests/shirudo-image-fau
 # Compiled test helpers (also usable as fuzz entry points).
 TEST_HELPERS := $(VERITY_TEST_HELPERS) \
                 testing/helper/test-image-cli \
+                testing/helper/test-tree-node \
                 testing/helper/test-image-cleanup \
                 testing/helper/test-mode-objects \
                 testing/helper/test-seal-output \
@@ -1205,6 +1206,17 @@ testing/helper/test-image-cli: testing/helper/test-image-cli.c \
 		$(filter-out builtin-bpm.c testing/helper/image-cli.h,$^) \
 		-Wl,--wrap=bpm_tree_fetch_publication \
 		-Wl,--wrap=keys_load_image_root -Wl,--wrap=keys_check_image_set \
+		$(STATIC_LIBS) $(DYNAMIC_LIBS)
+
+testing/helper/test-tree-node: testing/helper/test-tree-node.c \
+		testing/helper/tree-node.h builtin-bpm.c \
+		$(filter-out $(call obj,builtin-bpm.o),$(BUILTIN_OBJS)) \
+		$(UTIL_OBJS) $(VERSION_OBJ) $(LIBBPF_A)
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) $(LDFLAGS) $(RPATH_LDFLAGS) -o $@ \
+		$(filter-out builtin-bpm.c testing/helper/tree-node.h,$^) \
+		-Wl,--wrap=open_trusted,--wrap=get_cert_path \
+		-Wl,--wrap=tree_state_read \
 		$(STATIC_LIBS) $(DYNAMIC_LIBS)
 
 testing/helper/test-image-cleanup: testing/helper/test-image-cleanup.c \

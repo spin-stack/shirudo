@@ -1545,6 +1545,14 @@ for one whose signed publication accepts it, so the service chooses
 among what the operator signed and no more (:ref:`R28 <tm-r28>`,
 :ref:`R29 <tm-r29>`).
 
+A publication can name the one node it is for, by the TPM name of that
+node's attestation key. The signature at the tag covers the name, and a
+sync compares it with the name its own TPM gives before it records or
+applies anything, so neither a registry nor a tree service can hand a
+node the tree of another. With ``node_bound = yes`` in
+``upatch-tree.conf`` a publication that names no node is refused too
+(:ref:`R1 <tm-r1>`).
+
 ``shirudo bpm tree sync`` fetches a signed tree publication at a tag and
 verifies it against the active config's non-revoked BPF signer set, the
 only signature of the tree it checks. Every member must also be present
@@ -1656,10 +1664,10 @@ of the transport (:ref:`U3 <tm-u3>`).
    kernel verifies each loader (:ref:`T1 <tm-t1>`)
 :Refusal: the ``bpm`` command fails and installs no package
 :Counters: none
-:Tests: ``t7005``, ``t7008``, ``t7017``, ``t7101``, ``t7102``,
-   ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``, ``t7108``,
-   ``t7016``, ``t7111``, ``t7117``, ``t7118``, ``t7119``, ``t7131``, ``t7135``,
-   ``t8005``
+:Tests: ``t7005``, ``t7008``, ``t7017``, ``t7018``, ``t7101``,
+   ``t7102``, ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``,
+   ``t7108``, ``t7016``, ``t7111``, ``t7117``, ``t7118``, ``t7119``,
+   ``t7131``, ``t7135``, ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
    ``bpm-oci-descriptor``, ``bpm-semver-model``, ``Shirudo.SemVer``,
@@ -1992,6 +2000,11 @@ different session key fails rather than enrolling a replacement.
 ``lsm/tpm_command`` refuses unauthorized extensions that reach the real
 driver; sessions do not prevent denial of service by dropping requests.
 
+``bpm tree sync`` compares the node a publication is for with the name of
+the attestation key (:ref:`R1 <tm-r1>`). The TPM's reply that names the
+key is an authenticated one, so a substituted device cannot give the name
+of another node's.
+
 .. rst-class:: facts
 
 :Adversary: :ref:`ADV-C <tm-adv-c>`, root with mount-namespace and
@@ -2257,28 +2270,39 @@ R1 Unload runs in userspace, and directives are reusable
    onto a state disk root changed (:ref:`R19 <tm-r19>`), and one onto a
    uprobe target root replaced, which leaves it out until the build is
    back and the tree's next sync loads it again (:ref:`R21 <tm-r21>`).
-   The tree ID is all that tells two trees apart, and it is one
-   setting for the whole installation (``upatch-tree.conf``). A tree
-   and a copy forked from it under the same ID share their history up
-   to the fork, and a sync accepts the publications of either until the
-   node has processed an operation of one past the fork that the other
-   does not hold (:ref:`T7 <tm-t7>`). This holds in both directions: root
-   on the source can serve it the clone's publication, and root on the
-   clone the source's. The tenant can bring it about. A control plane
-   that gives a clone the upatch policies of its own size publishes the
-   clone's deletes right after the operations it replays, under the
-   source's ID; root on the source serves that publication from a
-   registry of its own and drops what the clone left out. The window
-   stays open until each side processes an operation of its own past
-   the fork, which for a source happens only when its policies change,
-   and every node made from a shared snapshot or prebuild shares it.
-   Neither the node nor shirudo can tell a copy of a disk from its
-   source: both hold the same sealed state. Closing it takes a tree ID
-   for each node that root cannot change and a signed rebind for a
-   clone, `spin-stack/shirudo#79
-   <https://github.com/spin-stack/shirudo/issues/79>`__. Detection:
-   every application is an unload event in the register, with the
-   reason ``key_revoke`` or ``tree_leave`` when no directive was
+   A clone of a node and its source hold the same sealed state and
+   follow the same tree ID, which is one setting for the whole
+   installation (``upatch-tree.conf``), so the state does not tell the
+   two apart. The attestation key does: a publication that names a node
+   in ``node`` is refused by every other node, in a sync, a join and
+   the check before a leave, before any of it is applied (``t7018``).
+   For such publications the exposure is closed in both directions, on
+   the source and on the clone, whatever registry or tree service root
+   points the node at and whatever the config says: the operator's
+   signature covers the name, and the TPM reply the node compares it
+   with is authenticated (:ref:`T14 <tm-t14>`). What remains:
+
+   - A publication without ``node`` is taken by a node whose config does
+     not say ``node_bound = yes``. For a tree and a copy forked from it
+     under the same ID, a sync then accepts the publications of either
+     until the node has processed an operation of one past the fork that
+     the other does not hold (:ref:`T7 <tm-t7>`). Root on the source can
+     serve it the clone's publication, and drop what the clone left out,
+     and root on the clone the source's.
+   - With ``node_bound = yes`` every publication signed without
+     ``node`` is refused, those from before the tree named a node
+     included. Root can activate an older signed config that lacks the
+     key (:ref:`R14 <tm-r14>`), which exposes the node to those
+     publications again and to none that names another node.
+   - A clone made with its source's TPM state, a copied virtual TPM, has
+     the source's attestation key. Nothing on the node tells the two
+     apart, and each takes the other's publications.
+   - Root can still withhold: it can keep a node from the publication
+     meant for it, which leaves the node on what it has loaded
+     (:ref:`R8 <tm-r8>`).
+
+   Detection: every application is an unload event in the register, with
+   the reason ``key_revoke`` or ``tree_leave`` when no directive was
    applied, a leave adds a ``tree_leave`` event, and every tree
    operation applied a ``tree_op`` event with its sequence number and
    digest. Mitigation: :ref:`D5 <tm-d5>`.
@@ -2552,7 +2576,9 @@ R14 Configs roll back
    tree by ``tree_id`` takes the target back to that tree: the target
    leaves the one it follows, unloads what it loaded and joins the older
    one again, at no publication older than the one it left that tree
-   at while that tree is among the 64 it left last. The selection journal under
+   at while that tree is among the 64 it left last. An older config
+   without ``node_bound`` lets the target take publications that name no
+   node again (:ref:`R1 <tm-r1>`). The selection journal under
    ``/var/lib/shirudo/config-update`` is not authenticated, so a change
    to it between boots selects any config in the cache under
    ``/var/lib/shirudo/images``, its trusted set included. The config
@@ -2964,10 +2990,13 @@ R28 A tree service is trusted with the choice of a tree
    set as any tree is, the tree ID it names is held against the
    publication, and a target that follows a tree leaves it only for a
    tree whose signed publication lists that tree in ``accepts``
-   (``t7119``). A leave records the tree it joins as the target's tree
-   before it applies anything of it, so a join that stops or fails
-   leaves no target without a tree for the service to place anywhere,
-   and none on an older generation than the leave checked. Within
+   (``t7119``). A target refuses a tree published for another target,
+   and with ``node_bound = yes`` one published for none, so the service
+   cannot give a clone a tree bound to its source (:ref:`R1 <tm-r1>`). A
+   leave records the tree it joins as the target's tree before it
+   applies anything of it, so a join that stops or fails leaves no
+   target without a tree for the service to place anywhere, and none on
+   an older generation than the leave checked. Within
    that, the service decides. A target that follows
    no tree yet takes whichever signed tree it names, an old or an empty
    one included. Between trees that accept each other it can move a

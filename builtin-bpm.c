@@ -1726,6 +1726,8 @@ struct bpm_tree_config {
 	char tree_id[BPM_MAX_NAME];
 	/* The authority of the tree service an endpoint names, or "". */
 	char ca_file[PATH_MAX];
+	/* A publication has to name the node it is for. */
+	bool node_bound;
 	/*
 	 * A tree service that assigned the tree named it where the signed
 	 * config did not: the node leaves its tree for it only if that
@@ -1736,7 +1738,8 @@ struct bpm_tree_config {
 
 /*
  * A subscription names a repository, a reference and maybe the tree, or
- * a tree service, which names all three, and maybe its authority.
+ * a tree service, which names all three, and maybe its authority. Either
+ * may be bound to the node.
  */
 static int tree_config_check(const struct bpm_tree_config *cfg)
 {
@@ -1760,13 +1763,26 @@ static int tree_config_check(const struct bpm_tree_config *cfg)
 	return 0;
 }
 
+static int tree_config_bound(const char *value, bool *bound)
+{
+	if (strcmp(value, "yes") && strcmp(value, "no")) {
+		bpm_err("bpm tree sync: node_bound is '%s', neither yes nor no",
+			value);
+		return -EINVAL;
+	}
+	*bound = !strcmp(value, "yes");
+	return 0;
+}
+
 static int load_tree_config(struct bpm_tree_config *cfg)
 {
+	char node_bound[16] = "no";
 	const struct bpm_conf_key keys[] = {
 		{ "endpoint", cfg->endpoint, sizeof(cfg->endpoint) },
 		{ "reference", cfg->reference, sizeof(cfg->reference) },
 		{ "tree_id", cfg->tree_id, sizeof(cfg->tree_id) },
 		{ "ca_file", cfg->ca_file, sizeof(cfg->ca_file) },
+		{ "node_bound", node_bound, sizeof(node_bound) },
 	};
 	size_t capacity = 0;
 	char *line = NULL;
@@ -1785,9 +1801,9 @@ static int load_tree_config(struct bpm_tree_config *cfg)
 	}
 	libc_free(line);
 	fclose(fp);
-	if (ret)
-		return ret;
-	return tree_config_check(cfg);
+	if (!ret)
+		ret = tree_config_bound(node_bound, &cfg->node_bound);
+	return ret ? ret : tree_config_check(cfg);
 }
 
 static bool tree_digest_valid(const char *digest)
@@ -2942,6 +2958,57 @@ static int tree_expected_check(const struct tree_publication *pub,
 }
 
 /*
+ * The name of this node's attestation key, which a tree service and a
+ * publication for one node know it by.
+ */
+static int tree_node_name(__u8 ak_name[TPM_NAME_LEN])
+{
+	struct tpm *tpm;
+	int ret;
+
+	ret = tpm_open(&tpm);
+	if (ret)
+		return ret;
+	ret = tpm_ak_name(tpm, ak_name);
+	tpm_close(tpm);
+	return ret;
+}
+
+/*
+ * The publication is for this node, or for any and the subscription takes
+ * one of those. The signature vouches for the node it names, whichever
+ * registry or tree service answered. The TPM is asked only about a
+ * publication that names a node.
+ */
+static int tree_node_check(const struct tree_publication *pub,
+			   const struct bpm_tree_config *cfg)
+{
+	char hex[2 * TPM_NAME_LEN + 1];
+	__u8 ak_name[TPM_NAME_LEN];
+	int ret;
+
+	if (!pub->node[0]) {
+		if (!cfg->node_bound)
+			return 0;
+		bpm_err("bpm tree sync: the publication of tree %s names no node, and upatch-tree.conf has node_bound = yes",
+			pub->tree_id);
+		return -EPERM;
+	}
+	ret = tree_node_name(ak_name);
+	if (ret) {
+		bpm_err("bpm tree sync: the publication of tree %s is for node %s, and the TPM did not give the name of this node's attestation key",
+			pub->tree_id, pub->node);
+		return ret;
+	}
+	if (tree_publication_names(pub, ak_name))
+		return 0;
+	hex_encode(ak_name, sizeof(ak_name), hex);
+	bpm_err("bpm tree sync: the publication of tree %s is for node %s, this node is %s",
+		pub->tree_id, pub->node, hex);
+	return -EPERM;
+}
+
+/*
  * A node that joins a tree again takes it from its first operation, or
  * from the snapshot its newest segment names when it has no state.
  * Until it is back where it left, its state holds nothing to refuse an
@@ -3440,6 +3507,11 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	ret = tree_expected_check(&pub, cfg);
 	if (ret) {
 		tree_sync_report_error("tree_identity", NULL, ret);
+		goto out;
+	}
+	ret = tree_node_check(&pub, cfg);
+	if (ret) {
+		tree_sync_report_error("tree_node", NULL, ret);
 		goto out;
 	}
 	ret = tree_publication_follows(&pub, sync.have_state ?
@@ -4849,6 +4921,8 @@ static int tree_leave_check(const struct bpm_tree_config *cfg,
 					sizeof(digest));
 	if (!ret)
 		ret = tree_expected_check(&pub, cfg);
+	if (!ret)
+		ret = tree_node_check(&pub, cfg);
 	/* A config that names the tree is signed; a service's answer is not. */
 	if (!ret && cfg->answer == TREE_ASSIGNED &&
 	    !tree_publication_accepts(&pub, state->tree_id)) {
@@ -4995,20 +5069,6 @@ static int tree_leave_told(const struct bpm_tree_config *cfg, bool dry_run,
 	if (!strcmp(state.tree_id, cfg->tree_id))
 		return 0;
 	return tree_leave(cfg, &state, dry_run, due);
-}
-
-/* The name of this node's attestation key, which a tree service knows it by. */
-static int tree_node_name(__u8 ak_name[TPM_NAME_LEN])
-{
-	struct tpm *tpm;
-	int ret;
-
-	ret = tpm_open(&tpm);
-	if (ret)
-		return ret;
-	ret = tpm_ak_name(tpm, ak_name);
-	tpm_close(tpm);
-	return ret;
 }
 
 /*

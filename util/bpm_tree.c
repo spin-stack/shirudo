@@ -1023,6 +1023,15 @@ bool tree_node_valid(const char *node)
 	       !node[2 * TPM_NAME_LEN];
 }
 
+bool tree_publication_names(const struct tree_publication *pub,
+			    const __u8 ak_name[TPM_NAME_LEN])
+{
+	char node[2 * TPM_NAME_LEN + 1];
+
+	hex_encode(ak_name, TPM_NAME_LEN, node);
+	return !strcmp(pub->node, node);
+}
+
 int tree_publication_check(const struct tree_publication *pub)
 {
 	__u8 digest[32];

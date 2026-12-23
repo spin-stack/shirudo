@@ -69,7 +69,9 @@ shown a publication there, and either 404 fails the sync.
    archive directory, refusing a mount on the way. One that still fails
    to load stays held, and the sync goes on.
 #. It fetches the publication, refuses one of another tree than the
-   file's ``tree_id`` names, when it names one, and checks the
+   file's ``tree_id`` names, when it names one, one whose ``node`` is
+   not the TPM name of the target's attestation key and, with
+   ``node_bound = yes`` in the file, one without ``node``, and checks the
    publication's tree ID, generation, parent and sequence numbers
    against the state in ``/var/lib/shirudo/bpm/upatch-tree/state.json``.
    A node that has applied no operation of the tree is refused a

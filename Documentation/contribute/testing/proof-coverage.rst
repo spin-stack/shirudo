@@ -738,9 +738,11 @@ Package tree
    * - ``bpm-tree-follows``
      - ``tree_publication_follows()``, ``tree_publication_expected()``,
        ``tree_publication_accepts()``, ``tree_node_valid()``,
-       ``tree_segment_precedes()``, ``tree_walk_within()``
-     - Every sequence number and generation; strings up to 2 bytes, and
-       for a node's name up to one byte longer than its 68 hex digits.
+       ``tree_publication_names()``, ``tree_segment_precedes()``,
+       ``tree_walk_within()``
+     - Every sequence number and generation; strings up to 2 bytes;
+       every TPM name of 34 bytes and every string up to one byte longer
+       than its 68 hex digits.
      - Refuses exactly a publication of another tree, of an earlier
        generation unless the same manifest, naming another parent when
        the next generation, or with its head before the node's cursor;
@@ -749,7 +751,9 @@ Package tree
        tree accepts exactly a publication of it, and one that names
        none accepts any. A publication accepts nodes from exactly the
        trees it lists, of up to two. A node is named by exactly 68
-       lowercase hex digits that start ``000b``. A step of the walk accepts
+       lowercase hex digits that start ``000b``, and a publication is
+       for exactly the node whose TPM name it holds, one without a name
+       for none. A step of the walk accepts
        exactly the segment the successor names, of its tree, ending at
        its base, starting before it and of a lower generation. The walk
        is allowed exactly
@@ -778,7 +782,9 @@ Package tree
        so neither a join through a snapshot is covered nor a sync after
        one, whose prefix check alone holds a segment that starts below
        the join. A publication accepts nodes from up
-       to two trees, or holds a count no publication may. Names have one
+       to two trees, or holds a count no publication may. It is for any
+       node or for none, under a subscription bound to the node or not,
+       and the TPM gives this node's name or fails. Names have one
        byte, and the previous root and the history roots the outcomes
        record holds at the cursor and at any other seq have 32 symbolic
        bytes each. The publication's history root also has 32 symbolic
@@ -792,7 +798,9 @@ Package tree
        nothing is written after a failure or a refusal, every expected
        write happens when nothing fails, and sync refuses exactly what
        the model refuses, a publication of another tree than the
-       subscription names included. Sync checks a signature on its
+       subscription names, and one for another node or for none under
+       ``node_bound``, included. It asks the TPM only about a publication
+       that names a node. Sync checks a signature on its
        first fetch alone, of the tag, and fetches every later
        publication by a digest. The harness also checks that
        per-upatch status is updated before the cursor commits a matched
@@ -2089,12 +2097,12 @@ Package tree
        cursor is a theorem, not a branch of the model. A leave drops the
        five files at once and bounds this boot's ``tree_op`` records,
        with no sync between its measurement and its rename; the refusals
-       of a publication of another tree than the subscription names and
-       of one from before a leave are left out, because they only refuse
-       more. A join through a snapshot is left out, with the syncs of a
-       node after one, whose history in the outcomes record starts at
-       the snapshot's seq, and with the state a leave writes for such a
-       join
+       of a publication of another tree than the subscription names, of
+       one for another node and of one from before a leave are left out,
+       because they only refuse more. A join through a snapshot is left
+       out, with the syncs of a node after one, whose history in the
+       outcomes record starts at the snapshot's seq, and with the state
+       a leave writes for such a join
      - CBMC, all run in CI: ``bpm-tree-follows`` for
        ``tree_publication_follows()`` and for ``tree_segment_precedes()``
        against ``Precedes``; ``bpm-tree-sync-model`` and its

@@ -835,6 +835,12 @@ about each phase.
      - The publication is of another tree than the ``tree_id`` of
        ``upatch-tree.conf`` names (``EINVAL``). A line before it names
        both trees. Nothing is recorded or applied.
+   * - ``tree_node``
+     - The publication is for another node than the target, or names no
+       node while ``upatch-tree.conf`` has ``node_bound = yes``
+       (``EPERM``), or it names one and the name of the target's
+       attestation key cannot be read from the TPM. A line before it
+       names the tree and the nodes. Nothing is recorded or applied.
    * - ``assignment_identity``
      - The subscription names a tree service and the name of the
        target's attestation key cannot be read from the TPM, or
@@ -860,13 +866,14 @@ about each phase.
    * - ``leave_check``
      - The node is told to follow another tree and cannot join it: its
        publication cannot be fetched or does not verify, is of another
-       tree than the one named (``EINVAL``), does not list the node's
-       tree in ``accepts`` when a tree service named it (``EPERM``), is
-       older than the node left that tree at (``ERANGE``), names a
-       snapshot that cannot be fetched or is not the one named, or
-       cannot without one be walked back to its first operation. A
-       line before it names both trees. The node stays on its tree and
-       nothing is unloaded.
+       tree than the one named (``EINVAL``), is refused for the node it
+       names or does not name, as under ``tree_node`` (``EPERM``), does
+       not list the node's tree in ``accepts`` when a tree service named
+       it (``EPERM``), is older than the node left that tree at
+       (``ERANGE``), names a snapshot that cannot be fetched or is not
+       the one named, or cannot without one be walked back to its first
+       operation. A line before it names both trees. The node stays on
+       its tree and nothing is unloaded.
    * - ``leave_pending``
      - An operation a sync left in flight on the tree the node is to
        leave cannot be reconciled with the tree eventlog

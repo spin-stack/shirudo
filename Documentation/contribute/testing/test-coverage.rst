@@ -1258,7 +1258,14 @@ unit tests offline with the pinned Rust toolchain.
        package keeps the operations of the open segment and those of a
        tree without any, and is refused without a tree and with an
        option of a package. A merged tree takes no name from its sources
-       and keeps its own.
+       and keeps its own. On two software TPMs, a source and its clone,
+       ``helper/test-tree-node`` runs a dry sync: each takes the
+       publication for itself and refuses the other's under
+       ``tree_node``, and under ``leave_check`` for the tree it is to
+       leave for; a publication for no node is refused with ``node_bound
+       = yes`` alone, any value but ``yes`` and ``no`` fails under
+       ``tree_config``, and the TPM is asked only about a publication
+       that names a node.
    * - ``t7100-bpm-tree-unpublished``
      - A tree with nothing at the tag syncs with nothing to apply and
        records no state.

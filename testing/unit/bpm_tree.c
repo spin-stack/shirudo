@@ -18,9 +18,10 @@
 #define DIGEST "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 #define SEALED "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 #define ROOT "0123456789abcdef0123456789abcdef0123456789ABCDEF0123456789abcdef"
-/* The TPM name of an attestation key. */
+/* TPM names of two attestation keys. */
 #define NAME_TAIL "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"
 #define NODE "000bee" NAME_TAIL
+#define OTHER_NODE "000bef" NAME_TAIL
 
 static void set(char *dst, size_t cap, const char *src)
 {
@@ -226,6 +227,20 @@ static void publication_refuses_malformed_node(void)
 	EXPECT_FALSE(tree_node_valid(""));
 	EXPECT_FALSE(tree_node_valid("000be" NAME_TAIL));
 	EXPECT_FALSE(tree_node_valid(NODE "0"));
+}
+
+/* Which node a publication is for: one attestation key's, or no node's. */
+static void publication_names_one_node(void)
+{
+	struct tree_publication pub = {};
+	__u8 ak_name[TPM_NAME_LEN], other[TPM_NAME_LEN];
+
+	ASSERT_EQ(hex_decode(NODE, ak_name, sizeof(ak_name)), 0);
+	ASSERT_EQ(hex_decode(OTHER_NODE, other, sizeof(other)), 0);
+	EXPECT_FALSE(tree_publication_names(&pub, ak_name));
+	set(pub.node, sizeof(pub.node), NODE);
+	EXPECT_TRUE(tree_publication_names(&pub, ak_name));
+	EXPECT_FALSE(tree_publication_names(&pub, other));
 }
 
 /* What the publisher writes, the node reads back to the same digest. */
@@ -1108,6 +1123,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(accepted_trees_read_back),
 	UNIT_CASE(publication_writes_its_node),
 	UNIT_CASE(publication_refuses_malformed_node),
+	UNIT_CASE(publication_names_one_node),
 	UNIT_CASE(segment_asks_for_a_walk),
 	UNIT_CASE(segment_precedes_its_successor),
 	UNIT_CASE(walk_stays_within_its_limit),
