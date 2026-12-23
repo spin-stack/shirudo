@@ -7,6 +7,11 @@
 # result and publish it. The sync-upstream skill says what to review
 # between the steps.
 #
+#   sync.sh regenerate  after a pull request into a patch/* branch: rebuild
+#                       spinbox from GitHub's main and patch/* and publish it;
+#                       after it, origin/resolve/<branch> for a pull request
+#                       that supplied its conflict's resolution there
+#
 #   sync.sh status    what upstream brings, and how far the sync is
 #   sync.sh rebase    rebase the branches, as sync/<area>, and stack them
 #   sync.sh check     shirudo-ci's jobs here, the CI suite on GitHub
@@ -17,6 +22,9 @@
 # what upstream has gained since; check and publish stay on the commit it
 # took. Nothing but sync/spinbox reaches GitHub before publish, and publish
 # refuses a stack that check did not pass.
+#
+# regenerate needs none of the others and moves spinbox alone. spinbox takes
+# commits in no other way: what is not on main or a patch/* branch is lost.
 #
 # It works in a clone of its own, SPIN_SYNC_DIR (~/.cache/spin-sync), and
 # never in a checkout: the clone also keeps rerere's resolutions from one
@@ -225,21 +233,53 @@ suite_run() {
 		--json databaseId --jq '.[0].databaseId // empty'
 }
 
+# Whether commit $1 is main $2 with every branch of the patch namespace $3
+# merged on it in turn, as they are, and nothing else.
+is_stack_of() {
+	want=$(for p in $patches; do git rev-parse "$3/$p"; done)
+	have=$(git rev-list --reverse --first-parent \
+		--format='%P -' --no-commit-header "$2..$1" | cut -d' ' -f2)
+	[ "$want" = "$have" ]
+}
+
 # Sets top to the stack, and fails unless it is the upstream commit and
 # every sync/<area> as they are.
 is_stacked() {
 	top=$(git rev-parse -q --verify refs/heads/spinbox) || return 1
-	want=$(for p in $patches; do git rev-parse "sync/$p"; done)
-	have=$(git rev-list --reverse --merges --first-parent \
-		--format=%P --no-commit-header "refs/sync/upstream..$top" |
-		cut -d' ' -f2)
-	[ "$want" = "$have" ]
+	is_stack_of "$top" refs/sync/upstream sync
 }
 
 stacked() {
 	! stopped || die "a conflict is still open in $PWD: finish it first"
 	is_stacked ||
 		die "the stack does not hold every sync/<area> as it is: run sync.sh rebase"
+}
+
+cmd_regenerate() {
+	fetch
+	! stopped || die "a conflict is still open in $PWD: finish it first"
+	if is_stack_of origin/spinbox origin/main origin/patch; then
+		echo "spinbox is already main and every patch/*: $(git rev-parse origin/spinbox)"
+		return 0
+	fi
+	# shellcheck disable=SC2086
+	stray=$(git log --no-merges --format='  %h %s' origin/main..origin/spinbox \
+		--not $(for p in $patches; do echo "origin/patch/$p"; done))
+	[ -z "$stray" ] || echo "dropped, as no patch/* branch holds them:
+$stray"
+
+	# The published merges teach rerere their resolutions, as in rebase.
+	# shellcheck disable=SC2046
+	sh "$here/stack.sh" origin/main "$@" \
+		$(git rev-list --merges --first-parent origin/main..origin/spinbox) ||
+		die "the stack conflicts in $PWD. Keep the two branches' edits apart, in a pull request to one of them, or name the resolution of the one that merged, origin/resolve/<branch>. First git merge --abort there"
+	top=$(git rev-parse refs/heads/spinbox)
+	is_stack_of "$top" origin/main origin/patch ||
+		die "$top is not main and every patch/*: nothing was published"
+	git push -q "--force-with-lease=spinbox:$(git rev-parse origin/spinbox)" \
+		origin "$top:refs/heads/spinbox" ||
+		die "GitHub took nothing. \"stale info\" is a spinbox that moved since: run this again"
+	echo "published: spinbox is $top"
 }
 
 cmd_publish() {
@@ -265,9 +305,13 @@ cmd_publish() {
 }
 
 case ${1:-} in
-status | rebase | check | publish) "cmd_$1" ;;
+regenerate | status | rebase | check | publish)
+	cmd=$1
+	shift
+	"cmd_$cmd" "$@"
+	;;
 *)
-	echo "usage: sync.sh status|rebase|check|publish" >&2
+	echo "usage: sync.sh regenerate|status|rebase|check|publish" >&2
 	exit 2
 	;;
 esac

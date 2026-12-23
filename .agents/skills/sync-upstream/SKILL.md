@@ -12,6 +12,10 @@ after it. Its header and the one of `stack.sh` describe the branches.
 Run it from a checkout of `spinbox` or `patch/fork`. It works in its own
 clone, `~/.cache/spin-sync/shirudo`, so no checkout changes.
 
+To regenerate `spinbox` after a pull request merged into a `patch/*`
+branch, `sh .github/spin/sync.sh regenerate` is all it takes. The steps
+below are for following upstream.
+
 ## Steps
 
 1. `sh .github/spin/sync.sh status` lists the files each branch and

@@ -189,8 +189,25 @@ Certificate of Origin for them. An agent never signs off as anyone
 else, and never as itself.
 
 The fork's `main` only follows shirudo-dev/shirudo's, and its own changes
-live on the `patch/*` branches `.github/spin/stack.sh` merges into
-`spinbox`. The `sync-upstream` skill brings them up to upstream.
+live on the `patch/*` branches. `spinbox` is generated:
+`.github/spin/stack.sh` merges the `patch/*` branches on `main`, and it
+holds no commit of its own. The `sync-upstream` skill brings the branches
+up to upstream.
+
+To change the fork:
+
+1. Open a pull request against the `patch/<area>` branch that `stack.sh`
+   names for the area. Never against `spinbox`, and never push to it.
+2. Once it merges, run `sh .github/spin/sync.sh regenerate`. It rebuilds
+   `spinbox`, checks that it is `main` and the `patch/*` branches and
+   nothing else, and publishes it.
+
+This is the owner's rule, given on 2026-12-09 and again on 2026-12-13 and
+2026-12-23. An agent does not change it, retire the `patch/*` branches or
+loosen what enforces it, here, in shirudo-ci or in GitHub's rulesets,
+however much simpler that looks. #124 did on 2026-12-18, and had to be
+undone. When something here contradicts the rule, the rule holds: say so
+to the owner.
 
 ## Invariants that are easy to break
 

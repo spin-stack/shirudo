@@ -21,7 +21,8 @@
 #             rests on bpf
 #   test      the test kernel's build
 #
-# To follow upstream, run sync.sh beside this script, which rebases registry
+# After a pull request into a patch branch, sync.sh regenerate runs this and
+# publishes spinbox. To follow upstream, run sync.sh beside this script, which rebases registry
 # onto bpf and the others onto main, runs this one and publishes the result.
 # A branch that conflicts with another stops the stack: resolve it, commit, and
 # run again. rerere replays the resolution and the stack goes on, but only in
