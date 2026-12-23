@@ -1,0 +1,1 @@
+{"schema":1,"tree_id":"moved","generation":2,"parent_manifest_digest":"sha256:d1a131e345e29aa6c2e01cb7edb6e8797804d87a0140f7372e9a0ca93fa62320","accepts":["fleet-base","fleet-canary"],"node":"000bee0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd","base":{"seq":0},"operations":[],"head":{"seq":0}}

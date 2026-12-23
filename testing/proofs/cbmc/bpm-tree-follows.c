@@ -13,13 +13,14 @@
  * which accepts exactly a publication of the tree the subscription names,
  * and any when it names none. And tree_publication_accepts(), which
  * finds exactly a tree the publication lists among the up to two it
- * accepts nodes from. And tree_segment_precedes(), one
- * step of that walk, which accepts exactly the segment the successor
- * names, of its tree, ending at its base, starting before it and of a
- * lower generation. And
- * tree_walk_within(), the limit of that walk, which allows exactly
- * TREE_MAX_JOIN_OPS operations back from 0 and TREE_MAX_WALK_OPS from any
- * other cursor. Strings are of up to two bytes.
+ * accepts nodes from. And tree_node_valid(), which takes exactly the 68
+ * lowercase hex digits of a SHA-256 TPM name. And
+ * tree_segment_precedes(), one step of that walk, which accepts exactly
+ * the segment the successor names, of its tree, ending at its base,
+ * starting before it and of a lower generation. And tree_walk_within(),
+ * the limit of that walk, which allows exactly TREE_MAX_JOIN_OPS
+ * operations back from 0 and TREE_MAX_WALK_OPS from any other cursor.
+ * Strings are of up to two bytes, but for the name.
  */
 
 #include <stdbool.h>
@@ -105,6 +106,25 @@ static void accepts_a_listed_tree(void)
 			 "exactly a tree the publication lists");
 }
 
+/* One byte longer than a name, for a string that runs past one. */
+static void is_a_tpm_name(void)
+{
+	char node[2 * TPM_NAME_LEN + 2];
+	bool digits = true;
+
+	node[2 * TPM_NAME_LEN + 1] = '\0';
+	for (int i = 0; i < 2 * TPM_NAME_LEN; i++) {
+		if (!((node[i] >= '0' && node[i] <= '9') ||
+		      (node[i] >= 'a' && node[i] <= 'f')))
+			digits = false;
+	}
+	__CPROVER_assert(tree_node_valid(node) ==
+			 (digits && node[0] == '0' && node[1] == '0' &&
+			  node[2] == '0' && node[3] == 'b' &&
+			  !node[2 * TPM_NAME_LEN]),
+			 "exactly 000b and 64 lowercase hex digits");
+}
+
 static void precedes_the_successor(void)
 {
 	struct tree_publication pred, succ;
@@ -152,6 +172,7 @@ void harness(void)
 	follows_the_state();
 	is_of_the_expected_tree();
 	accepts_a_listed_tree();
+	is_a_tpm_name();
 	precedes_the_successor();
 	walks_within_the_limit();
 }

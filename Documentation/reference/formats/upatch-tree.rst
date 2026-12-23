@@ -241,7 +241,8 @@ One JSON object per generation, a segment or a head. Every append writes
 two: the open segment's next generation, which holds the segment's
 operations so far, and the head after it, which holds none and is the
 one it signs. ``bpm tree create`` signs a first one that holds none, at
-``seq`` 0, and no head.
+``seq`` 0, and no head, and so does an append with ``--node`` alone
+while the tree has no operation.
 
 .. code-block:: text
 
@@ -250,6 +251,7 @@ one it signs. ``bpm tree create`` signs a first one that holds none, at
     "generation": <n>,
     "parent_manifest_digest": "sha256:<hex>",
     "accepts": ["<tree-id>", ...],
+    "node": "<ak-name>",
     "merge": {"sources": [{"tree_id": "<tree-id>",
                            "endpoint": "oci://<registry>/<repository>",
                            "seq": <n>,
@@ -292,6 +294,15 @@ one it signs. ``bpm tree create`` signs a first one that holds none, at
        that a tree service tells to follow this tree leaves the tree it
        follows only when that tree is in the list, see `Leaving a
        tree`_.
+   * - ``node``
+     - Optional, and absent for a tree of any node. The one node the
+       publication is for: the TPM name of its attestation key, 68
+       lowercase hex digits of which the first four are ``000b``, the
+       algorithm identifier of SHA-256. A publication with any other
+       string is refused. ``--node`` of ``bpm tree create`` and ``bpm
+       tree append`` writes it, and every later generation carries it
+       until another ``--node``. A merged tree takes none from its
+       sources.
    * - ``merge``
      - Optional: the trees a merged tree takes its operations from, see
        `Merged trees`_. The CMS signature covers it and the target never
@@ -334,11 +345,11 @@ Head
 the publication ``<reference>`` names, without operations, at the
 ``seq`` where the open segment ends. It names that segment in both
 ``base.segment_manifest_digest`` and ``parent_manifest_digest``, carries
-the history root there and the segment's ``accepts`` and ``merge``, and
-names no snapshot. The snapshot is the open segment's: a seal writes the
-tree's snapshot where the sealed segment ends, every operation still in
-effect there, and the segment it starts names it in ``base.snapshot``,
-as each later generation of that segment does. An append that seals no
+the history root there and the segment's ``accepts``, ``node`` and
+``merge``, and names no snapshot. The snapshot is the open segment's: a
+seal writes the tree's snapshot where the sealed segment ends, every
+operation still in effect there, and the segment it starts names it in
+``base.snapshot``, as each later generation of that segment does. An append that seals no
 segment writes no snapshot.
 
 A node at the head's ``seq`` has nothing to apply. One behind it walks

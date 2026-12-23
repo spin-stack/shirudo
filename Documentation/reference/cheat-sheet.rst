@@ -260,6 +260,13 @@ Retract them on another tree reference with :doc:`bpm tree append
 
    operator$ shirudo bpm tree append <package> oci://quay.io/example/tree --tree-id <canary-tree-id> --keys-dir ~/shirudo-keys --reference canary --op delete
 
+Name the one target a tree is for, by the name of its attestation key,
+with :doc:`bpm tree append <cli/bpm-tree-append>`:
+
+.. code-block:: console
+
+   operator$ shirudo bpm tree append oci://quay.io/example/tree --tree-id <tree-id> --node <ak-name> --keys-dir ~/shirudo-keys
+
 Publish a merged tree that takes its operations from two trees, and
 bring it up to date after an append to either, with :doc:`bpm tree
 create <cli/bpm-tree-create>` and :doc:`bpm tree merge

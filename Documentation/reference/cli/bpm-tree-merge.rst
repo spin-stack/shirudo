@@ -29,8 +29,9 @@ the union of what its sources hold, writes the next generation of its
 open segment and the signed head after it, as an append does, and prints
 ``oci://<registry>/<repository>:<reference> <digest>``. When the tree
 already holds the union, the run publishes no generation, prints no line
-and exits 0. :doc:`/reference/formats/upatch-tree` has the keys it
-writes.
+and exits 0. The tree keeps the ``node`` that ``tree create`` or ``tree
+append`` named in it, and takes none from a source.
+:doc:`/reference/formats/upatch-tree` has the keys it writes.
 
 The run reads the sources from the ``merge`` key of the tree's own
 publication, and each source with the certificate of the merged tree. Of

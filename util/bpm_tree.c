@@ -441,6 +441,8 @@ static int tree_read(const char *body, size_t len,
 			  ARRAY_SIZE(head) },
 			{ "accepts", JSON_T_ARRAY, &accepts_sink, 0, 0, value,
 			  ARRAY_SIZE(value) },
+			{ "node", JSON_T_STRING, out->node, sizeof(out->node), 0,
+			  NULL, 0 },
 		};
 		struct json_field snapshot_root[] = {
 			{ "schema", JSON_T_INT, &schema, 0, 0, NULL, 0 },
@@ -471,6 +473,9 @@ static int tree_read(const char *body, size_t len,
 			if (!ret && base[3].seen &&
 			    (!link[0].seen || !link[1].seen ||
 			     !out->snapshot_manifest_digest[0]))
+				ret = -EINVAL;
+			/* Nor is a node by "", which would name none. */
+			if (!ret && root[8].seen && !tree_node_valid(out->node))
 				ret = -EINVAL;
 		}
 	}
@@ -834,10 +839,9 @@ static int tree_emit_finish(struct json_emit *e, int ret, char **out,
 /*
  * Serialise a publication in the field order every publisher has used:
  * schema, tree_id, generation, parent_manifest_digest (when any), accepts
- * (when any), base with its segment keys and snapshot (when any),
- * operations, head.
- * The bound covers
- * the published form; the emitter grows past it only for keys extra adds.
+ * (when any), node (when any), base with its segment keys and snapshot
+ * (when any), operations, head. The bound covers the published form; the
+ * emitter grows past it only for keys extra adds.
  */
 int tree_emit_publication(const struct tree_publication *pub,
 			  const struct tree_emit_extra *extra,
@@ -864,6 +868,8 @@ int tree_emit_publication(const struct tree_publication *pub,
 			json_str_value(&e, pub->accepts[i]);
 		json_arr_close(&e);
 	}
+	if (pub->node[0])
+		json_kv_string(&e, "node", pub->node);
 	if (extra && extra->publication)
 		ret = extra->publication(&e, extra->ctx);
 	json_obj_open_key(&e, "base");
@@ -1007,6 +1013,14 @@ bool tree_publication_accepts(const struct tree_publication *pub,
 			return true;
 	}
 	return false;
+}
+
+bool tree_node_valid(const char *node)
+{
+	/* A TPM name starts with its hash algorithm, 000b for SHA-256. */
+	return str_has_prefix(node, "000b") &&
+	       hex_is_lower(node, 2 * TPM_NAME_LEN) &&
+	       !node[2 * TPM_NAME_LEN];
 }
 
 int tree_publication_check(const struct tree_publication *pub)

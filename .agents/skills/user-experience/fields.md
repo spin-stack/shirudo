@@ -82,7 +82,7 @@ last column, never aligned with the names here.
 | Root the next boot selects | `Next boot root hash:` | | `next_boot_root_hash` | `image status`, `status` | |
 | Whether an activation waits for the next boot | `Activation pending:` | | `activation_pending` | `image status`, `status` | |
 | Time of this boot's init | `Initialized:` | | `initialized` | `status` | |
-| Attestation key's TPM name | `AK name:` | | `ak_name` | `status`, attest evidence | |
+| Attestation key's TPM name | `AK name:` | | `ak_name` | `status`, attest evidence | `node` of a tree publication, which `--node` takes |
 | upatch tree state | `Tree ID:`, `Generation:`, `Last seq:`, `Projection root:` | | `tree_id`, `generation`, `last_seq`, `projection_root` | `status` | |
 | TPM resets so far | `Reset count:` | | `reset_count` | `image status`, `status` | |
 

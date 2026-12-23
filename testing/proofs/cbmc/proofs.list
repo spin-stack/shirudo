@@ -39,7 +39,7 @@ upatch-btf-int		--unwind 2 --unwindset btf_integer.0:65,value_of_bits.0:65
 upatch-rodata		--refine-arithmetic --object-bits 12 --max-field-sensitivity-array-size 32 --unwind 25 --unwindset memcpy.0:49,strlen.0:18,strcmp.0:18 LEN=6,8,24
 string-number-model	--unwind 6
 measured-fold-model	--unwind 7
-bpm-tree-follows	--unwind 4
+bpm-tree-follows	--unwind 4 --unwindset hex_is_lower.0:69,is_a_tpm_name.0:69
 bpm-tree-sync-model	--object-bits 11 --unwind 8 --unwindset memcmp.0:33,memneq_explicit.0:33,hex_encode.0:33,hex_decode.0:33,model_hash.0:33,model_history.0:33,want_outcome.0:33,want_outcome.1:33,same_history.0:33,any_node.0:33,run.0:33,same_digest.0:33,history_ok.0:33,want_write.0:33,want_write.1:33,strcmp.0:66,strlen.0:66,run.1:2,run.2:2,tree_walk_back.0:2,tree_join_find.0:2,join_find.0:2,tree_walk_forward.0:1 --max-field-sensitivity-array-size 257 --slice-formula LEN=0-1
 bpm-tree-sync-unpublished	--object-bits 11 --unwind 8 --unwindset memcmp.0:33,memneq_explicit.0:33,hex_encode.0:33,hex_decode.0:33,model_hash.0:33,model_history.0:33,want_outcome.0:33,want_outcome.1:33,same_history.0:33,any_node.0:33,run.0:33,same_digest.0:33,history_ok.0:33,want_write.0:33,want_write.1:33,strcmp.0:66,strlen.0:66,run.1:2,run.2:2,tree_walk_back.0:2,tree_join_find.0:2,join_find.0:2,tree_walk_forward.0:1 --max-field-sensitivity-array-size 257 --slice-formula LEN=0
 bpm-tree-sync-application	--object-bits 10 --unwind 8 --unwindset memcmp.0:33,memneq_explicit.0:33,hex_encode.0:33,hex_decode.0:33,model_hash.0:33,model_history.0:33,want_outcome.0:33,want_outcome.1:33,same_history.0:33,any_node.0:33,run.0:33,same_digest.0:33,history_ok.0:33,want_write.0:33,want_write.1:33,strcmp.0:66,strlen.0:66,run.1:2,run.2:2,tree_walk_back.0:2,tree_join_find.0:2,join_find.0:2,tree_walk_forward.0:1 --max-field-sensitivity-array-size 257 --slice-formula LEN=2
@@ -168,7 +168,7 @@ bpm-beefile-members	--unwind 11 LEN=0-6
 bpm-beefile-fixes	--unwind 5 --unwindset strchr.0:67 LEN=0-2
 bpm-index-writer	--unwind 26 --unwindset strlen.0:64,strnlen.0:64,memcpy.0:64,put_string_n.1:64 --max-field-sensitivity-array-size 512 LEN=0-3
 bpm-index-append	--object-bits 10 --unwind 26 --unwindset strlen.0:260,strcmp.0:64,strnlen.0:64,memcpy.0:64,put_string_n.1:64 --max-field-sensitivity-array-size 512 LEN=0-2
-bpm-tree-writer		--unwind 80 --max-field-sensitivity-array-size 512 LEN=0-5
+bpm-tree-writer		--unwind 80 --max-field-sensitivity-array-size 512 LEN=0-6
 conditions-verdict	--unwind 66
 conditions-rows		--object-bits 12 --max-field-sensitivity-array-size 192 --unwind 1 --unwindset vsnprintf.0:3,vsnprintf.1:67,memcpy.0:65,strnlen.0:65,strcmp.0:18,spells.0:65,harness.0:10,harness.1:10,conditions_print.0:10 LEN=0-10
 conditions-detail	--object-bits 12 --unwind 195 --unwindset vsnprintf.2:836 LEN=193,1024

@@ -737,9 +737,10 @@ Package tree
        nothing changed then.
    * - ``bpm-tree-follows``
      - ``tree_publication_follows()``, ``tree_publication_expected()``,
-       ``tree_publication_accepts()``, ``tree_segment_precedes()``,
-       ``tree_walk_within()``
-     - Every sequence number and generation; strings up to 2 bytes.
+       ``tree_publication_accepts()``, ``tree_node_valid()``,
+       ``tree_segment_precedes()``, ``tree_walk_within()``
+     - Every sequence number and generation; strings up to 2 bytes, and
+       for a node's name up to one byte longer than its 68 hex digits.
      - Refuses exactly a publication of another tree, of an earlier
        generation unless the same manifest, naming another parent when
        the next generation, or with its head before the node's cursor;
@@ -747,7 +748,8 @@ Package tree
        cursor, or past 0 without a state. A subscription that names a
        tree accepts exactly a publication of it, and one that names
        none accepts any. A publication accepts nodes from exactly the
-       trees it lists, of up to two. A step of the walk accepts
+       trees it lists, of up to two. A node is named by exactly 68
+       lowercase hex digits that start ``000b``. A step of the walk accepts
        exactly the segment the successor names, of its tree, ending at
        its base, starting before it and of a lower generation. The walk
        is allowed exactly
@@ -995,14 +997,14 @@ Package tree
    * - ``bpm-tree-writer``
      - ``tree_emit_publication()``, against ``tree_parse()`` and
        ``tree_publication_check()``
-     - Six fixed publications without operations: the first of a tree,
-       one that accepts nodes from two trees, the last generation and
-       sequence number, one past each, and one without a tree ID.
-     - Tree, generation, parent, accepted trees, base and head read back
-       as written;
-       the target reads up to generation and sequence number
-       2\ :sup:`63` - 2 and refuses the three ``bpm tree append`` does
-       not write. The first is what ``bpm tree create`` signs.
+     - Seven fixed publications without operations: the first of a tree,
+       one that accepts nodes from two trees, one for a node, the last
+       generation and sequence number, one past each, and one without a
+       tree ID.
+     - Tree, generation, parent, accepted trees, node, base and head read
+       back as written; the target reads up to generation and sequence
+       number 2\ :sup:`63` - 2 and refuses the three ``bpm tree append``
+       does not write. The first is what ``bpm tree create`` signs.
 
 .. _cbmc-coverage-attestation:
 
