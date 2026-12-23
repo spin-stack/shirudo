@@ -250,7 +250,7 @@ TPM
        intermediate in the bundle counts as a trust anchor.
      - ``shirudo attest challenge``.
    * - NV writer
-     - ECDSA on NIST P-256 with SHA-256; an owner-hierarchy primary
+     - ECDSA on NIST P-384 with SHA-256; an owner-hierarchy primary
        whose unique field's ``x`` is a 32-byte random seed drawn at each
        boot.
      - Signs, inside the TPM, the SHA-256 of the session nonce, a zero

@@ -35,7 +35,7 @@ the keys`_ shows which command uses which.
        key :term:`revocations <revocation>`. Clears at every TPM reset and
        TPM restart.
    * - :term:`NV writer key`
-     - ECC NIST P-256 primary key, owner hierarchy
+     - ECC NIST P-384 primary key, owner hierarchy
      - Authorizes each extension of the register. A new key every
        host boot.
    * - :term:`Attestation key <attestation key>`
@@ -747,7 +747,7 @@ these.
 - A TPM restart without a reboot stops shirudo's commands until the
   next reboot, and a resume leaves a pending config activation pending
   until then (Table 2).
-- The algorithms are classical: ECDSA P-384 for the AK, ECDSA P-256
+- The algorithms are classical: ECDSA P-384 for the AK and
   for the writer key, P-384 or RSA 2048 for the EK. Version 185 of the TPM 2.0
   library specification adds ML-DSA and ML-KEM, but shirudo does not
   yet use them. See :doc:`pqc`.

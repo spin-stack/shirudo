@@ -148,8 +148,8 @@ Options
      - ``9=<value>`` or ``11=<value>``
      - PCR values the register was bound under. Give both.
    * - ``--writer-public``
-     - ``<point>``, 128 hex characters
-     - The init record's writer key, its 64-byte P-256 point. Required
+     - ``<point>``, 192 hex characters
+     - The init record's writer key, its 96-byte P-384 point. Required
        with ``--bind-pcr``.
 
 Exit status

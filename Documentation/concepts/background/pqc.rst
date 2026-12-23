@@ -212,7 +212,7 @@ What stays classical
   endorsement key shirudo accepts is P-384 or RSA-2048, credential
   activation uses ECDH on P-384 with AES-256-CFB and HMAC-SHA-384 or
   RSA-OAEP with AES-128-CFB and HMAC-SHA256, and the NV writer
-  key, created at each boot, is ECDSA P-256. TPM evidence and the
+  key, created at each boot, is ECDSA P-384 with SHA-256. TPM evidence and the
   register's write authorization rest on
   classical assumptions.
 - TLS server authentication. Registries and collectors present WebPKI

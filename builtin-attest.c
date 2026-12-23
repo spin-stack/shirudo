@@ -207,7 +207,7 @@ static const struct opt_spec predict_opts[] = {
 	[PREDICT_JSON] = { "--json", 0, 0, NULL,
 		"print one JSON document" },
 	[PREDICT_WRITER_PUBLIC] = { "--writer-public", 0, 0, "<hex>",
-		"init record's 64-byte P-256 point (with --bind-pcr)" },
+		"init record's 96-byte P-384 point (with --bind-pcr)" },
 };
 
 static const struct help_section attest_help_sections[] = {
@@ -502,7 +502,7 @@ static int predict_parse(struct predict *pr, int argc, const char **argv,
 		case PREDICT_WRITER_PUBLIC:
 			if (hex_decode(p.value, pr->writer_public,
 				       sizeof(pr->writer_public))) {
-				opt_usage(&p, "invalid P-256 --writer-public");
+				opt_usage(&p, "invalid P-384 --writer-public");
 				return EXIT_USAGE;
 			}
 			pr->have_writer = true;

@@ -168,11 +168,11 @@ void tpm_writer_public(const __u8 point[TPM_NV_WRITER_BYTES],
 	put_be16(out + 10, TPM_ALG_NULL);	/* symmetric.algorithm */
 	put_be16(out + 12, TPM_ALG_ECDSA);	/* scheme.scheme */
 	put_be16(out + 14, TPM_ALG_SHA256);	/* scheme hash */
-	put_be16(out + 16, TPM_ECC_NIST_P256);	/* curveID */
+	put_be16(out + 16, TPM_ECC_NIST_P384);	/* curveID */
 	put_be16(out + 18, TPM_ALG_NULL);	/* kdf.scheme */
-	tpm_put2b(out + 20, point, TPM_P256_BYTES);
-	tpm_put2b(out + 22 + TPM_P256_BYTES, point + TPM_P256_BYTES,
-		  TPM_P256_BYTES);
+	tpm_put2b(out + 20, point, TPM_P384_BYTES);
+	tpm_put2b(out + 22 + TPM_P384_BYTES, point + TPM_P384_BYTES,
+		  TPM_P384_BYTES);
 }
 
 bool tpm_writer_public_set(const __u8 point[TPM_NV_WRITER_BYTES])

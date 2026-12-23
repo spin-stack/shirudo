@@ -215,8 +215,8 @@ Fields of an init record
        (``000b`` and a SHA-256).
    * - ``nv_writer_public``
      - string
-     - The NV writer key's P-256 point, ``x`` then ``y``, each 32
-       bytes big-endian: 128 hex digits.
+     - The NV writer key's P-384 point, ``x`` then ``y``, each 48
+       bytes big-endian: 192 hex digits.
    * - ``anchor``
      - string
      - ``nvpcr-init:shirudo:0x1818e00:<nv_name>``
