@@ -252,7 +252,7 @@ it.
       :doc:`/concepts/background/tpm`.
 
    NV writer key
-      An ECDSA P-256 key that ``init`` creates inside the TPM at every boot,
+      An ECDSA P-384 key that ``init`` creates inside the TPM at every boot,
       and whose signature the measurement register's write policy
       requires for every extend. The identity map holds its public part
       and the input that recreates it, and each command recreates the key

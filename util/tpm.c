@@ -860,7 +860,7 @@ static int tpm_writer_primary(struct tpm *t,
 	p->parameters.eccDetail.symmetric.algorithm = TPM2_ALG_NULL;
 	p->parameters.eccDetail.scheme.scheme = TPM2_ALG_ECDSA;
 	p->parameters.eccDetail.scheme.details.ecdsa.hashAlg = TPM2_ALG_SHA256;
-	p->parameters.eccDetail.curveID = TPM2_ECC_NIST_P256;
+	p->parameters.eccDetail.curveID = TPM2_ECC_NIST_P384;
 	p->parameters.eccDetail.kdf.scheme = TPM2_ALG_NULL;
 	p->unique.ecc.x.size = TPM_DIGEST_LEN;
 	memcpy(p->unique.ecc.x.buffer, seed, TPM_DIGEST_LEN);
@@ -892,15 +892,15 @@ static int tpm_writer_primary(struct tpm *t,
 	    p->parameters.eccDetail.symmetric.algorithm != TPM2_ALG_NULL ||
 	    p->parameters.eccDetail.scheme.scheme != TPM2_ALG_ECDSA ||
 	    p->parameters.eccDetail.scheme.details.ecdsa.hashAlg != TPM2_ALG_SHA256 ||
-	    p->parameters.eccDetail.curveID != TPM2_ECC_NIST_P256 ||
+	    p->parameters.eccDetail.curveID != TPM2_ECC_NIST_P384 ||
 	    p->parameters.eccDetail.kdf.scheme != TPM2_ALG_NULL ||
-	    p->unique.ecc.x.size != TPM_P256_BYTES ||
-	    p->unique.ecc.y.size != TPM_P256_BYTES) {
+	    p->unique.ecc.x.size != TPM_P384_BYTES ||
+	    p->unique.ecc.y.size != TPM_P384_BYTES) {
 		err = -EPROTO;
 		goto out;
 	}
-	memcpy(public, p->unique.ecc.x.buffer, TPM_P256_BYTES);
-	memcpy(public + TPM_P256_BYTES, p->unique.ecc.y.buffer, TPM_P256_BYTES);
+	memcpy(public, p->unique.ecc.x.buffer, TPM_P384_BYTES);
+	memcpy(public + TPM_P384_BYTES, p->unique.ecc.y.buffer, TPM_P384_BYTES);
 	if (expected && memcmp(public, expected, TPM_NV_WRITER_BYTES)) {
 		err = -EKEYREJECTED;
 		goto out;
@@ -981,13 +981,13 @@ int tpm_writer_sign(struct tpm *t, ESYS_TR key,
 	}
 	ecdsa = &signature->signature.ecdsa;
 	if (ecdsa->hash != TPM2_ALG_SHA256 ||
-	    ecdsa->signatureR.size != TPM_P256_BYTES ||
-	    ecdsa->signatureS.size != TPM_P256_BYTES) {
+	    ecdsa->signatureR.size != TPM_P384_BYTES ||
+	    ecdsa->signatureS.size != TPM_P384_BYTES) {
 		err = -EPROTO;
 		goto out;
 	}
-	memcpy(out, ecdsa->signatureR.buffer, TPM_P256_BYTES);
-	memcpy(out + TPM_P256_BYTES, ecdsa->signatureS.buffer, TPM_P256_BYTES);
+	memcpy(out, ecdsa->signatureR.buffer, TPM_P384_BYTES);
+	memcpy(out + TPM_P384_BYTES, ecdsa->signatureS.buffer, TPM_P384_BYTES);
 out:
 	Esys_Free(signature);
 	return err;
@@ -1005,11 +1005,11 @@ TSS2_RC tpm_writer_authorize(struct tpm *t, ESYS_TR key, ESYS_TR session,
 	TSS2_RC ret;
 
 	ecdsa->hash = TPM2_ALG_SHA256;
-	ecdsa->signatureR.size = TPM_P256_BYTES;
-	memcpy(ecdsa->signatureR.buffer, signature, TPM_P256_BYTES);
-	ecdsa->signatureS.size = TPM_P256_BYTES;
-	memcpy(ecdsa->signatureS.buffer, signature + TPM_P256_BYTES,
-	       TPM_P256_BYTES);
+	ecdsa->signatureR.size = TPM_P384_BYTES;
+	memcpy(ecdsa->signatureR.buffer, signature, TPM_P384_BYTES);
+	ecdsa->signatureS.size = TPM_P384_BYTES;
+	memcpy(ecdsa->signatureS.buffer, signature + TPM_P384_BYTES,
+	       TPM_P384_BYTES);
 	memcpy(ref.buffer, TPM_NV_POLICY_REF, ref.size);
 	ret = Esys_PolicySigned(t->esys, key, session, ESYS_TR_NONE,
 				ESYS_TR_NONE, ESYS_TR_NONE, &authorization->nonce,

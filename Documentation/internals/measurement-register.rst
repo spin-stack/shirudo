@@ -96,13 +96,13 @@ on one index in one session.
 NV writer
 ~~~~~~~~~
 
-The writer is an ECDSA SHA-256 primary key on NIST P-256 in the owner
+The writer is an ECDSA SHA-256 primary key on NIST P-384 in the owner
 hierarchy with object attributes ``0x00040472``: ``fixedTPM``,
 ``fixedParent``, ``sensitiveDataOrigin``, ``userWithAuth``, ``noDA``
 and ``sign``.
 ``init`` creates it from 32 random bytes in the ``x`` coordinate of the
 ``unique`` field, and freezes those bytes and the resulting public
-point, 64 bytes of ``x`` then ``y``, in the identity map. Each later
+point, 96 bytes of ``x`` then ``y``, in the identity map. Each later
 command recreates the primary from the frozen input,
 compares the public key with the frozen one, has the TPM sign the
 authorization and flushes the key. The private key never leaves the TPM,
@@ -885,8 +885,8 @@ PCR 11 needs a measured boot.
     only the anchor in PCR 9 to tell an initrd binding from a later one.
 
 The evidence is classical.
-    TPMs sign with ECDSA P-384 and the writer with ECDSA P-256, while the
-    artifacts the evidence describes are signed with ML-DSA-87.
+    TPMs and the writer sign with ECDSA P-384, while the artifacts the
+    evidence describes are signed with ML-DSA-87.
 
 Related
 -------

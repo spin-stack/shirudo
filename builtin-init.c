@@ -736,7 +736,7 @@ static int identity_build(struct identity *id)
 		return err;
 	err = nv_writer_create(id->nv_writer_seed, id->nv_writer_public);
 	if (err) {
-		pr_err("init: create TPM P-256 NV writer: %s", strerror(-err));
+		pr_err("init: create TPM P-384 NV writer: %s", strerror(-err));
 		return err;
 	}
 	err = record_session_key(id);

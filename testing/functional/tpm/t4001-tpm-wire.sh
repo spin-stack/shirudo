@@ -16,20 +16,20 @@ py() { python3 -c "$1"; }
 
 # The writer's TPMT_PUBLIC for a point given as x || y in hex: ECC,
 # SHA-256, the writer's attributes, no policy, no protector, ECDSA with
-# SHA-256, NIST P-256 and no KDF, then x and y as TPM2Bs.
+# SHA-256, NIST P-384 and no KDF, then x and y as TPM2Bs.
 area() {
 	python3 -c 'import struct, sys
 p = bytes.fromhex(sys.argv[1])
-head = struct.pack(">HHIHHHHHHH", 0x23, 11, 0x40472, 0, 0x10, 0x18, 11, 3, 0x10, 32)
-print((head + p[:32] + struct.pack(">H", 32) + p[32:]).hex())' "$1"
+head = struct.pack(">HHIHHHHHHH", 0x23, 11, 0x40472, 0, 0x10, 0x18, 11, 4, 0x10, 48)
+print((head + p[:48] + struct.pack(">H", 48) + p[48:]).hex())' "$1"
 }
-POINT=$(py 'print("80" + "00"*62 + "01")')
+POINT=$(py 'print("80" + "00"*94 + "01")')
 PUB=$(area "$POINT")
 
-test_expect_success 'the writer public area fixes P-256, ECDSA and SHA-256' '
+test_expect_success 'the writer public area fixes P-384, ECDSA and SHA-256' '
 	[ "$(./$H writer-public "$POINT")" = "$PUB" ] &&
-	zero=$(py "print(\"00\"*64)") &&
-	even=$(py "print(\"80\" + \"00\"*63)") &&
+	zero=$(py "print(\"00\"*96)") &&
+	even=$(py "print(\"80\" + \"00\"*95)") &&
 	[ "$(./$H writer-public "$zero")" = "$(area "$zero")" ] &&
 	[ "$(./$H writer-public "$even")" = "$(area "$even")" ] &&
 	! ./$H writer-public 00 &&
