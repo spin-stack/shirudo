@@ -211,7 +211,8 @@ A manual ``shirudo upatch map <upatch> <map>`` that prints to standard
 output peeks, so the records stay for the export timer. A run with
 ``--json=<path>``, ``--otel`` or ``--all`` exports and drains like the
 timer's run, and takes the records away from it unless you add
-``--peek``.
+``--peek``. A map of a confidential upatch is drained only for a collector
+or for the file the config image names (:ref:`upatch-map-confidential`).
 
 What the export reads
 ---------------------

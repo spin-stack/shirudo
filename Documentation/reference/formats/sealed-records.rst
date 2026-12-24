@@ -68,15 +68,17 @@ Every command that reads the maps of a confidential upatch seals them:
 
    * - Command
      - Shows
-   * - ``upatch map <upatch> <map>``, with or without ``--json``,
-       ``--raw``, ``--show-full`` and ``--peek``
-     - The `JSON line`_. The envelope holds the interval being collected
-       and is outside the chain, as is that of any ``--peek``.
-   * - ``upatch map <upatch> <map> --json=<path>``, ``upatch map --all``
-     - The `JSON line`_, one per map, each an interval of the chain.
+   * - ``upatch map <upatch> <map>`` and ``upatch map --all``, on
+       standard output or in the file of ``--json=<path>``
+     - The `JSON line`_, one per map. The envelope holds the interval
+       being collected, which stays in the map, and is outside the chain,
+       as is that of any ``--peek``.
    * - ``upatch map --otel``, ``map_export.otel_endpoint``
      - One log record per map with the JSON line as its body
-       (:ref:`map-export-sealed`), whatever signal the decoder declares.
+       (:ref:`map-export-sealed`), whatever signal the decoder declares,
+       each an interval of the chain.
+   * - ``map_export.json_path``
+     - The `JSON line`_, one per map, each an interval of the chain.
    * - ``upatch get``
      - ``sealed`` in place of the number of entries.
    * - ``upatch get --json``, ``upatch load --get``
@@ -177,9 +179,15 @@ anybody's.
 Chain
 -----
 
-An interval is one export of one map. The chain is the SHA-256 value of
-an extend-only TPM NV index, ``0x01818E05``, that shirudo extends twice
-per interval:
+An interval is one export of one map to a receiver: the collector, or the
+file that ``map_export.json_path`` of the config image names. A read whose
+envelope goes only to standard output or to a file named on the command
+line is a look. It takes no records from the map and leaves the chain as
+it is, because the receiver would miss its envelope and find a cut.
+:ref:`upatch-map-confidential` lists the forms of the command.
+
+The chain is the SHA-256 value of an extend-only TPM NV index,
+``0x01818E05``, that shirudo extends twice per interval:
 
 .. code-block:: none
 
@@ -187,9 +195,11 @@ per interval:
    once the envelope is sent  value = SHA-256(value || SHA-256("shirudo-records-seal-v1\0" || SHA-256(envelope)))
 
 ``number`` has 8 bytes, big-endian. The second extend happens only when
-every destination of the command took the envelope. An interval without
-it is one whose records may be lost: the export was stopped, the read
-failed, or a file or a collector did not take the envelope. ``upatch
+the collector and the file of ``map_export.json_path`` took the envelope,
+as far as the command sends to them. A copy for standard output or a file
+of the command line does not count. An interval without the second extend
+is one whose records may be lost: the export was stopped, the read
+failed, or the file or the collector did not take the envelope. ``upatch
 map`` then prints ``interval <n>, of <upatch>/<map>, stays open in the
 TPM: a receiver counts it as lost``.
 
@@ -243,6 +253,10 @@ is that of the two extends above.
 
    * - Envelope
      - Meaning
+   * - Number ``0``
+     - A look, outside the chain, such as one sent with ``--otel
+       --peek``. The receiver leaves it out and keeps its number and its
+       value. It is no cut, and root can have written it.
    * - The expected number, at the receiver's value
      - The next interval.
    * - A later number, at a value that opening the numbers in between
@@ -278,6 +292,18 @@ included.
 
 Envelopes are taken in the order of the chain. A transport that reorders
 them needs a receiver that sorts them by number first.
+
+Follow the chain at the collector when the config image sets
+``map_export.otel_endpoint``. Every interval then goes there, whatever
+else a command names, so a cut is not the result of a map read by hand.
+In two other places it can be:
+
+- The file of ``map_export.json_path`` gets the intervals of ``upatch map
+  --all`` without ``--json``. One that ``--otel`` sends for a single map,
+  or ``--all --json`` for a configured collector, is missing in the file.
+- Without ``map_export.otel_endpoint``, ``--otel`` sends the interval to
+  the collector that the environment of the command names, or to
+  ``http://localhost:4318``. A receiver elsewhere does not get it.
 
 .. _records-restore:
 

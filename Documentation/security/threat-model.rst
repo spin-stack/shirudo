@@ -1914,7 +1914,11 @@ process that seals them, which root cannot read (:ref:`T3 <tm-t3>`).
 Root still carries the envelopes, so each export of a marked map is
 recorded in the TPM. shirudo extends the records index, NV index
 ``0x01818E05``, with the number of the export before it drains the map,
-and with the digest of the envelope once every destination took it.
+and with the digest of the envelope once the collector, or the file the
+signed config names, took it. Only such an export drains a marked map. A
+read that prints the envelope, or writes it to a file named on the
+command line, leaves the records in the map and the index as it is, so
+that looking at a map does not leave a gap for the receiver.
 ``lsm/tpm_command`` refuses root every command that extends, defines,
 undefines, writes or locks that index (``TpmWrite``). Whoever receives
 the envelopes folds them to the value of the index: a missing, altered,
@@ -2281,7 +2285,9 @@ R2 The command interface of the runtime binary is the boundary
    (:ref:`R1 <tm-r1>`), read a map or drain a serializer with ``shirudo
    upatch map`` and send the output where it chooses, and hold the lock
    files shirudo serializes on. Of a confidential upatch that output is
-   an envelope it cannot open. Root can still drain the map and drop the
+   an envelope it cannot open, and the map is drained only when the
+   envelope goes to a collector or to the file the signed config names,
+   not by a look at the map. Root can still drain the map and drop the
    envelope, or stop the export after the drain, and the records are
    then gone: the TPM holds the interval, and whoever receives the
    envelopes sees which one is missing or lost (:ref:`T13 <tm-t13>`). It
