@@ -146,6 +146,14 @@ static void decoder_instruction_limit_is_enforced(void)
 	decode("function decode(input) while true do end end", -EINVAL, NULL);
 }
 
+/* Three million instructions, more than a full map of kernel-obs takes. */
+static void decoder_of_a_full_map_stays_below_the_limit(void)
+{
+	decode("function decode(input) local n = 0 "
+	       "for i = 1, 1500000 do n = n + 1 end return n end",
+	       0, "1500000");
+}
+
 static void decoder_memory_limit_is_enforced(void)
 {
 	decode("function decode(input) return string.rep('x', 64 * 1024 * 1024) end",
@@ -236,6 +244,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(decoder_tables_are_written_schema_first_then_sorted),
 	UNIT_CASE(decoder_of_a_upatch_with_the_longest_name_runs),
 	UNIT_CASE(decoder_instruction_limit_is_enforced),
+	UNIT_CASE(decoder_of_a_full_map_stays_below_the_limit),
 	UNIT_CASE(decoder_memory_limit_is_enforced),
 	UNIT_CASE(decoder_protected_loops_hit_the_limit),
 	UNIT_CASE(decoder_cannot_reach_unbudgeted_code),
