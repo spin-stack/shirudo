@@ -2660,6 +2660,10 @@ a proof covers.
        through the emitters the proofs cover
    * - :src:`util/loader.c`
      - Data only: the embedded BPF objects
+   * - :src:`util/records.c`
+     - The place of the records chain in its state file and in the TPM,
+       which ``t4011`` drives through stops, resets, restores and clones
+       on the libtpms simulator. No harness is written for it yet
    * - :src:`util/tenant.c`
      - Reads the tenant token from the signed config image, or from a
        file only its owner can read, and checks it a character at a

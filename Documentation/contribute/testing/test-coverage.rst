@@ -633,6 +633,18 @@ unit tests offline with the pinned Rust toolchain.
        its retries and the exit status it does not retry, that it does
        not hold up the boot, and the packages
        that enable it.
+   * - ``t4011-records-chain``
+     - The chain of sealed records on the libtpms simulator, checked by
+       a receiver that shares no code with it
+       (:src:`testing/helper/records_check.py`): the envelopes of an
+       exporter fold to the records index; a dropped envelope, the
+       newest one included, and a repeated, reordered, altered, forged
+       or foreign one do not; an export stopped after its drain or before
+       its seal names its interval as lost. A TPM reset clears the index
+       and the numbers go on. A restored checkpoint opens an interval
+       where one was, and what was withheld before the restore shows in
+       nothing; the disk or the TPM restored alone is a cut. A clone on a
+       new TPM starts at interval 1.
    * - ``t4101-initrd``
      - The production configuration: ``init`` from the initrd, its
        messages in the journal once, adoption, PCR 11 after the binding,
@@ -1889,10 +1901,12 @@ named type of the running kernel's BTF. The other
 modules are reached through the test helpers, the fuzz targets and the binaries
 the functional tests run.
 
-One suite covers the sealed records: ``hpke`` opens what
+Two more suites cover the sealed records: ``hpke`` opens what
 :src:`util/hpke.c` seals with a receiver of its own
 (:src:`testing/helper/hpke-open.h`), which it first holds to a message
-that Go's ``crypto/hpke`` sealed.
+that Go's ``crypto/hpke`` sealed. ``records`` opens the envelopes of
+:src:`util/records.c` with it too, and holds the two events of an
+interval to digests computed outside shirudo.
 
 The ``image_cache`` suite interrupts an HTTPS fetch during a stalled DNS
 lookup and checks that the command removes the staging directory and
@@ -2129,6 +2143,8 @@ Coverage by area
    * - TPM register
      - ``t4001``, ``t4003``, ``t4101``, ``t4102``, ``t4103``,
        ``t6125``, ``t6128``, ``t6143``, ``t6144``. Unit: ``chain``, ``tpm``
+   * - Sealed records
+     - ``t4011``, ``t4103``. Unit: ``hpke``, ``records``
    * - Attestation
      - ``t2003``, ``t2005``, ``t4003``, ``t4004``, ``t4008``,
        ``t4102``, ``t4104``, ``t9105``, ``t9109``, ``t9112``. Fuzz:

@@ -70,6 +70,7 @@
 !/testing/helper/tree-mock.py
 !/testing/helper/tree_snapshot_rule.py
 !/testing/helper/tree_head.py
+!/testing/helper/records_check.py
 !/testing/helper/test-bpm-key.py
 !/testing/helper/test-bpm-info.py
 !/testing/helper/test-seal-seccomp.py
