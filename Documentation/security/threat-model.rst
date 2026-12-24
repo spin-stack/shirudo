@@ -1062,9 +1062,10 @@ at that path (``t6145``).
 
 A task whose memory a uprobe reaches loses its authority as well
 (``SealUprobe``, ``t6146``). Root sets uprobes on the runtime binary
-through tracefs or perf, where no hook sees them, and a probe's
-reference counter has the kernel add to a value in the task's writable
-data at every exec: a variable shirudo reads before ``main()`` runs, a
+through perf, where no hook sees them (``lsm/locked_down`` refuses the
+tracefs route outright, :ref:`T13 <tm-t13>`), and a probe's reference
+counter has the kernel add to a value in the task's writable data at
+every exec: a variable shirudo reads before ``main()`` runs, a
 descriptor it takes for closed among them, changed under it. What a
 probe reads, a command's arguments and memory, is what root learns by
 running the command (:ref:`R2 <tm-r2>`).
@@ -1474,6 +1475,11 @@ Hibernation is refused too, but a resume runs in the initrd before
 EFI variable, which would have the next boot's initrd resume from a
 device root chose (``HibernateLocation``), and :ref:`A9 <tm-a9>` keeps
 the UKI from naming one. :doc:`integrity-counters` lists the counters.
+The same hook refuses two reasons integrity mode leaves open,
+``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``, to close the kernel-memory
+read that tracing gives root over a confidential upatch's maps, and lets
+a task with runtime authority through so shirudo's own probes still
+attach (:ref:`T13 <tm-t13>`); both count on ``Other``.
 
 .. rst-class:: facts
 
@@ -1491,7 +1497,7 @@ the UKI from naming one. :doc:`integrity-counters` lists the counters.
    ``XmonWrite``, ``BpfWriteUser``, ``DbgWriteKernel``,
    ``RtasErrorInjection``, ``XenUserActions``, ``Kcore``,
    ``HibernateLocation`` and ``Other``
-:Tests: ``t4003``, ``t4101``, ``t6126``, ``t6154``, ``t6157``
+:Tests: ``t4003``, ``t4101``, ``t6126``, ``t6154``, ``t6157``, ``t6163``
 :Residual: :ref:`R6 <tm-r6>`, :ref:`R7 <tm-r7>`, :ref:`R12 <tm-r12>`,
    :ref:`U11 <tm-u11>`, :ref:`U16 <tm-u16>`
 
@@ -1887,6 +1893,22 @@ descriptor. A process whose executable is not on the runtime image
 therefore neither reads nor drains the maps, and reads the identity
 only through a runtime command such as ``shirudo status``.
 
+A map descriptor is not the only way to that state. A map's values and
+an arena's pages are kernel memory, which the kernel's tracing reads
+without one: a kprobe or fprobe event with a dereferencing fetch
+argument reads the address its author names, and the trace buffer, a
+uprobe, an event probe, a hist trigger or a synthetic event carry out
+what a probe recorded. Lockdown in integrity mode leaves all of this
+open. ``lsm/locked_down`` refuses the reasons that gate it,
+``LOCKDOWN_KPROBES`` for a kprobe or fprobe event and
+``LOCKDOWN_TRACEFS`` for every tracefs open, to a task without runtime
+authority, and counts each on ``Other``. shirudo attaches its own single
+kprobe through the perf PMU, which reaches ``LOCKDOWN_KPROBES``, so a
+task with authority is let through. Root can still watch those events
+for itself with its own tools where the kernel leaves that open; what
+shirudo keeps from it is what a confidential upatch recorded, not that
+the events happened on its own machine.
+
 A signed loader, or the test-run program of a load, runs its ``bpf()``
 calls in kernel context, in the shirudo task that ``lsm/bpf_map``
 admits. Of the routes to a descriptor, ``bpf_sys_bpf()`` offers it only
@@ -1946,13 +1968,15 @@ envelopes:
 
 .. rst-class:: facts
 
-:Enforced at: ``lsm/bpf``, ``lsm/bpf_map`` and ``lsm/file_open`` for the
-   maps, ``lsm/inode_setxattr`` and ``lsm/inode_removexattr`` for the
-   mark, ``lsm/tpm_command`` for the records index
-:Refusal: ``EACCES`` from ``write(2)`` on the TPM device; exit 1 from a
-   command without a records key
-:Counters: ``PinXattr``, ``TpmWrite``
-:Tests: ``t0057``, ``t4011``, ``t4103``, ``t8107``
+:Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open`` and
+   ``lsm/locked_down`` for the maps, ``lsm/inode_setxattr`` and
+   ``lsm/inode_removexattr`` for the mark, ``lsm/tpm_command`` for the
+   records index
+:Refusal: ``EACCES`` from ``write(2)`` on the TPM device; ``EPERM`` from
+   the tracefs open or the kprobe event that would read the maps; exit 1
+   from a command without a records key
+:Counters: ``PinXattr``, ``TpmWrite``, ``Other``
+:Tests: ``t0057``, ``t4011``, ``t4103``, ``t6163``, ``t8107``
 :Residual: :ref:`R2 <tm-r2>`, :ref:`R14 <tm-r14>`,
    :ref:`R16 <tm-r16>`, :ref:`R19 <tm-r19>`
 
@@ -3306,7 +3330,10 @@ D7 Pins without the mount tree
 D9 Perf events across exec
    Refuse task-bound perf events that a task opened before the exec
    that marks it (:ref:`T3 <tm-t3>`), tracked in `issue 11
-   <https://github.com/shirudo-dev/shirudo/issues/11>`__.
+   <https://github.com/shirudo-dev/shirudo/issues/11>`__. A perf event
+   that opens a kprobe reaches ``LOCKDOWN_KPROBES`` and is already
+   refused to a task without authority (:ref:`T13 <tm-t13>`); the uprobe
+   and software events that no lockdown reason gates are what remains.
 
 .. _tm-d10:
 

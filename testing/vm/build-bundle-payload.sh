@@ -1653,6 +1653,7 @@ queue_fixture build_fixture uprobe.bpf.c shirudo-test-uprobe "$FIXTURE_WORK/trus
 queue_fixture build_fixture uretprobe.bpf.c shirudo-test-uretprobe "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture kprobe-multi.bpf.c shirudo-test-kprobe-multi "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture kprobe-multi-missing.bpf.c shirudo-test-kprobe-multi-missing "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture status-many.bpf.c shirudo-test-tracepoint "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture fentry-fexit.bpf.c shirudo-test-fentry-fexit "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture fmod-ret.bpf.c shirudo-test-fmod-ret "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture fmod-ret-tagged.bpf.c shirudo-test-fmod-ret-tagged "$FIXTURE_WORK/trusted"
@@ -1748,6 +1749,9 @@ uretprobe_single_payload="$($REPO_ROOT/shirudo upatch info \
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 kprobe_multi_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-kprobe-multi.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
+tracepoint_payload="$($REPO_ROOT/shirudo upatch info \
+	"$TMP_DIR/fixtures/shirudo-test-tracepoint.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 fentry_fexit_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-fentry-fexit.upatch" --json |
@@ -1853,6 +1857,7 @@ shirudo-test-uretprobe $uretprobe_single_payload shirudo-test-uretprobe.unload.u
 shirudo-test-usdt $usdt_payload shirudo-test-usdt.unload.upatch
 shirudo-test-usdt-sleepable $usdt_sleepable_payload shirudo-test-usdt-sleepable.unload.upatch
 shirudo-test-kprobe-multi $kprobe_multi_payload shirudo-test-kprobe-multi.unload.upatch
+shirudo-test-tracepoint $tracepoint_payload shirudo-test-tracepoint.unload.upatch
 shirudo-test-fentry-fexit $fentry_fexit_payload shirudo-test-fentry-fexit.unload.upatch
 shirudo-test-sleepable $sleepable_payload shirudo-test-sleepable.unload.upatch
 shirudo-test-fmod-ret $fmod_ret_payload shirudo-test-fmod-ret.unload.upatch

@@ -112,8 +112,11 @@ shirudo's own tasks included.
        on efivarfs for writing, from which the next boot's initrd would
        resume
    * - ``Other``
-     - lockdown reason this build does not name
-     - A reason of integrity mode that a later kernel adds
+     - lockdown reason without a counter of its own
+     - ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``, the tracing reasons
+       shirudo refuses to a caller without runtime authority
+       (:ref:`T13 <tm-t13>`), and a reason of integrity mode that a later
+       kernel adds
 
 The hibernation check, ``LOCKDOWN_HIBERNATION``, is refused without a
 count: every read of ``/sys/power/state`` makes it.
