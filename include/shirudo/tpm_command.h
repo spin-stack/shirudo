@@ -52,9 +52,11 @@ shirudo_tpm_nv(__u32 index, bool extend)
 {
 	/*
 	 * 0x01818e00 is shirudo's measurement register (NV_INDEX), 0x01818e04
-	 * the config NvPCR: its extensions are config events.
+	 * the config NvPCR: its extensions are config events. 0x01818e05 is
+	 * the records index, whose extensions chain sealed map records.
 	 */
-	if (index == 0x01818e00u || index == 0x01818e04u)
+	if (index == 0x01818e00u || index == 0x01818e04u ||
+	    index == 0x01818e05u)
 		return SHIRUDO_TPM_RUNTIME;
 	if (shirudo_tpm_nvpcr(index) && !extend)
 		return SHIRUDO_TPM_RUNTIME;

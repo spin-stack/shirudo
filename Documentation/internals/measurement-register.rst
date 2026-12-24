@@ -148,6 +148,8 @@ The policy is frozen during authenticated initialization:
 - Every mutation of the config NvPCR ``0x01818E04``, extensions
   included, needs the full role. When shirudo uses it, it extends no
   config PCR, and PCR 13 is left to systemd-stub.
+- Every mutation of the records index ``0x01818E05``, extensions
+  included, needs the full role.
 - Hierarchy changes, clear, global write locks, shutdown and other
   measurement-affecting administration need the full role, as do unknown
   and vendor commands. ``TPM2_Startup`` stays available: systemd probes

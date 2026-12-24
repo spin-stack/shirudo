@@ -543,14 +543,17 @@ TPM tools
 
 :Mechanism: ``lsm/tpm_command`` sees every command written to
    ``/dev/tpm0`` and ``/dev/tpmrm0``. It refuses ``TPM2_NV_Extend`` of
-   shirudo's register, NV index ``0x01818E00``, to every task without
-   runtime authority. shirudo itself reaches the TPM through
+   shirudo's register, NV index ``0x01818E00``, and every change of the
+   records index, ``0x01818E05``, to every task without runtime
+   authority. shirudo itself reaches the TPM through
    ``device:/dev/tpmrm0`` by default, the kernel's resource manager, and
    on a target refuses a TCTI that is not a ``device:`` one, which rules
    out a userspace resource manager such as ``tpm2-abrmd``.
-:Symptom: ``tpm2_nvextend`` of that index fails: the write to the device
-   returns ``EACCES`` and ``TpmExtend`` moves. Every other command works:
-   reading PCRs and NV indices, quotes, keys, other NV indices.
+:Symptom: ``tpm2_nvextend`` of the register fails: the write to the
+   device returns ``EACCES`` and ``TpmExtend`` moves. A change of the
+   records index fails the same way and moves ``TpmWrite``. Every other
+   command works: reading PCRs and NV indices, quotes, keys, other NV
+   indices.
 :Not refused: Extending PCRs, which a verifier then sees in PCR 9 or the
    config PCR (:ref:`R4 <tm-r4>`, :ref:`R11 <tm-r11>`), and undefining
    the register with the owner password, after which measuring commands
