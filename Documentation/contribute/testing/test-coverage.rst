@@ -658,7 +658,9 @@ unit tests offline with the pinned Rust toolchain.
    * - ``t4103-nv-writer``
      - The ``tpm_command`` guard: root without authority cannot extend
        the register, through inherited and nonblocking descriptors
-       too.
+       too, and cannot define, undefine, extend, write, lock or otherwise
+       change the records index, while the same commands on the next index
+       reach the TPM.
    * - ``t4104-keepalive-quote``
      - The keepalive quote under ``shirudo-quote-check``: it covers the
        body, its signer is the attestation key of ``attest`` under the

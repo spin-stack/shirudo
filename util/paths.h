@@ -209,6 +209,9 @@
 #define CONFIG_NVPCR_AUTH_PATH	"/run/systemd/nvpcr/shirudo-config.auth"
 #endif
 
+/* The records index, which include/shirudo/tpm_command.h reserves. */
+#define RECORDS_INDEX		0x01818E05u
+
 /* Site config. */
 #define CONF_PATH		"/etc/shirudo/shirudo.conf"
 
