@@ -116,6 +116,8 @@ testing/helper/tpmsim-cmd
 testing/helper/test-tpm-wire
 testing/helper/test-nv-cphash
 testing/helper/test-nv-writer
+testing/helper/test-records
+testing/helper/records_check.py
 testing/helper/test-keyring-seal
 testing/helper/test-tpm-preopened
 testing/helper/test-config
@@ -177,6 +179,7 @@ queue_fixture()
 	fi
 }
 
+# build_fixture <source> <name> <keys> [<cflags> [<option>...]]
 build_fixture()
 {
 	local source="$1"
@@ -184,6 +187,7 @@ build_fixture()
 	local keys_dir="$3"
 	local cflags="${4:-}"
 
+	shift $(($# < 4 ? $# : 4))
 	(
 		cd "$REPO_ROOT"
 		"$REPO_ROOT/tools/shirudo-build/shirudo-build" \
@@ -192,7 +196,7 @@ build_fixture()
 			--name "$name" --vmlinux "$REPO_ROOT/vendor/linux/vmlinux.h" \
 			--extra-cflags "-I$REPO_ROOT/vendor/libbpf${cflags:+ $cflags}" \
 			--key "$keys_dir/signing_key.pem" \
-			--cert "$keys_dir/cert.der"
+			--cert "$keys_dir/cert.der" "$@"
 	)
 }
 
@@ -1639,6 +1643,8 @@ queue_fixture build_fixture map-export.bpf.c shirudo-test-map-export "$FIXTURE_W
 queue_fixture build_fixture map-by-id.bpf.c shirudo-test-map-by-id "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture otel-backend.bpf.c shirudo-test-otel-backend "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture serialized-metric.bpf.c shirudo-test-serialized-metric "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture serialized-metric.bpf.c shirudo-test-sealed-counters "$FIXTURE_WORK/trusted" \
+	'-DFIXTURE_NAME="shirudo-test-sealed-counters"' --confidential
 queue_fixture build_fixture arena-tree-serializer.bpf.c shirudo-test-arena-tree "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture uprobe-multi.bpf.c shirudo-test-uprobe-multi "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture uretprobe-multi.bpf.c shirudo-test-uretprobe-multi "$FIXTURE_WORK/trusted"
@@ -1761,6 +1767,9 @@ otel_backend_payload="$($REPO_ROOT/shirudo upatch info \
 serialized_metric_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-serialized-metric.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
+sealed_counters_payload="$($REPO_ROOT/shirudo upatch info \
+	"$TMP_DIR/fixtures/shirudo-test-sealed-counters.upatch" --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
 arena_tree_payload="$($REPO_ROOT/shirudo upatch info \
 	"$TMP_DIR/fixtures/shirudo-test-arena-tree.upatch" --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["payload_sha256"])')"
@@ -1828,6 +1837,7 @@ shirudo-test-map-export $map_export_payload shirudo-test-map-export.unload.upatc
 shirudo-test-map-by-id $map_by_id_payload shirudo-test-map-by-id.unload.upatch
 shirudo-test-otel-backend $otel_backend_payload shirudo-test-otel-backend.unload.upatch
 shirudo-test-serialized-metric $serialized_metric_payload shirudo-test-serialized-metric.unload.upatch
+shirudo-test-sealed-counters $sealed_counters_payload shirudo-test-sealed-counters.unload.upatch
 shirudo-test-arena-tree $arena_tree_payload shirudo-test-arena-tree.unload.upatch
 kernel-obs $observability_payload kernel-obs.unload.upatch
 cve-2026-31431-af-alg-block $af_alg_block_payload cve-2026-31431-af-alg-block.unload.upatch

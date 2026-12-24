@@ -2665,6 +2665,10 @@ a proof covers.
      - The place of the records chain in its state file and in the TPM,
        which ``t4011`` drives through stops, resets, restores and clones
        on the libtpms simulator. No harness is written for it yet
+   * - :src:`util/sealed_map.c`
+     - Joins the decoder, the JSON emitter and the envelope, and checks
+       the records key of the signed config image; ``sealed_map`` opens
+       what it seals. No harness is written for it yet
    * - :src:`util/tenant.c`
      - Reads the tenant token from the signed config image, or from a
        file only its owner can read, and checks it a character at a

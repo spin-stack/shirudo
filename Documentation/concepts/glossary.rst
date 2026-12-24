@@ -102,12 +102,18 @@ it.
       value. It shows that the attestation key sits in the TPM the
       endorsement key identifies. See :doc:`/operate/run/attest`.
 
+   confidential upatch
+      A upatch signed with a mark that what its maps hold is confidential.
+      The target shows them sealed to the public key of its config image
+      alone, and refuses without one. See
+      :doc:`/reference/formats/sealed-records`.
+
    config image
       A dm-verity image, mounted read-only and ``noexec`` at
       ``/run/shirudo/config``, that carries what an operator changes
       during operation: repositories and their certificates, the tree
-      subscription, node labels, vouched and revoked certificates, and
-      export settings. Its root hash is signed: shirudo verifies the
+      subscription, node labels, vouched and revoked certificates, the
+      records key and export settings. Its root hash is signed: shirudo verifies the
       signature against the runtime image's config certificates before
       it maps the image, and the kernel against its trusted keys and the
       sealed ``.dm-verity`` keyring. ``shirudo image update`` activates a

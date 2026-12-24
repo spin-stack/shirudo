@@ -96,6 +96,23 @@ unless ``--peek``. ``shirudo-map-export.timer`` runs ``upatch map --all``
 every 60 seconds, so without a configured destination it drains the
 maps into the journal.
 
+Confidential upatches
+~~~~~~~~~~~~~~~~~~~~~
+
+The map of a upatch signed as confidential is shown in an envelope alone,
+sealed to the key in the config image: one JSON line in every form of the
+command, and one log record with ``--otel``
+(:doc:`/reference/formats/sealed-records`). Without that key the command
+refuses and exits 1. ``--raw`` seals the map as read, and
+``--show-full`` lifts the 256-entry limit of what is sealed.
+
+An export of such a map, but for one with ``--peek``, is an interval in
+the TPM. ``map`` opens it before it reads the map and seals it once every
+destination took the envelope. When the TPM does not answer, it refuses
+before it reads the map. When the export fails after that, it names the
+interval, whose records a receiver counts as lost. The listing of the
+maps, with their names, types and sizes, is the same as for any upatch.
+
 Options
 -------
 
@@ -153,8 +170,11 @@ Exit status
      - Every map was read and exported.
    * - 1
      - ``<upatch>`` is not loaded or has no map ``<map>``, or a map
-       could not be read, decoded, written as JSON or sent. With ``--all``
-       the other maps are still handled. Also, with ``--all`` or
+       could not be read, decoded, written as JSON or sent. A map of a
+       confidential upatch also fails without a valid
+       ``etc/shirudo/records.pub`` in the config image, and an export of
+       one when its interval cannot be opened or sealed in the TPM. With
+       ``--all`` the other maps are still handled. Also, with ``--all`` or
        ``--otel``, the configuration cannot be loaded or its
        ``map_export`` settings are invalid; with ``--otel``, the tenant
        settings are invalid or the tenant token cannot be read.
@@ -169,6 +189,9 @@ Files and environment
 
 - Reads the pinned maps under ``/run/shirudo/bpffs/upatches/``
 - Appends to the ``--json`` or ``map_export.json_path`` file
+- For a confidential upatch, reads ``etc/shirudo/records.pub`` in the
+  config image, and for an export of one writes
+  ``/var/lib/shirudo/records/state``
 - OTLP and S3: the ``OTEL_EXPORTER_OTLP_*`` and ``AWS_*`` variables (see
   :doc:`/reference/environment`). ``shirudo-map-export.service`` reads
   them from ``/run/shirudo/config/etc/shirudo/map-export.env``, in the
@@ -204,6 +227,7 @@ Related
 - :doc:`/operate/run/telemetry`
 - :doc:`/reference/formats/otlp`
 - :doc:`/reference/formats/map-export`
+- :doc:`/reference/formats/sealed-records`
 - :doc:`/upatches/write/maps-arenas-serializers`
 - :doc:`/upatches/write/decoders`
 - :doc:`upatch-get`

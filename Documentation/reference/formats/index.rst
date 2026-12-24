@@ -10,7 +10,7 @@ the Beefile that describes a package, the signed ``.upatch`` container,
 the package and the signed index that lists it, the upatch tree, the
 ``shirudo status --json`` document a target reports, and the OTLP
 documents it exports, its keepalive and its map logs and metrics, the
-messages it exchanges with an enrollment service and a tree service,
+envelopes that hold the maps of a confidential upatch, the messages it exchanges with an enrollment service and a tree service,
 and the evidence and challenge of remote attestation.
 
 .. toctree::
@@ -25,5 +25,6 @@ and the evidence and challenge of remote attestation.
    otlp
    keepalive
    map-export
+   sealed-records
    enroll
    evidence

@@ -72,7 +72,9 @@ A document goes to standard output unless the row names a file.
        ``--all`` and without ``--json``, appended to the file
        ``map_export.json_path`` names, when it is set.
      - :ref:`map-export-json-lines`
-     - ``1``, or what the map's decoder returns
+     - ``1``, or what the map's decoder returns. ``1`` for a map of a
+       confidential upatch, whose line holds an envelope
+       (:ref:`records-json-line`).
    * - ``upatch load``, ``upatch unload`` and ``upatch reconcile`` with
        ``--report=<path>``
      - The operation report, in a file of mode ``0644``, or on standard

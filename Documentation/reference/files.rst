@@ -259,6 +259,14 @@ the label as foreign. In the initrd, ``init`` binds
        sends no request while it names the TPM's attestation key, the
        configured service and the configured token, and ``status``
        reports it. Removing it makes the target enroll again.
+   * - ``records/state``
+     - ``upatch map``
+     - ``0600``
+     - The interval opened last for the export of a confidential upatch's
+       map, what the records index held before it, and the TPM and its
+       reset and restart counts at that time. 90 bytes, written before
+       the interval is opened. The directory is the lock of the chain
+       (:ref:`records-chain`).
 
 The paths in the table are relative to ``/var/lib/shirudo/``.
 
@@ -574,6 +582,13 @@ Extended attributes
        takes the map. ``upatch unload`` reads it to refuse a base that
        configs are loaded into (``base_in_use``), and the removal of the
        pins to empty the slot. Guarded as the payload is (``PinXattr``).
+   * - ``security.bpf.shirudo.confidential``
+     - Each ``upatches/<bpffs-name>/`` directory of a upatch signed as
+       confidential.
+     - The 4 bytes of the signed ``CONF`` section. Set before the first
+       map is pinned. Every command that shows a map reads it, and seals
+       what it shows of a upatch that has it, whatever its value. Guarded
+       as the payload is (``PinXattr``).
    * - ``security.bpf.shirudo.target``, ``security.bpf.shirudo.why``
      - Each ``unrestored/<bpffs-name>/`` directory in the private bpffs.
      - The path of the uprobe target boot restore left the upatch out

@@ -1181,14 +1181,19 @@ static int lua_call_decoder(lua_State *L)
 	return 0;
 }
 
-/* The message is the decoder's, and may carry what a map recorded. */
-static void lua_report(lua_State *L, const char *what)
+/*
+ * The message is the decoder's, and may carry what a map recorded: that
+ * of a confidential upatch is not shown.
+ */
+static void lua_report(lua_State *L, const char *what, bool confidential)
 {
 	const char *message = "unknown Lua error";
 	char shown[256];
 	ssize_t len;
 
-	if (lua_type(L, -1) == LUA_TSTRING)
+	if (confidential)
+		message = "message withheld: the upatch is confidential";
+	else if (lua_type(L, -1) == LUA_TSTRING)
 		message = lua_tostring(L, -1);
 	len = strscpy(shown, message, sizeof(shown));
 	if (len < 0)
@@ -1247,7 +1252,7 @@ static int run_lua_decoder(const struct upatch_decoder_view *d,
 	if (luaL_loadbufferx(L, d->source, d->source_len, d->source_name,
 			     "t") ||
 	    lua_pcall(L, 0, 1, 0)) {
-		lua_report(L, "decoder load failed");
+		lua_report(L, "decoder load failed", v->confidential);
 		ret = -EINVAL;
 		goto out_close;
 	}
@@ -1262,7 +1267,7 @@ static int run_lua_decoder(const struct upatch_decoder_view *d,
 	lua_pushcclosure(L, lua_call_decoder, 2);
 	lua_remove(L, -2);
 	if (lua_pcall(L, 0, 0, 0)) {
-		lua_report(L, "decoder failed");
+		lua_report(L, "decoder failed", v->confidential);
 		ret = -EINVAL;
 		goto out_close;
 	}

@@ -75,6 +75,17 @@ ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
 	return (ssize_t)record_len;
 }
 
+/* What the kernel says of the mark on a pin directory: a size or -errno. */
+static int mark;
+
+ssize_t __wrap_fgetxattr(int fd, const char *name, void *value, size_t size)
+{
+	EXPECT_EQ(fd, 7);
+	EXPECT_STREQ(name, XATTR_CONFIDENTIAL);
+	errno = mark < 0 ? -mark : 0;
+	return mark < 0 ? -1 : mark;
+}
+
 static void uprobe_path_record(const char *dir, const char *value, size_t len)
 {
 	record_dir = dir;
@@ -311,6 +322,19 @@ static void a_upatch_without_a_uprobe_has_no_path(void)
 		  -ENAMETOOLONG);
 }
 
+/* Whatever the mark holds counts, and only its absence is none. */
+static void a_mark_that_cannot_be_read_is_an_error(void)
+{
+	mark = sizeof(__le32);
+	EXPECT_EQ(upatch_pins_confidential(7), 1);
+	mark = 0;
+	EXPECT_EQ(upatch_pins_confidential(7), 1);
+	mark = -ENODATA;
+	EXPECT_EQ(upatch_pins_confidential(7), 0);
+	mark = -EIO;
+	EXPECT_EQ(upatch_pins_confidential(7), -EIO);
+}
+
 static void no_pin_directory_is_no_upatch(void)
 {
 	int seen = 0;
@@ -437,6 +461,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_uprobe_path_with_a_nul_is_refused),
 	UNIT_CASE(a_uprobe_path_the_buffer_cannot_hold_is_refused),
 	UNIT_CASE(a_upatch_without_a_uprobe_has_no_path),
+	UNIT_CASE(a_mark_that_cannot_be_read_is_an_error),
 	UNIT_CASE(no_pin_directory_is_no_upatch),
 	UNIT_CASE(pin_entries_are_walked),
 	UNIT_CASE(a_failed_readdir_is_an_error),

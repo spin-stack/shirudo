@@ -342,6 +342,7 @@ UTIL_SRCS := \
     util/format.c \
     util/records.c \
     util/seal.c \
+    util/sealed_map.c \
     util/serializer.c \
     util/upatch_maps.c \
     util/upatch_rodata.c \
@@ -1309,7 +1310,7 @@ build/unit/bpm_state: LDFLAGS += -Wl,--wrap=state_root_open
 build/unit/bpm_state: testing/unit/bpm_state_test.h
 build/unit/upatch_pins: testing/unit/upatch_pins_test.h
 build/unit/upatch build/unit/bpm_install build/unit/bpm_cleanup: testing/unit/config_test.h
-build/unit/upatch_pins: LDFLAGS += -Wl,--wrap=opendir,--wrap=readdir64,--wrap=getxattr
+build/unit/upatch_pins: LDFLAGS += -Wl,--wrap=opendir,--wrap=readdir64,--wrap=getxattr,--wrap=fgetxattr
 build/unit/upatch_verify: LDFLAGS += \
 	-Wl,--wrap=upatch_device_prog_open,--wrap=tcx_device_runs
 build/unit/image_cache: testing/unit/image_cache_test.h
@@ -1529,6 +1530,7 @@ $(FUZZ_OUT)/fuzz-upatch-info: testing/fuzz/fuzz-upatch-info.c $(FUZZ_BASE) \
                               builtin.h util/chain.c util/crypto_openssl.c \
                               util/curl.c util/elf_target.c util/eventlog.c \
                               util/help.c util/identity.c util/initrd.c \
+                              util/hpke.c util/records.c util/sealed_map.c \
                               util/io.c util/jar.c util/java_agent.c util/java_attach.c \
                               util/java_attach_wire.c util/kernel_abi.c util/kernel_btf.c \
                               util/keyring.c util/keys.c util/measured.c \

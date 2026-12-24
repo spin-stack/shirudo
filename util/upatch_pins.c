@@ -7,6 +7,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdint.h>
 #include <string.h>
@@ -158,6 +159,34 @@ int upatch_pin_config(const char *name, struct upatch_config *out)
 	if (!upatch_config_parse(&binding, (size_t)len, out))
 		return -EINVAL;
 	return 0;
+}
+
+int upatch_pins_open(const char *name)
+{
+	char dir[PATH_MAX];
+	int fd;
+
+	if (upatch_pin_path(dir, sizeof(dir), name, NULL))
+		return -ENAMETOOLONG;
+	fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	return fd < 0 ? -errno : fd;
+}
+
+bool upatch_pins_same(int dir, const char *name)
+{
+	struct stat held, now;
+	char path[PATH_MAX];
+
+	return !upatch_pin_path(path, sizeof(path), name, NULL) &&
+	       !fstat(dir, &held) && !stat(path, &now) &&
+	       held.st_dev == now.st_dev && held.st_ino == now.st_ino;
+}
+
+int upatch_pins_confidential(int dir)
+{
+	if (fgetxattr(dir, XATTR_CONFIDENTIAL, NULL, 0) >= 0)
+		return 1;
+	return errno == ENODATA ? 0 : -errno;
 }
 
 static int config_of(const char *entry, const char *base, char *first,

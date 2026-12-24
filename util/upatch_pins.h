@@ -65,6 +65,20 @@ int upatch_pinned(const char *name);
 int upatch_pin_config(const char *name, struct upatch_config *out);
 
 /*
+ * The pin directory of name, open, and whether it is still the one open
+ * on dir: the pins opened by name in between are then those of one load.
+ */
+int upatch_pins_open(const char *name);
+bool upatch_pins_same(int dir, const char *name);
+
+/*
+ * 1 when the load whose pin directory is open on dir was signed as
+ * confidential, 0 when not, -errno when its record cannot be read. The
+ * load records it before it pins a map.
+ */
+int upatch_pins_confidential(int dir);
+
+/*
  * The number of loaded config upatches whose binding names base, with
  * the first one's name in first; -errno when the pin directories cannot
  * be read.

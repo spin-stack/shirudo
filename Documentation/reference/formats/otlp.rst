@@ -27,6 +27,9 @@ one ``POST`` from a one-shot command:
    * - :doc:`Map snapshot reference <map-export>`
      - The same, when a snapshot goes to S3
      - One log record
+   * - :ref:`Sealed map <map-export-sealed>`
+     - The same, for a confidential upatch
+     - One log record per map
 
 The timers ``shirudo-keepalive.timer`` and ``shirudo-map-export.timer``
 run these commands, see :doc:`/reference/systemd-units`. Setting up an
