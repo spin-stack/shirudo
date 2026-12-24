@@ -2647,6 +2647,7 @@ a proof covers.
    * - :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
        :src:`util/elf_target.c`, :src:`util/http.c`,
        :src:`util/kernel_abi.c`,
+       :src:`util/hpke.c`,
        :src:`util/nv_writer.c`, :src:`util/sign.c`,
        :src:`util/tls_openssl.c`, :src:`util/upatch_decode.c`
      - Mostly calls into a library a harness would have to model whole:

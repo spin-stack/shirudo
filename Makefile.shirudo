@@ -296,6 +296,7 @@ UTIL_SRCS := \
     util/chain.c \
     util/chain_history.c \
     util/hex.c \
+    util/hpke.c \
     util/string.c \
     util/bpm_tree.c \
     util/bpm_tree_overlap.c \
