@@ -177,6 +177,13 @@
 #define XATTR_CONFIG		"security.bpf.shirudo.config"
 
 /*
+ * On the pin directory of a upatch signed as confidential, from before
+ * its first map is pinned: the CONF section. Its maps are then shown
+ * sealed alone, whatever the file on disk says since.
+ */
+#define XATTR_CONFIDENTIAL	"security.bpf.shirudo.confidential"
+
+/*
  * On the archive of a upatch a tree sync loaded: the ID of that tree,
  * whose delete alone unloads it. On the archive and not the pins, which
  * every boot makes again; the seal makes it unforgeable there.

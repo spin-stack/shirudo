@@ -432,6 +432,12 @@ Assets
        directory
      - ``lsm/inode_setxattr`` and ``lsm/inode_removexattr`` in the
        private bpffs (:ref:`T4 <tm-t4>`).
+   * - Records of a confidential upatch
+     - Its maps on the target; envelopes in files, the journal and the
+       collector
+     - The descriptor checks and the mark
+       ``security.bpf.shirudo.confidential`` on the pin directory; HPKE to
+       the key in the signed config image (:ref:`T13 <tm-t13>`).
    * - Tree binding of a upatch
      - The ``security.bpf.shirudo.tree`` xattr on the archive of each
        upatch a tree sync loaded
@@ -439,6 +445,12 @@ Assets
    * - Measurement register
      - TPM NV index ``0x01818E00``, cleared at TPM reset
      - Its write policy and ``lsm/tpm_command`` (:ref:`T5 <tm-t5>`).
+   * - Records index
+     - TPM NV index ``0x01818E05``, cleared at TPM reset; the number of
+       its last interval in ``/var/lib/shirudo/records/state``
+     - ``lsm/tpm_command`` alone: the index has no write policy
+       (:ref:`T13 <tm-t13>`); the seal for the file, not across reboots
+       (:ref:`R19 <tm-r19>`).
    * - NV writer
      - An RSA-3072 owner-hierarchy primary, recreated from the seed in
        the identity map
@@ -1350,6 +1362,10 @@ accept extensions only, so no root process can delete and recreate one
 that its PCR 9 anchor names. Every refusal counts as ``TpmWrite``. Other
 NV indices, other PCRs and TPM signing stay open to everyone.
 
+The records index of :ref:`T13 <tm-t13>` is refused to root by the same
+hook, with every command that would extend, define, undefine, write or
+lock it.
+
 The order of the steps decides what a crash or a stopped process
 leaves, and Figure 3 in :ref:`register-lock` draws it for a load, an
 unload and a purge. A load whose archive copy or extension fails is
@@ -1876,9 +1892,36 @@ admits. Of the routes to a descriptor, ``bpf_sys_bpf()`` offers it only
 kernel context (``ObjGet``). A upatch, an imported one included, opens
 no map by id, shirudo's policy maps among them.
 
-The boundary is the command interface: root can run the runtime binary,
-and an export by ``shirudo upatch map`` drains a serializer unless
+For a upatch without the confidential mark the boundary is the command
+interface: root can run the runtime binary, ``shirudo upatch map``
+prints its maps, and an export by it drains a serializer unless
 ``--peek`` is given (:ref:`R2 <tm-r2>`).
+
+A upatch signed with the mark (``shirudo build --confidential``) keeps
+its records from root there too. The load records the mark on the pin
+directory before it pins the first map, and the bpffs guards refuse
+root a change to it (``PinXattr``). The one function that reads the maps
+of a upatch looks for the mark after it opens the map, and gives a
+marked one only to a caller that seals what it shows. ``upatch map``,
+``upatch get``, ``upatch load --get`` and the export then show an HPKE
+envelope to the public key in the signed config image, over OTLP too,
+and refuse without one (:doc:`/reference/formats/sealed-records`). The
+records are in the clear in the kernel and in the memory of the shirudo
+process that seals them, which root cannot read (:ref:`T3 <tm-t3>`).
+
+Root still carries the envelopes, so each export of a marked map is
+recorded in the TPM. shirudo extends the records index, NV index
+``0x01818E05``, with the number of the export before it drains the map,
+and with the digest of the envelope once every destination took it.
+``lsm/tpm_command`` refuses root every command that extends, defines,
+undefines, writes or locks that index (``TpmWrite``). Whoever receives
+the envelopes folds them to the value of the index: a missing, altered,
+repeated or forged one does not fold, and an export stopped after the
+drain shows as an interval whose records are lost. The index is cleared
+at a TPM reset, and its numbers go on from a file under the seal.
+:ref:`records-receiver` gives the checks, and
+:ref:`records-restore` says what a receiver can tell of a checkpoint
+that is restored and of a clone.
 
 .. rst-class:: facts
 
@@ -1889,6 +1932,21 @@ and an export by ``shirudo upatch map`` drains a serializer unless
 :Counters: ``ObjGet``, ``MapFdWrite``, ``MapWrite``, ``ProgRun``
 :Tests: ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
 :Residual: :ref:`R2 <tm-r2>`
+
+For the records of a confidential upatch and the chain of their
+envelopes:
+
+.. rst-class:: facts
+
+:Enforced at: ``lsm/bpf``, ``lsm/bpf_map`` and ``lsm/file_open`` for the
+   maps, ``lsm/inode_setxattr`` and ``lsm/inode_removexattr`` for the
+   mark, ``lsm/tpm_command`` for the records index
+:Refusal: ``EACCES`` from ``write(2)`` on the TPM device; exit 1 from a
+   command without a records key
+:Counters: ``PinXattr``, ``TpmWrite``
+:Tests: ``t0057``, ``t4011``, ``t4103``, ``t8107``
+:Residual: :ref:`R2 <tm-r2>`, :ref:`R14 <tm-r14>`,
+   :ref:`R16 <tm-r16>`, :ref:`R19 <tm-r19>`
 
 .. _tm-t14:
 
@@ -2036,8 +2094,10 @@ that it happened. The entries below explain them.
      - :ref:`The command interface of the runtime binary is the boundary
        <tm-r2>`
      - Loads and unloads are measured, and a signal that stops a command
-       counts as ``SealSignal``. Drains, a stop by the kernel and lock
-       holding: none.
+       counts as ``SealSignal``. A drain of a confidential upatch's map
+       whose envelope does not arrive: a gap in the chain of its
+       records. Other drains, a stop by the kernel and lock holding:
+       none.
    * - R3
      - :ref:`Pins depend on the mount tree <tm-r3>`
      - A mount over the pins: ``status`` reports the LSM as not attached,
@@ -2214,19 +2274,27 @@ R1 Unload runs in userspace, and directives are reusable
 R2 The command interface of the runtime binary is the boundary
    Root can run any command of the runtime binary. It can load any
    signed artifact (:ref:`R16 <tm-r16>`), apply any published directive
-   (:ref:`R1 <tm-r1>`), drain a serializer with ``shirudo upatch map``
-   and send the output where it chooses, and hold the lock files shirudo
-   serializes on. No hook refuses signals, so root can also stop a
-   running command, which ``lsm/task_kill`` counts (``SealSignal``) and
-   which keeps open whatever descriptors it holds (:ref:`U17 <tm-u17>`);
-   a load stopped before its extend is reported and undone
-   (:ref:`T5 <tm-t5>`). A stop by the kernel, through ``cgroup.kill``,
-   the OOM killer, a pipe root closes or the cgroup freezer, passes no
-   hook and is not counted. ``CAP_SYS_RESOURCE`` can rewrite a process's
-   executable link, which ``lsm/task_prctl`` refuses and the mark does
-   not depend on. The initrd's bootstrap binary and the memory of
-   authorized tasks stay in the TCB. Detection: loads and unloads are
-   measured; drains, stops and lock holding are not.
+   (:ref:`R1 <tm-r1>`), read a map or drain a serializer with ``shirudo
+   upatch map`` and send the output where it chooses, and hold the lock
+   files shirudo serializes on. Of a confidential upatch that output is
+   an envelope it cannot open. Root can still drain the map and drop the
+   envelope, or stop the export after the drain, and the records are
+   then gone: the TPM holds the interval, and whoever receives the
+   envelopes sees which one is missing or lost (:ref:`T13 <tm-t13>`). It
+   can also keep every export from running, which only the receiver's
+   clock shows, and make the upatch record more than its maps hold. No
+   hook refuses signals, so root can also stop a running command, which
+   ``lsm/task_kill`` counts (``SealSignal``) and which keeps open
+   whatever descriptors it holds (:ref:`U17 <tm-u17>`); a load stopped
+   before its extend is reported and undone (:ref:`T5 <tm-t5>`). A stop
+   by the kernel, through ``cgroup.kill``, the OOM killer, a pipe root
+   closes or the cgroup freezer, passes no hook and is not counted.
+   ``CAP_SYS_RESOURCE`` can rewrite a process's executable link, which
+   ``lsm/task_prctl`` refuses and the mark does not depend on. The
+   initrd's bootstrap binary and the memory of authorized tasks stay in
+   the TCB. Detection: loads and unloads are measured, and so are the
+   exports of a confidential upatch's maps; other drains, stops and lock
+   holding are not.
 
 .. _tm-r3:
 
@@ -2475,37 +2543,47 @@ R14 Configs roll back
    Detection: ``--expect-config-root`` with ``--expect-config-pcr``.
    Mitigation: :ref:`D2 <tm-d2>`.
 
+   The records key goes back with the config. One with an earlier key has
+   the maps of confidential upatches sealed to that key, and one from
+   before the first key stops their export.
+
 .. _tm-r16:
 
 R16 Any artifact ever signed loads at any time
-   There is no version floor, no expiry and no per-target
-   authorization. Neither shirudo nor the kernel checks a certificate's
-   validity period. Root can roll a upatch back to an older vulnerable
-   version or load a signed debug upatch. Detection: the load is
-   measured, and a verifier with an expected state sees it. The only
-   way to retire one artifact is to revoke the key that signed it.
+   There is no version floor, no expiry and no per-target authorization.
+   Neither shirudo nor the kernel checks a certificate's validity
+   period. Root can roll a upatch back to an older vulnerable version or
+   load a signed debug upatch. The confidential mark belongs to one
+   artifact: root can load a build of the same upatch that was signed
+   without it, or another signed upatch that records the same, and read
+   those maps. Detection: the load is measured, and a verifier with an
+   expected state sees it. The only way to retire one artifact is to
+   revoke the key that signed it.
 
 .. _tm-r17:
 
 R17 Telemetry has no proof of origin
-   Map snapshots are unsigned and not bound to the TPM. A keepalive
-   carries a quote of the SHA-256 of its body by the attestation key of
-   ``attest``, created for each keepalive, over no PCR, and
-   ``shirudo-quote-check`` verifies it without a TPM. A quote that
-   checks proves that the body is unchanged since that key signed it,
-   and its clock orders the keepalives of one key. A keepalive sent
+   Map snapshots are unsigned and not bound to the TPM, but for the maps
+   of a confidential upatch: the TPM's records index holds a chain of
+   their envelopes (:ref:`T13 <tm-t13>`), so root can withhold them, but
+   not change, forge or drop one without a receiver seeing it. A
+   keepalive carries a quote of the SHA-256 of its body by the
+   attestation key of ``attest``, created for each keepalive, over no
+   PCR, and ``shirudo-quote-check`` verifies it without a TPM. A quote
+   that checks proves that the body is unchanged since that key signed
+   it, and its clock orders the keepalives of one key. A keepalive sent
    again checks as it did the first time: a backend has to take a
    record's age from when its clock first arrived, as the example
-   backend's check 2 does, or a silent node reads as alive. It does not prove
-   that the key lives in a genuine TPM: only ``attest challenge`` ties
-   the key to an endorsement key, and a backend treats every node as
-   ``untrusted`` until an operator, a builder's records or an
+   backend's check 2 does, or a silent node reads as alive. It does not
+   prove that the key lives in a genuine TPM: only ``attest challenge``
+   ties the key to an endorsement key, and a backend treats every node
+   as ``untrusted`` until an operator, a builder's records or an
    enrollment service (:ref:`R26 <tm-r26>`) has done that. Nor does it
    vouch for the body: root on the target can have the TPM quote a body
    it wrote. ``host.name`` is the target's host name, and the
    credentials come from files root reads. ``map_export.otel_insecure``
    turns certificate verification off. Root can withhold, drain or forge
-   telemetry. Only ``attest verify`` is evidence.
+   other telemetry. Only ``attest verify`` is evidence.
 
    The example backend files a keepalive under the tenant its key
    enrolled into, and under none for a key that has not enrolled. Only
@@ -2551,7 +2629,11 @@ R19 Raw device and offline writes bypass the seal
    (:ref:`T3 <tm-t3>`). Across reboots only signatures and the register
    protect state: upatches are verified at load and measured in the init
    event, and the package, tree and config selection state is not
-   authenticated.
+   authenticated. Nor is the number of the last interval of the records
+   chain: after a reboot onto an earlier one the numbers repeat, so
+   envelopes dropped since the last time the TPM certified the chain
+   leave no gap in them. An envelope that a certification covers is
+   missed whatever the file says.
 
 .. _tm-r20:
 
@@ -3311,6 +3393,10 @@ The verifier:
 - Treats ``bound_in``, the eventlog's content beyond the replay,
   ``shirudo status``, the keepalives and the tamper counters as the
   target's own account (:ref:`R17 <tm-r17>`)
+- Keeps the private records key off every target, holds the envelopes
+  of each target to the value its TPM certifies at an interval of its
+  choice, and compares each interval opened twice with the restores it
+  ordered (:ref:`T13 <tm-t13>`, :ref:`records-restore`)
 
 Related
 -------
@@ -3318,6 +3404,8 @@ Related
 - :doc:`security-model` for the short version
 - :doc:`tamper-counters` for every counter and its hooks
 - :ref:`coverage-by-threat` for the tests that exercise each threat
+- :doc:`/reference/formats/sealed-records` for the envelopes and the
+  chain of a confidential upatch's records
 - :doc:`cryptography` for every algorithm and where it is used
 - :doc:`/internals/enforcement`, :doc:`/internals/seal`,
   :doc:`/internals/signed-loader` and

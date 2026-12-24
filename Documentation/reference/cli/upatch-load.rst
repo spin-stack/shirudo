@@ -94,7 +94,9 @@ Description
    ``security.bpf.shirudo.uprobe`` (``link_create`` phase). A config
    upatch attaches no program: its map goes in the ``config`` pin there,
    its binding in ``security.bpf.shirudo.config``, and the map into the
-   slot of the base's outer map.
+   slot of the base's outer map. A upatch signed as confidential gets
+   the mark on its pin directory, ``security.bpf.shirudo.confidential``,
+   before its first map is pinned.
 #. It copies the artifact to ``/var/lib/shirudo/upatches/<name>.upatch``,
    the archive that ``init`` restores at boot (``persist`` phase).
 #. It extends the register with the ``upatch_load`` event for the name and
@@ -106,7 +108,10 @@ Description
    report, written before, does not cover this step. ``load`` opens the
    ``--get`` file, truncated, before the pre-flight, and refuses with
    nothing loaded when it cannot (``parse`` phase, ``unknown``); a load
-   that fails later leaves it empty.
+   that fails later leaves it empty. It refuses the same way a upatch
+   signed as confidential on a target without a records key, whose maps
+   the document could not show
+   (:doc:`/reference/formats/sealed-records`).
 
 A Java upatch (see :doc:`/upatches/write/java-agents`) takes these steps
 in place of loading, running and attaching a loader: ``load`` checks its

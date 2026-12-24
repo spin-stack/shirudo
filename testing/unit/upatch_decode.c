@@ -30,6 +30,9 @@ struct decoder_fixture {
 	struct upatch_signed_trailer trailer;
 };
 
+/* Whether the map decoded is one of a confidential upatch. */
+static bool confidential;
+
 /*
  * Runs source as the decoder of map records of upatch, from an artifact
  * whose decoder entry names decoder_upatch.
@@ -47,6 +50,7 @@ static void decode_named(const char *upatch, const char *decoder_upatch,
 		.serialized = true,
 		.max_entries = 1,
 		.type_name = "array",
+		.confidential = confidential,
 	};
 	size_t out_len = 0;
 	char *out = NULL;
@@ -183,9 +187,9 @@ static void fixed_records_keep_the_first_slot_of_a_chunked_page(void)
 	       0, "{\"got\":\"7,true\"}");
 }
 
-static void decoder_error_is_sanitized(void)
+/* What a decoder that fails with source prints. */
+static void decode_error(const char *source, char *output, size_t size)
 {
-	char output[256] = {};
 	int capture, saved;
 	ssize_t len;
 
@@ -194,16 +198,37 @@ static void decoder_error_is_sanitized(void)
 	saved = dup(STDERR_FILENO);
 	ASSERT_TRUE(saved >= 0);
 	ASSERT_EQ(dup2(capture, STDERR_FILENO), STDERR_FILENO);
-	decode("function decode(input) error('\\27]0;title\\7', 0) end",
-	       -EINVAL, NULL);
+	decode(source, -EINVAL, NULL);
 	ASSERT_EQ(dup2(saved, STDERR_FILENO), STDERR_FILENO);
 	EXPECT_EQ(close(saved), 0);
 	ASSERT_EQ(lseek(capture, 0, SEEK_SET), 0);
-	len = read(capture, output, sizeof(output) - 1);
+	len = read(capture, output, size - 1);
 	ASSERT_TRUE(len > 0);
-	EXPECT_TRUE(str_contains(output, "decoder failed: ?]0;title?\n"));
-	EXPECT_FALSE(memchr(output, '\033', len));
+	output[len] = '\0';
 	EXPECT_EQ(close(capture), 0);
+}
+
+static void decoder_error_is_sanitized(void)
+{
+	char output[256];
+
+	decode_error("function decode(input) error('\\27]0;title\\7', 0) end",
+		     output, sizeof(output));
+	EXPECT_TRUE(str_contains(output, "decoder failed: ?]0;title?\n"));
+	EXPECT_FALSE(str_contains(output, "\033"));
+}
+
+/* The message can hold what the map recorded. */
+static void decoder_error_of_a_confidential_upatch_is_withheld(void)
+{
+	char output[256];
+
+	confidential = true;
+	decode_error("function decode(input) error('record', 0) end",
+		     output, sizeof(output));
+	confidential = false;
+	EXPECT_TRUE(str_contains(output, "decoder failed: message withheld"));
+	EXPECT_FALSE(str_contains(output, "record"));
 }
 
 static const struct unit_case cases[] = {
@@ -216,6 +241,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(decoder_cannot_reach_unbudgeted_code),
 	UNIT_CASE(fixed_records_keep_the_first_slot_of_a_chunked_page),
 	UNIT_CASE(decoder_error_is_sanitized),
+	UNIT_CASE(decoder_error_of_a_confidential_upatch_is_withheld),
 	{}
 };
 

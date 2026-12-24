@@ -6,6 +6,11 @@
 
 #define EINVAL 22
 
+/* The confidential build of it has another name. */
+#ifndef FIXTURE_NAME
+#define FIXTURE_NAME "shirudo-test-serialized-metric"
+#endif
+
 char _license[] SEC("license") = "Dual BSD/GPL";
 
 struct counter_value { __u64 packets; __u64 bytes; };
@@ -44,7 +49,7 @@ const struct decoder_manifest counters_decoder SEC(".rodata") = {
 	.api_version = 1,
 	.input_format = UPATCH_DECODER_INPUT_MAP_V1,
 	.export_signal = UPATCH_DECODER_EXPORT_METRIC,
-	.upatch = "shirudo-test-serialized-metric",
+	.upatch = FIXTURE_NAME,
 	.map = "counters",
 	.source = "decoders/counters.lua",
 	.entrypoint = "decode",

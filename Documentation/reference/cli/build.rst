@@ -140,8 +140,9 @@ Building a upatch
    outer map ``--config-map``. See `Building a config upatch`_.
 #. With ``--confidential``, it signs a mark into the upatch that what its
    maps hold is confidential, the ``CONF`` section. A target then shows
-   the maps only sealed to the key of its config image. A target whose
-   shirudo does not know the mark refuses the load.
+   the maps only sealed to the key of its config image
+   (:doc:`/reference/formats/sealed-records`). A target whose shirudo
+   does not know the mark refuses the load.
 
 The helper prints ``build: wrote <output>, upatch <name>, <n> programs,
 <n> maps, <n> decoders, <n> loader instructions``, with ``unload

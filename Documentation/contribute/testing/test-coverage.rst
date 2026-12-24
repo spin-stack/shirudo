@@ -1533,6 +1533,16 @@ unit tests offline with the pinned Rust toolchain.
      - ``status --otel`` on a target: one record, the body as a string
        with its keys in order, the quote as the one attribute and the
        severity of the verdict
+   * - ``t8107-sealed-map``
+     - The maps of a confidential upatch on a target. Without a records
+       key ``upatch map`` in each form, ``upatch get`` and ``upatch load
+       --get`` refuse and show nothing, and ``--all`` exports the other
+       upatches. With one, each shows envelopes alone, which open to the
+       map's records; an export drains the map and extends the records
+       index, whose value the envelopes fold to; one that no collector
+       took names its interval as lost; root cannot take the mark off
+       the pins; a upatch without the mark reads the same before and
+       after, and defines no records index.
 
 ``end2end`` (9)
 ~~~~~~~~~~~~~~~
@@ -1907,12 +1917,13 @@ named type of the running kernel's BTF. The other
 modules are reached through the test helpers, the fuzz targets and the binaries
 the functional tests run.
 
-Two more suites cover the sealed records: ``hpke`` opens what
+Three more suites cover the sealed records: ``hpke`` opens what
 :src:`util/hpke.c` seals with a receiver of its own
 (:src:`testing/helper/hpke-open.h`), which it first holds to a message
 that Go's ``crypto/hpke`` sealed. ``records`` opens the envelopes of
 :src:`util/records.c` with it too, and holds the two events of an
-interval to digests computed outside shirudo.
+interval to digests computed outside shirudo. ``sealed_map`` opens what
+:src:`util/sealed_map.c` makes of a map, and refuses keys that are none.
 
 The ``image_cache`` suite interrupts an HTTPS fetch during a stalled DNS
 lookup and checks that the command removes the staging directory and
@@ -2150,7 +2161,9 @@ Coverage by area
      - ``t4001``, ``t4003``, ``t4101``, ``t4102``, ``t4103``,
        ``t6125``, ``t6128``, ``t6143``, ``t6144``. Unit: ``chain``, ``tpm``
    * - Sealed records
-     - ``t4011``, ``t4103``. Unit: ``hpke``, ``records``
+     - ``t3016``, ``t4011``, ``t4103``, ``t8107``. Unit: ``hpke``,
+       ``records``, ``sealed_map``, ``upatch``, ``upatch_decode``,
+       ``upatch_pins``
    * - Attestation
      - ``t2003``, ``t2005``, ``t4003``, ``t4004``, ``t4008``,
        ``t4102``, ``t4104``, ``t9105``, ``t9109``, ``t9112``. Fuzz:
@@ -2193,7 +2206,7 @@ Coverage by area
        ``t6142``. Unit: ``upatch_files``
    * - Telemetry
      - ``t4006``, ``t4104``, ``t6139``, ``t7109``, ``t7110``, ``t8001`` to
-       ``t8007``, ``t8101`` to ``t8106``, ``t9101`` to ``t9105``,
+       ``t8007``, ``t8101`` to ``t8107``, ``t9101`` to ``t9105``,
        ``t9107``, ``t9109``, ``t9110``, ``t9111``. Fuzz: ``otel``,
        ``quote-check``,
        ``serializer``.
@@ -2269,6 +2282,9 @@ The threats are those of :doc:`/security/threat-model`.
        ``t6113``, ``t6127``, ``t6130``, ``t6131``, ``t6132``
    * - :ref:`T12 <tm-t12>` Interrupted image activation
      - ``t4004``, ``t5007``, ``t5105``, ``t6004``
+   * - :ref:`T13 <tm-t13>` Reading or draining upatch state
+     - ``t0057``, ``t4011``, ``t4103``, ``t6107``, ``t6108``, ``t6109``,
+       ``t6110``, ``t6161``, ``t8107``
 
 Coverage of tamper counters
 ---------------------------

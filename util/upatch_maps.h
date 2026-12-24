@@ -67,6 +67,7 @@ struct map_view {
 	__u64		lifetime_start_ns; /* pin-dir ctime; metric reset boundary */
 	bool		has_payload;	/* the pin directory's payload digest */
 	__u8		payload[UPATCH_PAYLOAD_HASH_LEN];
+	bool		confidential;	/* signed as one: shown sealed alone */
 	bool		truncated;
 	__u32		n_truncated_at;
 	bool		serialized;
@@ -113,8 +114,12 @@ void map_summary_free(struct map_summary *list, size_t n);
  * Serializer-backed maps are drained by a read, as the map-export timer
  * expects. MAP_READ_PEEK asks the serializer for the interval
  * being collected without taking it from the exporter.
+ *
+ * A map of a confidential upatch is -EPERM without MAP_READ_SEALED, by
+ * which the caller says that it seals what it shows of one.
  */
 #define MAP_READ_PEEK	(1u << 0)
+#define MAP_READ_SEALED	(1u << 1)
 
 int  upatch_maps_read(const char *upatch, const char *map,
 		      __u32 max_entries_cap, __u32 flags,

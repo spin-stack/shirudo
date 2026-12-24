@@ -221,6 +221,8 @@ A config image holds these files and directories:
 - ``etc/shirudo/bpm/upatch-tree.conf``, the tree subscription, with
   the certificate authority of a tree service it names;
 - ``etc/shirudo/node.labels``, the labels tree selectors match;
+- ``etc/shirudo/records.pub``, the public key that the maps of
+  confidential upatches are sealed to (:ref:`records-key`);
 - ``keys/trusted/``, further BPF certificates, each with a ``.vouch``
   signature by a certificate already in the set;
 - ``keys/revoked/``, revoked certificates named
@@ -411,8 +413,8 @@ What can change without a reboot
 
    * - Change
      - How
-   * - Repositories, tree subscription, node labels, eventlog limit,
-       export settings
+   * - Repositories, tree subscription, node labels, records key,
+       eventlog limit, export settings
      - A new config image and ``shirudo image update``.
    * - Revoking an enrolled BPF certificate
      - A new config image with the certificate in ``keys/revoked/``. It

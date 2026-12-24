@@ -63,8 +63,10 @@
 #include "util/hex.h"
 #include "util/malloc.h"
 #include "util/paths.h"
+#include "util/records.h"
 #include "util/report.h"
 #include "util/seal.h"
+#include "util/sealed_map.h"
 #include "util/timefmt.h"
 #include "util/upatch.h"
 #include "util/upatch_decode.h"
@@ -3497,6 +3499,22 @@ static int config_attach(const struct signed_load *sl)
 	return 0;
 }
 
+/* Before the maps are pinned: whoever reads one finds the mark. */
+static int confidential_record(struct signed_load *sl)
+{
+	const __le32 mark = cpu_to_le32(UPATCH_CONFIDENTIAL_VERSION);
+	int ret;
+
+	if (!upatch_signed_confidential(sl->u))
+		return 0;
+	ret = set_pin_record(sl->upatch_name, XATTR_CONFIDENTIAL,
+			     &mark, sizeof(mark), "confidential mark");
+	if (ret)
+		rep_fail(sl->rep, "link_create", "unknown", -ret,
+			 "cannot record on the pin directory that the upatch is confidential; the load was undone");
+	return ret;
+}
+
 static int signed_load_run(struct signed_load *sl)
 {
 	const struct upatch *u = sl->u;
@@ -3514,7 +3532,8 @@ static int signed_load_run(struct signed_load *sl)
 	if (loader_ctx_alloc(sl) || loader_ctx_bind_policy_maps(sl) ||
 	    loader_run(sl) ||
 	    (sl->is_config ? config_attach(sl) :
-			     usdt_prepare(sl) || upatch_attach(sl)))
+			     usdt_prepare(sl) || upatch_attach(sl)) ||
+	    confidential_record(sl))
 		return 1;
 
 	pin_upatch_maps(sl->cx->maps, u->hdr.nr_maps, sl->shared_policy_map_idx,
@@ -3994,6 +4013,27 @@ static int emit_json_record(const char *path, const char *json, size_t len)
 {
 	return path ? append_json_record(path, json, len) :
 		print_json_record(json, len);
+}
+
+/*
+ * The key that the maps of the confidential upatch name are sealed to. On
+ * a failure it has said why cmd refuses to show them.
+ */
+static int records_key(const char *cmd, const char *name,
+		       __u8 key[HPKE_KEY_LEN])
+{
+	int ret = sealed_map_key(key);
+
+	if (ret == -ENOENT)
+		pr_err("%s: %s is confidential, and the config image has no etc/shirudo/records.pub to seal its maps to",
+		       cmd, name);
+	else if (ret == -EINVAL)
+		pr_err("%s: %s is confidential, and etc/shirudo/records.pub of the config image is no ML-KEM-1024 and P-384 key",
+		       cmd, name);
+	else if (ret)
+		pr_err("%s: %s is confidential, and etc/shirudo/records.pub of the config image cannot be read: %s",
+		       cmd, name, strerror(-ret));
+	return ret;
 }
 
 static int persist_upatch(const __u8 *buf, size_t len, const char *name)
@@ -4854,6 +4894,18 @@ static int upatch_load(const struct op_args *args, int fd)
 		rep_fail(&rep, "parse", "parser_rejected", 0,
 			 "unsafe upatch name");
 		goto done;
+	}
+	if (args->get && upatch_signed_confidential(&u)) {
+		__u8 key[HPKE_KEY_LEN];
+
+		err = records_key("upatch load", name, key);
+		if (err) {
+			pr_err("upatch load: --get cannot show the maps of %s; nothing loaded",
+			       name);
+			rep_fail(&rep, "parse", "unknown", -err,
+				 "no records key for --get of a confidential upatch");
+			goto done;
+		}
 	}
 	/*
 	 * The read-back holds every map of the upatch: its file is made
@@ -5942,40 +5994,199 @@ static int show_one_map(const char *upatch, const char *map,
 	return ret;
 }
 
-static int export_one_map(const char *upatch, const char *map,
-			  bool json_output, const char *json_path, bool otel,
-			  const struct otel_opts *otel_opts,
-			  bool show_full, bool peek, bool raw)
+/* How upatch map shows the maps it is asked for, and where. */
+struct map_export {
+	bool			json;
+	const char		*json_path;	/* NULL for standard output */
+	bool			otel;
+	struct otel_opts	otel_opts;
+	bool			show_full;
+	bool			peek;
+	bool			raw;
+	/* Of the confidential upatches: their key and, once taken, chain. */
+	bool			keyed;
+	__u8			key[HPKE_KEY_LEN];
+	bool			chained;
+	struct records_chain	chain;
+};
+
+static void map_export_clear(struct map_export *x)
 {
-	struct map_view v = {};
-	__u32 cap = (show_full || json_output || otel) ? 0 :
+	if (x->chained)
+		records_chain_release(&x->chain);
+}
+
+/* Whether the map has a pin, so that one that has none opens no interval. */
+static bool map_pinned(const char *upatch, const char *map)
+{
+	char path[PATH_MAX];
+
+	return !upatch_pin_path(path, sizeof(path), upatch, "maps", map, NULL) &&
+	       path_exists(path);
+}
+
+static int read_one_map(const struct map_export *x, const char *upatch,
+			const char *map, __u32 flags, struct map_view *v)
+{
+	__u32 cap = (x->show_full || x->json || x->otel) ? 0 :
 		MAP_ENTRIES_DEFAULT;
-	int err, ret = 0;
+	int err;
 
 	err = upatch_maps_read(upatch, map, cap,
-			       peek ? MAP_READ_PEEK : 0, &v);
+			       flags | (x->peek ? MAP_READ_PEEK : 0), v);
 	if (err == -ENOENT)
 		pr_err("upatch map: %s has no map %s", upatch, map);
 	else if (err)
 		pr_err("upatch map: cannot read %s/%s: %s", upatch, map,
 		       strerror(-err));
-	if (err) {
-		map_view_free(&v);
-		return 1;
+	if (err)
+		map_view_free(v);
+	return err;
+}
+
+/* The envelope as one line, to every place x names. */
+static int send_sealed_map(const struct map_export *x, const char *upatch,
+			   const char *map, const struct sealed_map *s)
+{
+	struct json_emit e = { .max = s->text_size + JSON_MAX_BYTES };
+	int err, ret = 0;
+
+	sealed_map_emit(&e, upatch, map, s);
+	if (e.err) {
+		pr_err("upatch map: cannot encode the envelope of %s/%s: %s",
+		       upatch, map, strerror(-e.err));
+		ret = e.err;
+		goto out;
 	}
-	if (json_output || !otel)
-		ret = show_one_map(upatch, map, &v, raw, json_output,
-				   json_path);
-	if (otel) {
+	if (x->json || !x->otel) {
+		err = emit_json_record(x->json_path, e.buf, e.len);
+		if (err) {
+			pr_err("upatch map: write the envelope of %s/%s to %s: %s",
+			       upatch, map, x->json_path ? x->json_path :
+			       "standard output", strerror(-err));
+			ret = err;
+		}
+	}
+	if (x->otel) {
+		err = upatch_maps_otel_send_sealed(&x->otel_opts, upatch,
+						   e.buf, e.len);
+		if (err) {
+			pr_err("upatch map: OTLP export %s/%s: %s", upatch, map,
+			       strerror(-err));
+			ret = err;
+		}
+	}
+out:
+	xfree(e.buf, e.cap);
+	return ret;
+}
+
+/* The chain the intervals of this command go on, taken at the first. */
+static int take_chain(struct map_export *x)
+{
+	int ret;
+
+	if (x->chained)
+		return 0;
+	ret = state_dir_open(RECORDS_STATE_DIR, true);
+	if (ret < 0)
+		pr_err("upatch map: open %s/%s: %s", VAR_LIB,
+		       RECORDS_STATE_DIR, strerror(-ret));
+	else
+		ret = records_chain_take(&x->chain, ret);
+	x->chained = !ret;
+	return ret;
+}
+
+/*
+ * A map of a confidential upatch leaves in an envelope alone. An export is
+ * an interval of the chain, opened before the map is drained and sealed
+ * once every place asked for has the envelope: one that fails in between
+ * leaves an interval that names what was lost. A peek leaves the records
+ * to the exporter and is outside the chain.
+ */
+static int export_sealed_map(struct map_export *x, const char *upatch,
+			     const char *map)
+{
+	struct sealed_map s = {};
+	struct map_view v = {};
+	int err;
+
+	if (!x->keyed && records_key("upatch map", upatch, x->key))
+		return 1;
+	x->keyed = true;
+	if (!x->peek) {
+		if (!map_pinned(upatch, map)) {
+			pr_err("upatch map: %s has no map %s", upatch, map);
+			return 1;
+		}
+		err = take_chain(x);
+		if (!err)
+			err = records_interval_open(&x->chain);
+		if (err) {
+			pr_err("upatch map: %s/%s is not exported: its interval cannot be opened in the TPM: %s",
+			       upatch, map, strerror(-err));
+			return 1;
+		}
+	}
+	err = read_one_map(x, upatch, map, MAP_READ_SEALED, &v);
+	if (!err) {
+		err = sealed_map_make(&v, x->raw, x->key,
+				      x->peek ? 0 : x->chain.seq,
+				      x->peek ? NULL : x->chain.before, &s);
+		if (err)
+			pr_err("upatch map: cannot seal %s/%s: %s", upatch, map,
+			       strerror(-err));
+	}
+	map_view_free(&v);
+	if (!err)
+		err = send_sealed_map(x, upatch, map, &s);
+	if (!err && !x->peek)
+		err = records_interval_seal(&x->chain, s.envelope, s.len);
+	if (err && !x->peek)
+		pr_err("upatch map: interval %llu, of %s/%s, stays open in the TPM: a receiver counts it as lost",
+		       x->chain.seq, upatch, map);
+	sealed_map_free(&s);
+	return err ? 1 : 0;
+}
+
+/* 1 when upatch shows its maps sealed alone, 0 when not, or -errno. */
+static int upatch_is_confidential(const char *upatch)
+{
+	int dir, ret;
+
+	dir = upatch_pins_open(upatch);
+	if (dir < 0)
+		return dir;
+	ret = upatch_pins_confidential(dir);
+	close(dir);
+	return ret;
+}
+
+static int export_one_map(struct map_export *x, const char *upatch,
+			  const char *map)
+{
+	struct map_view v = {};
+	int err, ret = 0;
+
+	/* What cannot tell fails the read too, which looks again. */
+	if (upatch_is_confidential(upatch) > 0)
+		return export_sealed_map(x, upatch, map);
+	if (read_one_map(x, upatch, map, 0, &v))
+		return 1;
+	if (x->json || !x->otel)
+		ret = show_one_map(upatch, map, &v, x->raw, x->json,
+				   x->json_path);
+	if (x->otel) {
 		__u32 decoder_signal;
 
 		err = upatch_decode_map_signal(&v, &decoder_signal);
 		if (err == -ENODATA)
 			err = upatch_maps_otel_send(&v, OTEL_AUTO,
-						    otel_opts);
+						    &x->otel_opts);
 		else if (!err)
 			err = upatch_maps_otel_send_decoded(&v, decoder_signal,
-							    otel_opts);
+							    &x->otel_opts);
 		if (err) {
 			pr_err("upatch map: OTLP export %s/%s: %s", upatch, map,
 			       strerror(-err));
@@ -6029,13 +6240,14 @@ static int cmd_upatch_map(int argc, const char **argv)
 	struct config export_cfg __cleanup(config_clear) = {};
 	char tenant_token[TENANT_TOKEN_SIZE] __sensitive
 		__cleanup(otel_tenant_token_wipe) = {};
-	struct map_summary *list = NULL;
-	struct otel_opts otel_opts = {
-		.retries = 3,
+	struct map_export x __cleanup(map_export_clear) = {
+		.otel_opts = {
+			.retries = 3,
+		},
 	};
-	const char *upatch = NULL, *map = NULL, *json_path = NULL;
-	bool all = false, json_output = false, show_full = false;
-	bool otel = false, peek = false, raw = false;
+	const char *upatch = NULL, *map = NULL;
+	struct map_summary *list = NULL;
+	bool all = false;
 	struct opt_parser p;
 	int ret = 0, opt;
 	size_t n = 0;
@@ -6048,20 +6260,20 @@ static int cmd_upatch_map(int argc, const char **argv)
 			all = true;
 			break;
 		case UPATCH_MAP_JSON:
-			json_output = true;
-			json_path = p.value;
+			x.json = true;
+			x.json_path = p.value;
 			break;
 		case UPATCH_MAP_SHOW_FULL:
-			show_full = true;
+			x.show_full = true;
 			break;
 		case UPATCH_MAP_PEEK:
-			peek = true;
+			x.peek = true;
 			break;
 		case UPATCH_MAP_RAW:
-			raw = true;
+			x.raw = true;
 			break;
 		case UPATCH_MAP_OTEL:
-			otel = true;
+			x.otel = true;
 			break;
 		case OPT_ARG:
 			if (map) {
@@ -6083,14 +6295,14 @@ static int cmd_upatch_map(int argc, const char **argv)
 	if (all) {
 		if (map_export_config_load(&export_cfg))
 			return 1;
-		if (!json_output && export_cfg.map_export_json_path[0]) {
-			json_path = export_cfg.map_export_json_path;
-			json_output = true;
+		if (!x.json && export_cfg.map_export_json_path[0]) {
+			x.json_path = export_cfg.map_export_json_path;
+			x.json = true;
 		}
-		if (!otel && export_cfg.map_export_otel_endpoint[0])
-			otel = true;
-		if (otel && map_export_settings(&export_cfg, tenant_token,
-						&otel_opts))
+		if (!x.otel && export_cfg.map_export_otel_endpoint[0])
+			x.otel = true;
+		if (x.otel && map_export_settings(&export_cfg, tenant_token,
+						  &x.otel_opts))
 			return 1;
 	}
 
@@ -6098,18 +6310,18 @@ static int cmd_upatch_map(int argc, const char **argv)
 	 * A serializer hands each record to one reader. Only an export takes
 	 * them, so that a look at a map leaves them to the export timer.
 	 */
-	if (!all && !json_path && !otel)
-		peek = true;
+	if (!all && !x.json_path && !x.otel)
+		x.peek = true;
 
 	if (all && (upatch || map)) {
 		opt_usage(&p, "--all does not accept positional arguments");
 		return EXIT_USAGE;
 	}
-	if (otel && !all && (!upatch || !map)) {
+	if (x.otel && !all && (!upatch || !map)) {
 		opt_usage(&p, "--otel requires <upatch> and <map>");
 		return EXIT_USAGE;
 	}
-	if (raw && (!map || otel)) {
+	if (x.raw && (!map || x.otel)) {
 		opt_usage(&p, "--raw requires <upatch> and <map>, and no --otel");
 		return EXIT_USAGE;
 	}
@@ -6136,12 +6348,11 @@ static int cmd_upatch_map(int argc, const char **argv)
 	}
 	if (upatch && map) {
 		/* --all loaded the configuration above; one map loads it here. */
-		if (otel && (map_export_config_load(&export_cfg) ||
-			     map_export_settings(&export_cfg, tenant_token,
-						 &otel_opts)))
+		if (x.otel && (map_export_config_load(&export_cfg) ||
+			       map_export_settings(&export_cfg, tenant_token,
+						   &x.otel_opts)))
 			return 1;
-		return export_one_map(upatch, map, json_output, json_path, otel,
-				      &otel_opts, show_full, peek, raw);
+		return export_one_map(&x, upatch, map);
 	}
 
 	if (all) {
@@ -6149,9 +6360,7 @@ static int cmd_upatch_map(int argc, const char **argv)
 
 		upatch_maps_list_all(&list, &n);
 		for (k = 0; k < n; k++) {
-			if (export_one_map(list[k].upatch, list[k].name,
-					   json_output, json_path, otel,
-					   &otel_opts, show_full, peek, false) != 0)
+			if (export_one_map(&x, list[k].upatch, list[k].name) != 0)
 				ret = 1;
 		}
 		map_summary_free(list, n);
@@ -6164,7 +6373,7 @@ static int cmd_upatch_map(int argc, const char **argv)
 		upatch_maps_list_all(&list, &n);
 	}
 
-	if (json_output) {
+	if (x.json) {
 		struct json_emit e = { .max = JSON_MAX_BYTES };
 		size_t k;
 
@@ -6191,12 +6400,12 @@ static int cmd_upatch_map(int argc, const char **argv)
 			       strerror(-e.err));
 			ret = 1;
 		} else {
-			int err = emit_json_record(json_path, e.buf, e.len);
+			int err = emit_json_record(x.json_path, e.buf, e.len);
 
 			if (err) {
-				if (json_path)
+				if (x.json_path)
 					pr_err("upatch map: append JSON to %s: %s",
-					       json_path, strerror(-err));
+					       x.json_path, strerror(-err));
 				else
 					pr_err("upatch map: print JSON: %s",
 					       strerror(-err));
@@ -6229,6 +6438,8 @@ struct upatch_get_ctx {
 	__u32		n_ents;
 	__u32		n_recs;	/* raw line_info record count, for free() */
 	struct btf	*btf;
+	bool		confidential;	/* its maps are shown sealed to key */
+	__u8		key[HPKE_KEY_LEN];
 };
 
 static void upatch_get_ctx_free(struct upatch_get_ctx *c)
@@ -6364,11 +6575,24 @@ struct get_map_row {
 	int		err;
 	bool		counted;	/* read entry by entry */
 	struct map_view	v;
+	struct sealed_map sealed;	/* in place of v, when confidential */
 };
+
+/* An envelope is for a program: the text does not read the map for one. */
+static void get_sealed_row(const struct upatch_get_ctx *c, __u32 map_cap,
+			   struct get_map_row *r)
+{
+	r->err = upatch_maps_read(c->upatch, r->m->name, map_cap,
+				  MAP_READ_PEEK | MAP_READ_SEALED, &r->v);
+	if (!r->err)
+		r->err = sealed_map_make(&r->v, true, c->key, 0, NULL,
+					 &r->sealed);
+	map_view_free(&r->v);
+}
 
 static void get_map_rows(const struct upatch_get_ctx *c,
 			 const struct map_summary *maps, size_t nm,
-			 __u32 map_cap, struct get_map_row *rows)
+			 __u32 map_cap, bool json, struct get_map_row *rows)
 {
 	size_t k;
 
@@ -6376,6 +6600,11 @@ static void get_map_rows(const struct upatch_get_ctx *c,
 		struct get_map_row *r = &rows[k];
 
 		r->m = &maps[k];
+		if (c->confidential) {
+			if (json)
+				get_sealed_row(c, map_cap, r);
+			continue;
+		}
 		r->err = upatch_maps_read(c->upatch, maps[k].name, map_cap,
 					  MAP_READ_PEEK, &r->v);
 		r->counted = !r->err && !r->v.serialized && !r->v.skipped;
@@ -6386,12 +6615,15 @@ static void get_map_rows_free(struct get_map_row *rows, size_t nm)
 {
 	size_t k;
 
-	for (k = 0; rows && k < nm; k++)
+	for (k = 0; rows && k < nm; k++) {
 		map_view_free(&rows[k].v);
+		sealed_map_free(&rows[k].sealed);
+	}
 	xfree(rows, nm * sizeof(*rows));
 }
 
-static void render_maps_text(const struct get_map_row *rows, size_t nm)
+static void render_maps_text(const struct get_map_row *rows, size_t nm,
+			     bool confidential)
 {
 	size_t w_name = NAME_COLUMN_MIN, w_type = strlen("TYPE"), k;
 	char entries[16];
@@ -6408,7 +6640,9 @@ static void render_maps_text(const struct get_map_row *rows, size_t nm)
 	printf("  %-*s  %-*s  %-11s  %s\n", (int)w_name, "NAME", (int)w_type,
 	       "TYPE", "MAX ENTRIES", "ENTRIES");
 	for (k = 0; k < nm; k++) {
-		if (rows[k].err)
+		if (confidential)
+			strscpy_literal(entries, "sealed");
+		else if (rows[k].err)
 			strscpy_literal(entries, "?");
 		else if (!rows[k].counted)
 			strscpy_literal(entries, "none");
@@ -6488,7 +6722,7 @@ static void render_get_text(const struct upatch_get_ctx *c,
 		printf("%-22s %llu\n", "Missed runs:", c->missed);
 
 	render_programs_text(c);
-	render_maps_text(rows, nm);
+	render_maps_text(rows, nm, c->confidential);
 	if (!source)
 		return;
 	printf("\nSource:\n");
@@ -6576,7 +6810,7 @@ static int render_get_json(const char *cmd, const struct upatch_get_ctx *c,
 	json_obj_close(&e);
 	json_arr_open(&e, "maps");
 	for (k = 0; k < nm; k++) {
-		if (!rows[k].err) {
+		if (!rows[k].err && !c->confidential) {
 			upatch_maps_emit_json_object(&e, &rows[k].v);
 			continue;
 		}
@@ -6584,7 +6818,10 @@ static int render_get_json(const char *cmd, const struct upatch_get_ctx *c,
 		json_kv_string(&e, "name", rows[k].m->name);
 		json_kv_string(&e, "type", rows[k].m->type_name);
 		json_kv_int(&e, "max_entries", rows[k].m->max_entries);
-		json_kv_string(&e, "error", strerror(-rows[k].err));
+		if (rows[k].err)
+			json_kv_string(&e, "error", strerror(-rows[k].err));
+		else
+			json_kv_string(&e, "envelope", rows[k].sealed.text);
 		json_obj_close(&e);
 	}
 	json_arr_close(&e);
@@ -6639,8 +6876,15 @@ static int upatch_get_show(const char *cmd, const char *want, bool json,
 		return 1;
 	}
 	ret = upatch_get_collect(want, &ctx);
-	if (ret != 0) {
+	if (!ret) {
+		ret = upatch_is_confidential(want);
+		ctx.confidential = ret > 0;
+	}
+	if (ret < 0)
 		pr_err("%s: cannot read %s: %s", cmd, want, strerror(-ret));
+	else if (ctx.confidential)
+		ret = records_key(cmd, want, ctx.key);
+	if (ret) {
 		upatch_get_ctx_free(&ctx);
 		if (out)
 			seal_output_close(out);
@@ -6653,7 +6897,7 @@ static int upatch_get_show(const char *cmd, const char *want, bool json,
 		pr_err("%s: out of memory", cmd);
 		ret = 1;
 	} else {
-		get_map_rows(&ctx, maps, nm, map_cap, rows);
+		get_map_rows(&ctx, maps, nm, map_cap, json, rows);
 		if (json) {
 			ret = render_get_json(cmd, &ctx, rows, nm, out);
 			out = NULL;
