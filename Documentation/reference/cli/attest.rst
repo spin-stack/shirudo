@@ -44,6 +44,9 @@ Description
   and optional config NvPCR with the verifier's nonce,
 - a quote of the selected PCRs bound to the opening signatures,
 - closing certifications of the same registers bound to the quote signature,
+- a certification of the records index (NV index ``0x01818E05``), bound to
+  the quote signature, when the target exported a map of a confidential
+  upatch since its last TPM reset (:doc:`/reference/formats/sealed-records`),
 - this boot's eventlog, the config activation records, and the firmware
   and systemd measurement logs,
 - the public areas and names of the attestation key and the endorsement
@@ -230,9 +233,9 @@ On the target, produce evidence for that nonce:
 0600. The document is JSON with the keys ``schema``, ``kind``
 (``shirudo-attestation``), ``version_id``, ``ts``, ``boot_id``,
 ``nonce``, ``pcr_bank``, ``pcr_mask``, ``pcrs``, ``ak``, ``ek``,
-``quote``, ``register``, ``eventlog``, ``config``, ``credential``,
-``ek_certificate`` and ``logs``. Read the attestation key name to pin at
-enrollment:
+``quote``, ``register``, ``records_index``, ``eventlog``, ``config``,
+``credential``, ``ek_certificate`` and ``logs``. Read the attestation
+key name to pin at enrollment:
 
 .. code-block:: console
 

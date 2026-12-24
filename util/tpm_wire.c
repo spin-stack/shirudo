@@ -12,6 +12,7 @@
 #include <shirudo/string.h>
 
 #include "crypto.h"
+#include "paths.h"
 #include "tpm_wire.h"
 
 #define TPM_CC_POLICY_OR		0x00000171u
@@ -292,6 +293,13 @@ int tpm_nv_name(__u32 index, __u32 attrs,
 	put_be16(pub + len, data_size);
 	put_be16(name, TPM_ALG_SHA256);
 	return sha256_buffer(pub, len + 2, name + 2);
+}
+
+int tpm_records_name(bool written, __u8 name[TPM_NAME_LEN])
+{
+	return tpm_nv_name(RECORDS_INDEX,
+			   TPM_RECORDS_ATTRS | (written ? TPM_NV_WRITTEN : 0),
+			   NULL, TPM_DIGEST_LEN, name);
 }
 
 /* The bytes of hash's digest, 0 for a hash shirudo does not use. */

@@ -3,14 +3,15 @@
 # Copyright (c) 2026 Authors of shirudo
 #
 # The chain of sealed records against a simulated TPM: what an exporter
-# leaves in the index, and what a receiver makes of the envelopes that
-# reach it.
+# leaves in the index, what a receiver makes of the envelopes that reach
+# it, and what attest says of the index.
 
 cd "$(dirname "$0")/../.."
 . ./test-lib.sh
 
 [ -x helper/tpmsim-cmd ] || test_skip_all "tpmsim-cmd not built (libtpms required)"
 [ -x helper/test-records ] || test_skip_all "test-records not built"
+[ -x ../shirudo ] || test_skip_all "shirudo not built"
 WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
@@ -197,6 +198,65 @@ test_expect_success 'a state that does not parse starts the numbers again' '
 	mv "$M/out" "$M/first" && mkdir "$M/out" &&
 	run export exec-3 &&
 	expect "cut 3" "$M"/first/*.env "$M"/out/*.env
+'
+
+# verified <evidence>: what attest verify makes of it, in $M/report. It
+# fails as a whole, since the simulator has no init record to replay.
+verified() {
+	! ../shirudo attest verify --evidence="$M/$1" \
+		--nonce="$(printf "06%.0s" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)" \
+		>"$M/report" 2>&1 &&
+		grep -q "OK    quote: carries the nonce" "$M/report"
+}
+
+machine attested
+test_expect_success 'attest certifies the records index from its first extension on' '
+	SHIRUDO_EVENTLOG_PATH="$M/none.log" \
+	SHIRUDO_EVENTLOG_PENDING_PATH="$M/none.log.pending" \
+		./helper/test-tpm-session keys "$M" &&
+	! grep -q records_index "$M/defined.json" &&
+	verified defined.json &&
+	! grep -q "records index" "$M/report" &&
+	verified written.json &&
+	[ "$(grep -c "OK    records index: " "$M/report")" -eq 5 ] &&
+	! grep -q "FAIL  records index" "$M/report" &&
+	grep -q "records index: the envelopes received must fold to $("$R" value)$" \
+		"$M/report"
+'
+
+# The register's closing certification is over the same nonce by the same
+# key: only the name in it tells it from one of the records index.
+test_expect_success 'attest verify refuses what is not a certification of the records index' '
+	python3 - "$M" <<-\EOF &&
+	import json, sys
+	work = sys.argv[1]
+	doc = json.load(open(work + "/written.json"))
+	register, index = doc["register"], doc["records_index"]
+	flip = lambda text, at: text[:at] + "%x" % (int(text[at], 16) ^ 1) + text[at + 1:]
+	cases = {
+	    "value": dict(index, value=flip(index["value"], 0)),
+	    "signature": dict(index, signature=flip(index["signature"], 40)),
+	    "register": dict(index, value=register["value"],
+	                     attest=register["after_attest"],
+	                     signature=register["after_signature"]),
+	    "opening": dict(index, value=register["value"],
+	                    attest=register["attest"],
+	                    signature=register["signature"]),
+	}
+	for name, changed in cases.items():
+	    json.dump(dict(doc, records_index=changed),
+	              open("%s/%s.json" % (work, name), "w"), separators=(",", ":"))
+	EOF
+	verified value.json &&
+	grep -q "FAIL  records index: certified name and contents" "$M/report" &&
+	verified signature.json &&
+	grep -q "FAIL  records index: ECDSA signature" "$M/report" &&
+	verified register.json &&
+	grep -q "OK    records index: ECDSA signature" "$M/report" &&
+	grep -q "OK    records index: carries the nonce" "$M/report" &&
+	grep -q "FAIL  records index: certified name and contents" "$M/report" &&
+	verified opening.json &&
+	grep -q "FAIL  records index: carries the nonce" "$M/report"
 '
 
 test_done

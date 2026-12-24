@@ -29,6 +29,17 @@ static void events_hash_their_documented_input(void)
 	EXPECT_STREQ(hex, "8ad75a81ff2c670513d8e810626e4ec01e0fc8a68b34225fe574828ddce7c8e1");
 }
 
+/* What tells shirudo's index from one that root defined in its place. */
+static void the_index_has_its_documented_name(void)
+{
+	char hex[2 * TPM_NAME_LEN + 1];
+	__u8 name[TPM_NAME_LEN];
+
+	ASSERT_EQ(tpm_records_name(true, name), 0);
+	hex_encode(name, sizeof(name), hex);
+	EXPECT_STREQ(hex, "000b1b6b7a57a2cb2891a9f931826b4ab54ec5cc046b83fe72e3a867cfeccc1b6ce8");
+}
+
 static void an_envelope_authenticates_its_header(void)
 {
 	static const __u8 head[] = {
@@ -82,6 +93,7 @@ static void no_key_makes_no_envelope(void)
 
 static const struct unit_case cases[] = {
 	UNIT_CASE(events_hash_their_documented_input),
+	UNIT_CASE(the_index_has_its_documented_name),
 	UNIT_CASE(an_envelope_authenticates_its_header),
 	UNIT_CASE(an_envelope_outside_the_chain_names_no_interval),
 	UNIT_CASE(no_key_makes_no_envelope),
