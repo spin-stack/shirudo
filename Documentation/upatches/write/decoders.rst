@@ -200,7 +200,7 @@ The decoder runs in a restricted LuaJIT state:
 - It is loaded as source text. LuaJIT does not verify bytecode, so a
   precompiled chunk is refused.
 - The JIT compiler is off, so that the instruction count sees every
-  instruction. One snapshot may take 1,000,000 virtual machine
+  instruction. One snapshot may take 4,000,000 virtual machine
   instructions, loading the chunk included, and 32 MiB of memory, and the
   result may nest 32 levels deep. ``pcall`` catches the error the limit
   raises, but from then on every instruction raises it again.

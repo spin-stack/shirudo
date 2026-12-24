@@ -91,7 +91,8 @@ int upatch_decode_map_file_otel(const char *path,
 #include "upatch_maps.h"
 #include "bpf/lib/serializer.h"
 
-#define LUA_INSN_LIMIT		1000000
+/* A full kernel-obs net map, 8192 IPv6 records, takes about 2.7 million. */
+#define LUA_INSN_LIMIT		4000000
 #define LUA_HOOK_COUNT		10000
 #define LUA_MEMORY_LIMIT	(32u * 1024u * 1024u)
 #define LUA_JSON_MAX_DEPTH	32
