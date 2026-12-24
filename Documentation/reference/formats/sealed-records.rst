@@ -213,8 +213,9 @@ TPM: a receiver counts it as lost``.
      - At the first export of a confidential map. A target that never
        exported one has no such index.
    * - Name
-     - The same on every target, as nothing in the index's public area is
-       a target's own.
+     - ``000b1b6b7a57a2cb2891a9f931826b4ab54ec5cc046b83fe72e3a867cfeccc1b6ce8``
+       once written, on every target: nothing in the index's public area
+       is a target's own.
 
 ``/var/lib/shirudo/records/state`` keeps the number of the interval
 opened last, so that the numbers go on after a TPM reset, which clears
@@ -261,10 +262,19 @@ is that of the two extends above.
        target's.
 
 The value certified by the TPM must then be one the receiver passed
-through. Envelopes after it are not certified yet: what they hold counts
-once a later certification covers them. A certified value that follows
-from the last by opening the next numbers names intervals in progress or
-lost. Any other value is a cut, a dropped newest envelope included.
+through. ``shirudo attest`` puts it in the evidence as
+``records_index.value`` (:doc:`evidence`), and ``shirudo attest verify``
+passes the evidence only when the attestation key signed that value
+under the index's name. The receiver gives ``shirudo attest`` a nonce of
+its own, without which older evidence would pass. Evidence without
+``records_index`` says that nothing was exported since the last TPM
+reset. The TPM does not sign that it is missing, so a receiver that
+holds an envelope of the same boot takes such evidence for a cut.
+Envelopes after the certified value are not certified yet: what they
+hold counts once a later certification covers them. A certified value
+that follows from the last by opening the next numbers names intervals
+in progress or lost. Any other value is a cut, a dropped newest envelope
+included.
 
 Envelopes are taken in the order of the chain. A transport that reorders
 them needs a receiver that sorts them by number first.
@@ -289,9 +299,10 @@ Resets, checkpoints and clones
        reset are never certified.
    * - Resume from a checkpoint of the disk, the memory and the TPM
      - The interval after the checkpoint is opened a second time, at the
-       value it was opened at before, with another envelope. When no
-       export ran between the checkpoint and the resume, the chain goes
-       on and the receiver does not see the resume.
+       value it was opened at before, with another envelope. The TPM
+       clock in a certification can be behind that of an earlier one.
+       When no export ran between the checkpoint and the resume, the
+       chain goes on and the receiver does not see the resume.
    * - The disk or the TPM taken back without the other
      - A cut, as the number and the value no longer go together. When the
        TPM alone goes back by one interval, the same as a checkpoint.

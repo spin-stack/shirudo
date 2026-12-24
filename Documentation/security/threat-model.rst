@@ -1705,7 +1705,9 @@ its fields, and checks the PCR 9 anchor. With ``--cert`` and
 ``--upatch`` it computes the expected init event, with
 ``--expect-chain`` it compares the register, and with
 ``--expect-bind-pcr``, ``--expect-pcr`` and ``--expect-config-root`` it
-compares the values the operator pins.
+compares the values the operator pins. The records index of
+:ref:`T13 <tm-t13>` is certified once, after the quote and over its
+signature.
 Which firmware, kernel and initrd values are acceptable is the platform
 owner's policy.
 
@@ -1721,7 +1723,7 @@ document can carry a software key's signatures (:ref:`U1 <tm-u1>`).
 :Refusal: ``Verdict: FAIL`` from ``shirudo attest verify``, with the
    failed check named
 :Counters: none
-:Tests: ``t4003``, ``t4004``, ``t4102``
+:Tests: ``t4003``, ``t4004``, ``t4011``, ``t4102``
 :Proofs: ``tpm-reader``, ``tpm-attest``, ``tpm-signature``,
    ``tpm-public``, ``attest-pcr``, ``attest-fields``,
    ``attest-name-digest``, ``config-evidence-parse``,
@@ -1917,10 +1919,12 @@ and with the digest of the envelope once every destination took it.
 undefines, writes or locks that index (``TpmWrite``). Whoever receives
 the envelopes folds them to the value of the index: a missing, altered,
 repeated or forged one does not fold, and an export stopped after the
-drain shows as an interval whose records are lost. The index is cleared
-at a TPM reset, and its numbers go on from a file under the seal.
-:ref:`records-receiver` gives the checks, and
-:ref:`records-restore` says what a receiver can tell of a checkpoint
+drain shows as an interval whose records are lost. ``shirudo attest``
+carries that value signed by the attestation key. Root can take it out
+of the evidence, and the receiver of an envelope of that boot then knows
+it is missing. The index is cleared at a TPM reset, and its numbers go
+on from a file under the seal. :ref:`records-receiver` gives the checks,
+and :ref:`records-restore` says what a receiver can tell of a checkpoint
 that is restored and of a clone.
 
 .. rst-class:: facts

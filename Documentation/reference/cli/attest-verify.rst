@@ -58,6 +58,10 @@ checks the following:
   as an endorsement primary, covering the listed PCRs and index, of one
   TPM boot with the same reset and restart counts, with each register
   retaining its certified value across the quote
+- the certification of the records index, when the evidence has one: the
+  key, the TPM boot, and the name every target's index has. Whether the
+  envelopes received lead to its value is for their receiver to check
+  (:ref:`records-receiver`)
 - the config root history against the quoted config PCR, and with
   ``--expect-config-root`` the approved root
 - the register's public area against the recorded PCR 9 and 11 binding,

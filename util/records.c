@@ -161,12 +161,11 @@ static __u64 next_interval(const struct records_chain *c,
 	return seq + 1;
 }
 
-static bool name_is(const struct tpm_nv_info *nv, __u32 attrs)
+static bool name_is(const struct tpm_nv_info *nv, bool written)
 {
 	__u8 name[TPM_NAME_LEN];
 
-	return !tpm_nv_name(RECORDS_INDEX, attrs, NULL, TPM_NV_DIGEST_LEN,
-			    name) &&
+	return !tpm_records_name(written, name) &&
 	       nv->name_len == sizeof(name) &&
 	       !memcmp(nv->name, name, sizeof(name));
 }
@@ -185,9 +184,9 @@ static int index_take(struct records_chain *c)
 	ret = tpm_nv_info(c->tpm, RECORDS_INDEX, &nv);
 	if (ret)
 		return ret;
-	if (nv.defined && name_is(&nv, TPM_RECORDS_ATTRS | TPM_NV_WRITTEN))
+	if (nv.defined && name_is(&nv, true))
 		return tpm_nv_read(c->tpm, RECORDS_INDEX, c->value);
-	if (nv.defined && name_is(&nv, TPM_RECORDS_ATTRS))
+	if (nv.defined && name_is(&nv, false))
 		return 0;
 	ret = config_load(&cfg);
 	if (ret) {

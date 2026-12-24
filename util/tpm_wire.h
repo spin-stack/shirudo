@@ -119,6 +119,13 @@ int tpm_nv_name(__u32 index, __u32 attrs,
 		__u16 data_size,
 		__u8 name[TPM_NAME_LEN]) __must_check;
 
+/*
+ * Name of the records index as shirudo defines it, before and after its
+ * first extension. It is the same on every target, so a verifier tells
+ * by it that a certification is of that index.
+ */
+int tpm_records_name(bool written, __u8 name[TPM_NAME_LEN]) __must_check;
+
 /* -EINVAL unless the public area names itself with SHA-256. */
 int tpm_object_name(const __u8 *public, size_t len,
 		    __u8 name[TPM_NAME_LEN]) __must_check;

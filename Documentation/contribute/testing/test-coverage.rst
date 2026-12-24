@@ -651,6 +651,9 @@ unit tests offline with the pinned Rust toolchain.
        where one was, and what was withheld before the restore shows in
        nothing; the disk or the TPM restored alone is a cut. A clone on a
        new TPM starts at interval 1.
+       ``attest`` certifies the index from its first extension on, and
+       ``attest verify`` refuses an altered value or signature and a
+       certification of the register in its place.
    * - ``t4101-initrd``
      - The production configuration: ``init`` from the initrd, its
        messages in the journal once, adoption, PCR 11 after the binding,
@@ -2166,7 +2169,8 @@ Coverage by area
        ``upatch_pins``
    * - Attestation
      - ``t2003``, ``t2005``, ``t4003``, ``t4004``, ``t4008``,
-       ``t4102``, ``t4104``, ``t9105``, ``t9109``, ``t9112``. Fuzz:
+       ``t4011``, ``t4102``, ``t4104``, ``t9105``, ``t9109``, ``t9112``.
+       Fuzz:
        ``attest``, ``attest-report``, ``tpm-wire``. Unit:
        ``crypto_openssl``
    * - Eventlog
@@ -2272,7 +2276,8 @@ The threats are those of :doc:`/security/threat-model`.
        ``t5010``, ``t5101``, ``t7001``, ``t7003``, ``t7008``, ``t8005``.
        Unit: ``bpm_package``, ``crypto_openssl``, ``keys``
    * - :ref:`T9 <tm-t9>` A target lying about its state
-     - ``t4001``, ``t4003``, ``t4004``, ``t4102``, ``t9105``, ``t9112``
+     - ``t4001``, ``t4003``, ``t4004``, ``t4011``, ``t4102``, ``t9105``,
+       ``t9112``
    * - :ref:`T10 <tm-t10>` An attempt that leaves no trace
      - ``t6003``, ``t6108``, ``t6118``, ``t6119``, ``t6120``,
        ``t6121``, ``t6124``, ``t6126``, ``t6135``, ``t6137``, ``t6158``
