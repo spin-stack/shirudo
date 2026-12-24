@@ -1889,6 +1889,11 @@ named type of the running kernel's BTF. The other
 modules are reached through the test helpers, the fuzz targets and the binaries
 the functional tests run.
 
+One suite covers the sealed records: ``hpke`` opens what
+:src:`util/hpke.c` seals with a receiver of its own
+(:src:`testing/helper/hpke-open.h`), which it first holds to a message
+that Go's ``crypto/hpke`` sealed.
+
 The ``image_cache`` suite interrupts an HTTPS fetch during a stalled DNS
 lookup and checks that the command removes the staging directory and
 restores the SIGINT disposition. It checks cleanup after a failed lookup
