@@ -546,7 +546,8 @@ $(TREE_LIMIT_OBJS): CFLAGS += $(TREE_LIMIT_CFLAGS)
 # library headers from bpf/lib.
 bpf/%.bpf.o: bpf/%.c $(VMLINUX_H) $(BPF_LIBBPF_HEADERS) \
               $(wildcard bpf/lib/*.h) include/shirudo/tpm.h \
-              include/shirudo/enforcement.h
+              include/shirudo/enforcement.h include/shirudo/tpm_command.h \
+              include/shirudo/runtime_entry.h
 	@printf '  CLANG   $@\n'
 	$(Q)$(CLANG_BPF) -Iinclude -Ibpf/lib -I$(dir $(VMLINUX_H)) -I$(LIBBPF_VENDOR) \
 	    -I$(BPF_UAPI_INCLUDE) \
