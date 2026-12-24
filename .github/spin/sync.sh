@@ -14,7 +14,7 @@
 #
 #   sync.sh status    what upstream brings, and how far the sync is
 #   sync.sh rebase    rebase the branches, as sync/<area>, and stack them
-#   sync.sh check     shirudo-ci's jobs here, the CI suite on GitHub
+#   sync.sh check     shirudo-ci's jobs here, the CI suite and proofs on GitHub
 #   sync.sh publish   move main, patch/* and spinbox on GitHub, all or none
 #
 # Each step starts from what the one before left and can run again: after
@@ -192,17 +192,15 @@ cmd_check() {
 		[ ! -d "$src" ] || drop "${src##*/}"
 	done
 
-	# The VM tiers run on GitHub while the jobs run here.
+	# The push starts spinbox-tested.yml, the VM tiers and the proofs, while
+	# the jobs run here.
 	git push -q --force origin "$top:refs/heads/sync/spinbox"
 	run=$(suite_run)
-	if [ -z "$run" ]; then
-		gh workflow run tests.yml -R "$fork" --ref sync/spinbox
-		while [ -z "$run" ]; do
-			sleep 5
-			run=$(suite_run)
-		done
-	fi
-	echo "CI suite: https://github.com/$fork/actions/runs/$run"
+	while [ -z "$run" ]; do
+		sleep 5
+		run=$(suite_run)
+	done
+	echo "suite and proofs: https://github.com/$fork/actions/runs/$run"
 
 	# Two lanes at once: the commits of each branch one by one, and the
 	# jobs on the stack.
@@ -216,7 +214,7 @@ cmd_check() {
 	wait
 
 	gh run watch "$run" -R "$fork" --interval 60 --exit-status >/dev/null ||
-		die "the CI suite failed on $top: gh run view $run -R $fork --log-failed"
+		die "the CI suite or a proof failed on $top: gh run view $run -R $fork --log-failed"
 	for j in $jobs; do
 		[ -e "$dir/log/$j-$top.passed" ] || die "$j did not pass on $top"
 	done
@@ -229,7 +227,7 @@ cmd_check() {
 }
 
 suite_run() {
-	gh run list -R "$fork" -w tests.yml -e workflow_dispatch -c "$top" \
+	gh run list -R "$fork" -w spinbox-tested.yml -e push -b sync/spinbox -c "$top" \
 		--json databaseId --jq '.[0].databaseId // empty'
 }
 
