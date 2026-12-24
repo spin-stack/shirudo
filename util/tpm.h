@@ -107,6 +107,15 @@ int tpm_nv_extend(struct tpm *t, __u32 index,
 		  const __u8 event[32]);
 
 /*
+ * The records index of tpm_wire.h, RECORDS_INDEX: defined with the
+ * owner's authorization, as the register is, and extended with the
+ * index's own, which is empty.
+ */
+int tpm_records_define(struct tpm *t, const void *owner_auth,
+		       size_t owner_auth_len) __must_check;
+int tpm_records_extend(struct tpm *t, const __u8 event[32]) __must_check;
+
+/*
  * The attestation key: a restricted P-384 ECDSA primary over SHA-384
  * under the endorsement hierarchy with a fixed template, so the same TPM
  * always yields the same key and an operator can pin it by name.

@@ -340,6 +340,7 @@ UTIL_SRCS := \
     util/keepalive.c \
     util/keepalive_quote.c \
     util/format.c \
+    util/records.c \
     util/seal.c \
     util/serializer.c \
     util/upatch_maps.c \
@@ -897,6 +898,7 @@ TEST_HELPERS := $(VERITY_TEST_HELPERS) \
                 testing/helper/test-register \
                 testing/helper/test-register-cli \
                 testing/helper/test-nv-cphash \
+                testing/helper/test-records \
                 testing/helper/test-tpm-session \
                 testing/helper/test-eventlog \
                 testing/helper/test-keys \
@@ -1030,6 +1032,13 @@ testing/helper/test-tpm-session: testing/helper/test-tpm-session.c \
 	@printf '  CC      $@\n'
 	$(Q)$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(REGISTER_LIBS) \
 		-Wl,--wrap=enforcement_active,--wrap=identity_read
+
+testing/helper/test-records: testing/helper/test-records.c \
+		testing/helper/hpke-open.h util/records.o util/hpke.o \
+		$(TPM_CLIENT_SRCS) $(REGISTER_OBJS)
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(REGISTER_LIBS) \
+		-Wl,--wrap=enforcement_active
 
 testing/helper/test-config: testing/helper/test-config.c util/config.o util/io.o util/seal.o util/log.o util/hex.o \
                             util/image_config.o util/string.o util/malloc.o

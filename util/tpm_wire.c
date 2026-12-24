@@ -279,15 +279,19 @@ int tpm_nv_name(__u32 index, __u32 attrs,
 		__u8 name[TPM_NAME_LEN])
 {
 	__u8 pub[4 + 2 + 4 + 2 + 32 + 2];
+	size_t len = 12;
 
 	put_be32(pub, index);
 	put_be16(pub + 4, TPM_ALG_SHA256);
 	put_be32(pub + 6, attrs);
-	put_be16(pub + 10, 32);
-	memcpy(pub + 12, policy, 32);
-	put_be16(pub + 44, data_size);
+	put_be16(pub + 10, policy ? 32 : 0);
+	if (policy) {
+		memcpy(pub + len, policy, 32);
+		len += 32;
+	}
+	put_be16(pub + len, data_size);
 	put_be16(name, TPM_ALG_SHA256);
-	return sha256_buffer(pub, sizeof(pub), name + 2);
+	return sha256_buffer(pub, len + 2, name + 2);
 }
 
 /* The bytes of hash's digest, 0 for a hash shirudo does not use. */
