@@ -15,8 +15,9 @@ certified, and prints a line for each thing it finds:
   holds <n>   the envelopes up to interval n are the ones exported
   cut <n>     interval n is missing, altered, repeated or foreign
 
-The records are not opened here: an envelope of root's making does not
-fold to the certified value.
+An envelope with number 0 is a look at a map, outside the chain, and left
+out. The records are not opened here: an envelope of root's making does
+not fold to the certified value.
 """
 
 import hashlib
@@ -67,8 +68,10 @@ class Chain:
     def take(self, envelope):
         """What to report of the envelope; None when the chain is cut."""
         magic, seq, before = struct.unpack(">4sQ32s", envelope[:44])
-        if magic != b"SRR1" or envelope in self.seen or not seq:
+        if magic != b"SRR1" or envelope in self.seen:
             return None
+        if not seq:
+            return []
         found = []
         lost = self.lost_before(seq, before) if seq >= self.next else None
         if lost is not None:

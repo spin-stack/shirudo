@@ -390,7 +390,10 @@ static const struct help upatch_map_help = {
 		      "when it\nhas none: its entries typed from BTF where the "
 		      "build kept it, or the\npages its serializer returns. "
 		      "With --all, show or export every loaded\nmap as the "
-		      "command line and the map_export settings say (target).",
+		      "command line and the map_export settings say. The "
+		      "maps of a\nconfidential upatch are shown sealed, and "
+		      "only an export to the collector\nor to the file "
+		      "map_export names takes their records (target).",
 	.sections   = upatch_map_sections,
 	.n_sections = ARRAY_SIZE(upatch_map_sections),
 	.footer     =
@@ -5998,6 +6001,7 @@ static int show_one_map(const char *upatch, const char *map,
 struct map_export {
 	bool			json;
 	const char		*json_path;	/* NULL for standard output */
+	bool			json_configured; /* json_path is the config's */
 	bool			otel;
 	struct otel_opts	otel_opts;
 	bool			show_full;
@@ -6044,40 +6048,46 @@ static int read_one_map(const struct map_export *x, const char *upatch,
 	return err;
 }
 
-/* The envelope as one line, to every place x names. */
-static int send_sealed_map(const struct map_export *x, const char *upatch,
-			   const char *map, const struct sealed_map *s)
+/*
+ * Whether what x shows of a confidential map is an interval of the chain,
+ * and drains the map. The receiver of the chain reads the collector or the
+ * file the config names. It never sees a file the command line names, nor
+ * standard output: an interval that went there alone would read as cut.
+ */
+static bool opens_interval(const struct map_export *x)
 {
-	struct json_emit e = { .max = s->text_size + JSON_MAX_BYTES };
+	return !x->peek && (x->otel || x->json_configured);
+}
+
+static int write_envelope(const char *path, const char *upatch,
+			  const char *map, const struct json_emit *line)
+{
+	int err = emit_json_record(path, line->buf, line->len);
+
+	if (err)
+		pr_err("upatch map: write the envelope of %s/%s to %s: %s",
+		       upatch, map, path ? path : "standard output",
+		       strerror(-err));
+	return err;
+}
+
+/* To the file the config names and the collector, as far as x asks. */
+static int send_envelope(const struct map_export *x, const char *upatch,
+			 const char *map, const struct json_emit *line)
+{
 	int err, ret = 0;
 
-	sealed_map_emit(&e, upatch, map, s);
-	if (e.err) {
-		pr_err("upatch map: cannot encode the envelope of %s/%s: %s",
-		       upatch, map, strerror(-e.err));
-		ret = e.err;
-		goto out;
-	}
-	if (x->json || !x->otel) {
-		err = emit_json_record(x->json_path, e.buf, e.len);
-		if (err) {
-			pr_err("upatch map: write the envelope of %s/%s to %s: %s",
-			       upatch, map, x->json_path ? x->json_path :
-			       "standard output", strerror(-err));
-			ret = err;
-		}
-	}
+	if (x->json_configured)
+		ret = write_envelope(x->json_path, upatch, map, line);
 	if (x->otel) {
 		err = upatch_maps_otel_send_sealed(&x->otel_opts, upatch,
-						   e.buf, e.len);
+						   line->buf, line->len);
 		if (err) {
 			pr_err("upatch map: OTLP export %s/%s: %s", upatch, map,
 			       strerror(-err));
 			ret = err;
 		}
 	}
-out:
-	xfree(e.buf, e.cap);
 	return ret;
 }
 
@@ -6098,24 +6108,55 @@ static int take_chain(struct map_export *x)
 	return ret;
 }
 
+/* Read the map into s, and into the line that carries s. */
+static int seal_map(const struct map_export *x, const char *upatch,
+		    const char *map, struct sealed_map *s,
+		    struct json_emit *line)
+{
+	bool interval = opens_interval(x);
+	struct map_view v = {};
+	int err;
+
+	err = read_one_map(x, upatch, map, MAP_READ_SEALED |
+			   (interval ? 0 : MAP_READ_PEEK), &v);
+	if (err)
+		return err;
+	err = sealed_map_make(&v, x->raw, x->key, interval ? x->chain.seq : 0,
+			      interval ? x->chain.before : NULL, s);
+	map_view_free(&v);
+	if (err) {
+		pr_err("upatch map: cannot seal %s/%s: %s", upatch, map,
+		       strerror(-err));
+		return err;
+	}
+	line->max = s->text_size + JSON_MAX_BYTES;
+	sealed_map_emit(line, upatch, map, s);
+	if (line->err)
+		pr_err("upatch map: cannot encode the envelope of %s/%s: %s",
+		       upatch, map, strerror(-line->err));
+	return line->err;
+}
+
 /*
- * A map of a confidential upatch leaves in an envelope alone. An export is
- * an interval of the chain, opened before the map is drained and sealed
- * once every place asked for has the envelope: one that fails in between
- * leaves an interval that names what was lost. A peek leaves the records
- * to the exporter and is outside the chain.
+ * A map of a confidential upatch leaves in an envelope alone. An interval
+ * is opened before the map is drained and sealed once the receiver has the
+ * envelope: an export that fails in between leaves an interval that names
+ * what was lost. A look leaves the records to the exporter and is outside
+ * the chain.
  */
 static int export_sealed_map(struct map_export *x, const char *upatch,
 			     const char *map)
 {
+	bool interval = opens_interval(x);
+	struct json_emit line = {};
 	struct sealed_map s = {};
-	struct map_view v = {};
-	int err;
+	int err, ret = 0;
+	bool made;
 
 	if (!x->keyed && records_key("upatch map", upatch, x->key))
 		return 1;
 	x->keyed = true;
-	if (!x->peek) {
+	if (interval) {
 		if (!map_pinned(upatch, map)) {
 			pr_err("upatch map: %s has no map %s", upatch, map);
 			return 1;
@@ -6129,25 +6170,21 @@ static int export_sealed_map(struct map_export *x, const char *upatch,
 			return 1;
 		}
 	}
-	err = read_one_map(x, upatch, map, MAP_READ_SEALED, &v);
-	if (!err) {
-		err = sealed_map_make(&v, x->raw, x->key,
-				      x->peek ? 0 : x->chain.seq,
-				      x->peek ? NULL : x->chain.before, &s);
-		if (err)
-			pr_err("upatch map: cannot seal %s/%s: %s", upatch, map,
-			       strerror(-err));
-	}
-	map_view_free(&v);
-	if (!err)
-		err = send_sealed_map(x, upatch, map, &s);
-	if (!err && !x->peek)
+	err = seal_map(x, upatch, map, &s, &line);
+	made = !err;
+	if (made)
+		err = send_envelope(x, upatch, map, &line);
+	if (!err && interval)
 		err = records_interval_seal(&x->chain, s.envelope, s.len);
-	if (err && !x->peek)
+	if (err && interval)
 		pr_err("upatch map: interval %llu, of %s/%s, stays open in the TPM: a receiver counts it as lost",
 		       x->chain.seq, upatch, map);
+	/* After the seal: a full disk or a closed pipe here loses no interval. */
+	if (made && !x->json_configured && (x->json || !x->otel))
+		ret = write_envelope(x->json_path, upatch, map, &line);
 	sealed_map_free(&s);
-	return err ? 1 : 0;
+	xfree(line.buf, line.cap);
+	return err || ret ? 1 : 0;
 }
 
 /* 1 when upatch shows its maps sealed alone, 0 when not, or -errno. */
@@ -6297,6 +6334,7 @@ static int cmd_upatch_map(int argc, const char **argv)
 			return 1;
 		if (!x.json && export_cfg.map_export_json_path[0]) {
 			x.json_path = export_cfg.map_export_json_path;
+			x.json_configured = true;
 			x.json = true;
 		}
 		if (!x.otel && export_cfg.map_export_otel_endpoint[0])

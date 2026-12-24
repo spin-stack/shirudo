@@ -63,7 +63,8 @@ as read, in text or JSON alike:
   next reader, the export timer included. An interruption after the
   serializer clears the records can lose the interval before the
   command saves or sends it. ``--peek`` exports the interval being
-  collected without taking it.
+  collected without taking it. A file named with ``--json=<path>`` does
+  not drain a map of a confidential upatch, see `Confidential upatches`_.
 - The human output reads at most 256 entries of a map without a
   serializer unless ``--show-full``, and a decoder then sees only those.
   JSON and OTLP output have no limit.
@@ -92,9 +93,11 @@ TLS, retry, size and S3 settings, as for one map.
 
 With neither a JSON nor an OTLP destination, ``--all`` prints every map in
 full detail on standard output, draining every serializer-backed map
-unless ``--peek``. ``shirudo-map-export.timer`` runs ``upatch map --all``
-every 60 seconds, so without a configured destination it drains the
-maps into the journal.
+unless ``--peek``, but for those of a confidential upatch.
+``shirudo-map-export.timer`` runs ``upatch map --all`` every 60 seconds,
+so without a configured destination it drains the maps into the journal.
+
+.. _upatch-map-confidential:
 
 Confidential upatches
 ~~~~~~~~~~~~~~~~~~~~~
@@ -106,12 +109,43 @@ command, and one log record with ``--otel``
 refuses and exits 1. ``--raw`` seals the map as read, and
 ``--show-full`` lifts the 256-entry limit of what is sealed.
 
-An export of such a map, but for one with ``--peek``, is an interval in
-the TPM. ``map`` opens it before it reads the map and seals it once every
-destination took the envelope. When the TPM does not answer, it refuses
-before it reads the map. When the export fails after that, it names the
-interval, whose records a receiver counts as lost. The listing of the
-maps, with their names, types and sizes, is the same as for any upatch.
+Where the envelope goes decides what the read is. An interval drains the
+map and extends the chain in the TPM, by which a receiver finds a missing
+envelope. A look leaves the records in the map and the chain as it is,
+and gives an envelope with number 0:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 58 42
+
+   * - Destination
+     - Read
+   * - Standard output, or a file named with ``--json=<path>``
+     - A look, with ``--all`` too.
+   * - The collector, with ``--otel`` or, with ``--all``,
+       ``map_export.otel_endpoint``
+     - An interval.
+   * - With ``--all`` and without ``--json``, the file of
+       ``map_export.json_path``
+     - An interval.
+   * - The collector, and standard output or a file with
+       ``--json[=<path>]``
+     - An interval for the collector, and a copy of its envelope for the
+       other.
+   * - Any of these with ``--peek``
+     - A look.
+
+``--json[=<path>]`` replaces ``map_export.json_path``, and a ``<path>``
+that is the same file gets a look too.
+
+``map`` opens the interval before it reads the map, and seals it once the
+collector and the file of ``map_export.json_path`` took the envelope, as
+far as the command sends to them. When the TPM does not answer, it
+refuses before it reads the map. When the export fails after that, it
+names the interval, whose records a receiver counts as lost. The copy is
+written after that: when it fails, the command exits 1 and the interval
+stays sealed. The listing of the maps, with their names, types and sizes,
+is the same as for any upatch.
 
 Options
 -------
@@ -141,7 +175,7 @@ Options
      - none
      - off
      - Export serializer-backed maps, or print them with ``--all``,
-       without draining them.
+       without draining them. For a map of a confidential upatch, a look.
    * - ``--raw``
      - none
      - off
@@ -190,7 +224,7 @@ Files and environment
 - Reads the pinned maps under ``/run/shirudo/bpffs/upatches/``
 - Appends to the ``--json`` or ``map_export.json_path`` file
 - For a confidential upatch, reads ``etc/shirudo/records.pub`` in the
-  config image, and for an export of one writes
+  config image, and for an interval of one writes
   ``/var/lib/shirudo/records/state``
 - OTLP and S3: the ``OTEL_EXPORTER_OTLP_*`` and ``AWS_*`` variables (see
   :doc:`/reference/environment`). ``shirudo-map-export.service`` reads

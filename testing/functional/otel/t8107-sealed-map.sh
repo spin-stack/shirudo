@@ -6,6 +6,8 @@
 # records key in the config image every command that shows them refuses;
 # with one they leave in envelopes alone, as text, JSON lines and OTLP
 # logs, which open with the private key and fold to what the TPM holds.
+# Only what goes to the collector or to the file the config names is an
+# interval of that chain and drains the map: every other read is a look.
 # The fixture is that of t8103, built with --confidential: a serializer
 # that hands its two counters, 10 packets and 150 bytes, to one reader.
 
@@ -20,6 +22,7 @@ PIN="/run/shirudo/bpffs/upatches/$NAME"
 R=$(pwd)/helper/test-records
 SEED=$(printf '%064d' 7)
 WORK=$(mktemp -d)
+JSON_DIR=/tmp/shirudo-test-jsonl
 SERVER=""
 TIMER_WAS_ACTIVE=0
 for n in $NAME $PLAIN; do
@@ -43,7 +46,7 @@ restore() {
 	unload $PLAIN
 	[ $TIMER_WAS_ACTIVE -eq 0 ] ||
 		systemctl start shirudo-map-export.timer >/dev/null 2>&1
-	rm -rf "$WORK"
+	rm -rf "$WORK" "$JSON_DIR"
 }
 trap restore EXIT HUP INT TERM
 
@@ -110,6 +113,50 @@ keep() {
 	mkdir -p "$WORK/kept" && cp "$WORK/env" "$WORK/kept/$1.env"
 }
 
+# sink: a collector at the port the config names, which takes one request.
+sink() {
+	rm -f "$WORK/port" "$WORK/body" "$WORK/meta"
+	SHIRUDO_TEST_OTEL_PORT=5444 python3 helper/otel-mock.py success \
+		"$WORK/port" "$WORK/body" "$WORK/meta" &
+	SERVER=$!
+	i=0
+	while [ ! -s "$WORK/port" ] && [ $i -lt 100 ]; do
+		i=$((i + 1))
+		sleep .05
+	done
+}
+
+# collected <file> [<option>...]: send the map to the collector, and the
+# line it got to <file>. The status is that of the command.
+collected() {
+	line=$1
+	shift
+	sink
+	"$SHIRUDO_BIN" upatch map $NAME counters --otel "$@"
+	status=$?
+	kill $SERVER 2>/dev/null
+	wait $SERVER 2>/dev/null
+	SERVER=
+	python3 - "$WORK/body" "$WORK/meta" "$line" $NAME <<-\EOF || return 1
+	import json, sys
+	body, meta = (json.load(open(p)) for p in sys.argv[1:3])
+	assert meta["path"].endswith("/v1/logs"), meta
+	record, = body["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
+	assert record["eventName"] == "shirudo.bpf.map.sealed", record
+	assert record["attributes"] == [{"key": "shirudo.upatch.name",
+	                                 "value": {"stringValue": sys.argv[4]}}]
+	open(sys.argv[3], "w").write(record["body"]["stringValue"] + "\n")
+	EOF
+	return $status
+}
+
+# look_at <file>: that the counters are in it once, outside the chain and
+# with the records they were loaded with.
+look_at() {
+	grep "\"upatch\":\"$NAME\",\"map\":\"counters\"" "$1" >"$WORK/look" &&
+	counted "$WORK/look" 0 10 150
+}
+
 config config-otel || test_skip_all "the config image did not activate"
 
 test_expect_success 'a target that showed no confidential map has no records index' '
@@ -169,6 +216,16 @@ test_expect_success 'a map shown is an envelope outside the chain' '
 	[ "$("$R" value)" = undefined ]
 '
 
+test_expect_success 'a file that only the command line names gets a look' '
+	for n in 1 2; do
+		"$SHIRUDO_BIN" upatch map $NAME counters \
+			--json="$WORK/look$n.ndjson" &&
+		! clear_text "$WORK/look$n.ndjson" &&
+		look_at "$WORK/look$n.ndjson" || return 1
+	done &&
+	[ "$("$R" value)" = undefined ]
+'
+
 test_expect_success 'what the upatch holds is listed, and its maps are sealed in get' '
 	"$SHIRUDO_BIN" upatch map $NAME | grep -q " $NAME  *counters " &&
 	"$SHIRUDO_BIN" upatch get $NAME >"$WORK/get.txt" &&
@@ -185,69 +242,91 @@ test_expect_success 'what the upatch holds is listed, and its maps are sealed in
 	"$R" open "$SEED" "$WORK/env" | grep -q "^0 .*data_hex"
 '
 
-test_expect_success 'an export is an interval, and drains the map into its envelope' '
-	"$SHIRUDO_BIN" upatch map $NAME counters --json="$WORK/1.ndjson" &&
-	! clear_text "$WORK/1.ndjson" &&
+# Its decoder makes metrics of the map: they stay in the envelope.
+test_expect_success 'an OTLP export is an interval, one log record that drains the map' '
+	collected "$WORK/1.ndjson" &&
+	! clear_text "$WORK/body" &&
 	counted "$WORK/1.ndjson" 1 10 150 && keep 1 &&
-	"$SHIRUDO_BIN" upatch map $NAME counters --json="$WORK/2.ndjson" &&
+	[ "$(chain)" = "holds 1" ]
+'
+
+test_expect_success 'a file named beside the collector gets a copy of the interval' '
+	collected "$WORK/2.ndjson" --json="$WORK/copy.ndjson" &&
 	counted "$WORK/2.ndjson" 2 0 0 && keep 2 &&
+	cmp "$WORK/2.ndjson" "$WORK/copy.ndjson" &&
 	[ "$(chain)" = "holds 2" ]
 '
 
-sink() {
-	rm -f "$WORK/port"
-	SHIRUDO_TEST_OTEL_PORT=5444 python3 helper/otel-mock.py success \
-		"$WORK/port" "$WORK/body" "$WORK/meta" &
-	SERVER=$!
-	i=0
-	while [ ! -s "$WORK/port" ] && [ $i -lt 100 ]; do
-		i=$((i + 1))
-		sleep .05
-	done
-}
-
-# Its decoder makes metrics of the map: they stay in the envelope.
-test_expect_success 'an OTLP export is one log record that holds the envelope' '
-	sink &&
-	"$SHIRUDO_BIN" upatch map $NAME counters --otel &&
-	wait $SERVER && SERVER= &&
-	! clear_text "$WORK/body" &&
-	python3 - "$WORK/body" "$WORK/meta" "$WORK/3.ndjson" $NAME <<-\EOF &&
-	import json, sys
-	body, meta = (json.load(open(p)) for p in sys.argv[1:3])
-	assert meta["path"].endswith("/v1/logs"), meta
-	record, = body["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
-	assert record["eventName"] == "shirudo.bpf.map.sealed", record
-	assert record["attributes"] == [{"key": "shirudo.upatch.name",
-	                                 "value": {"stringValue": sys.argv[4]}}]
-	open(sys.argv[3], "w").write(record["body"]["stringValue"])
-	EOF
+test_expect_success 'a copy that is not written fails the command and loses no interval' '
+	! collected "$WORK/3.ndjson" --json="$WORK/missing/copy" 2>"$WORK/err" &&
+	grep -q "write the envelope of $NAME/counters to $WORK/missing" "$WORK/err" &&
+	! grep -q "stays open" "$WORK/err" &&
 	counted "$WORK/3.ndjson" 3 0 0 && keep 3 &&
 	[ "$(chain)" = "holds 3" ]
 '
 
 test_expect_success 'an export nobody took names its interval as lost' '
-	! "$SHIRUDO_BIN" upatch map $NAME counters --otel 2>"$WORK/err" &&
+	! "$SHIRUDO_BIN" upatch map $NAME counters --otel \
+		--json="$WORK/4.ndjson" 2>"$WORK/err" &&
 	grep -q "interval 4, of $NAME/counters, stays open" "$WORK/err" &&
+	counted "$WORK/4.ndjson" 4 0 0 &&
 	[ "$(chain)" = "lost 4 holds 3" ] &&
-	"$SHIRUDO_BIN" upatch map $NAME counters --json="$WORK/5.ndjson" &&
+	collected "$WORK/5.ndjson" &&
 	counted "$WORK/5.ndjson" 5 0 0 && keep 5 &&
 	[ "$(chain)" = "lost 4 holds 5" ]
 '
 
+test_expect_success 'a peek sent to the collector is no interval and no cut' '
+	collected "$WORK/peek.ndjson" --peek &&
+	counted "$WORK/peek.ndjson" 0 0 0 && keep peek &&
+	[ "$(chain)" = "lost 4 holds 5" ]
+'
+
 test_expect_success 'a map that is not there opens no interval' '
-	! "$SHIRUDO_BIN" upatch map $NAME missing --json="$WORK/file" 2>"$WORK/err" &&
+	! "$SHIRUDO_BIN" upatch map $NAME missing --otel 2>"$WORK/err" &&
 	grep -q "has no map missing" "$WORK/err" &&
 	[ "$(chain)" = "lost 4 holds 5" ]
 '
 
-test_expect_success 'an export of all seals the maps of the confidential upatch alone' '
-	"$SHIRUDO_BIN" upatch map --all --json="$WORK/all.ndjson" >/dev/null 2>&1
-	grep -c "\"envelope\":" "$WORK/all.ndjson" >"$WORK/sealed" &&
-	[ "$(cat "$WORK/sealed")" -eq \
+# Loaded again, the map holds its records once more. The looks leave them
+# to the export that the next case makes.
+test_expect_success 'with --all, standard output and a file of the command line get looks' '
+	unload $NAME &&
+	"$SHIRUDO_BIN" upatch load "$FIXTURES/$NAME.upatch" >/dev/null 2>&1 &&
+	mkdir "$JSON_DIR" &&
+	before=$("$R" value) &&
+	config config-records-none &&
+	"$SHIRUDO_BIN" upatch map --all >"$WORK/none.txt" &&
+	look_at "$WORK/none.txt" &&
+	config config-records-file &&
+	"$SHIRUDO_BIN" upatch map --all --json >"$WORK/all.txt" &&
+	look_at "$WORK/all.txt" &&
+	"$SHIRUDO_BIN" upatch map --all --json="$WORK/all.ndjson" &&
+	look_at "$WORK/all.ndjson" &&
+	[ ! -e "$JSON_DIR/maps.ndjson" ] &&
+	[ "$("$R" value)" = "$before" ]
+'
+
+# The place of each envelope in the file is that of its interval.
+test_expect_success 'the file the config names gets the intervals of the confidential upatch' '
+	"$SHIRUDO_BIN" upatch map --all &&
+	grep -q "shirudo.serialized.packets" "$JSON_DIR/maps.ndjson" &&
+	! grep "$NAME" "$JSON_DIR/maps.ndjson" | grep -qv "\"envelope\":" &&
+	grep "\"envelope\":" "$JSON_DIR/maps.ndjson" >"$WORK/sealed" &&
+	total=$(wc -l <"$WORK/sealed") &&
+	[ "$total" -eq \
 	  "$("$SHIRUDO_BIN" upatch map $NAME --json | grep -o "\"name\":" | wc -l)" ] &&
-	grep -q "shirudo.serialized.packets" "$WORK/all.ndjson" &&
-	! grep "$NAME" "$WORK/all.ndjson" | grep -qv "\"envelope\":"
+	seq=5 &&
+	while IFS= read -r line; do
+		seq=$((seq + 1))
+		printf "%s\n" "$line" >"$WORK/line"
+		case $line in
+		*"\"map\":\"counters\""*) counted "$WORK/line" $seq 10 150 ;;
+		*) opens "$WORK/line" $NAME "$(sed "s/.*\"map\":\"//; s/\".*//" \
+			"$WORK/line")" | grep -q "^$seq " ;;
+		esac && keep "$(printf "f%02d" $seq)" || return 1
+	done <"$WORK/sealed" &&
+	[ "$(chain)" = "lost 4 holds $((5 + total))" ]
 '
 
 test_expect_success 'load --get writes sealed maps' '
@@ -280,6 +359,8 @@ test_expect_success 'a upatch that is not confidential reads as before' '
 	before=$("$R" value) &&
 	"$SHIRUDO_BIN" upatch map $PLAIN counters --json="$WORK/again.ndjson" &&
 	cmp "$WORK/plain.ndjson" "$WORK/again.ndjson" &&
+	"$SHIRUDO_BIN" upatch map $PLAIN counters --json="$WORK/drained.ndjson" &&
+	grep -q "\"asInt\":\"0\"" "$WORK/drained.ndjson" &&
 	[ "$("$R" value)" = "$before" ]
 '
 

@@ -395,7 +395,8 @@ configured. With no ``map_export.json_path`` and no
 the maps that have a serializer, and prints the dump to its standard
 output, which systemd writes to the journal. That happens 60 seconds
 after each previous run, and drained records are gone for any later
-exporter.
+exporter. The maps of a confidential upatch are printed sealed and are
+not drained (:ref:`upatch-map-confidential`).
 
 If nothing consumes map snapshots, stop the timer and mask it:
 

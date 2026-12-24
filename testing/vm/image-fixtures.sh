@@ -148,7 +148,8 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-tree-segments-otel \
 	config-tree-empty config-tree-limit config-tree-bound \
 	config-otel config-jsonl config-jsonl-bad config-interrupted config-end2end \
-	config-edge config-core config-assign config-records \
+	config-edge config-core config-assign \
+	config-records config-records-file config-records-none \
 	config-enroll-local config-enroll-badtoken \
 	config-local-stack \
 	config-builtin config-untrusted; do
@@ -261,9 +262,15 @@ for name in config-boot-keys config-live-new-key config-live-revoke-a config-rsa
 	config-otel)
 		cp "$templates/otel.conf" "$root/etc/shirudo/shirudo.conf"
 		;;
-	config-records)
-		# The key that t8107 opens envelopes with, from its seed.
-		cp "$templates/otel.conf" "$root/etc/shirudo/shirudo.conf"
+	config-records*)
+		# The key that t8107 opens envelopes with, from its seed, and
+		# an endpoint, a file or neither for the map export.
+		case $name in
+		config-records-file)
+			cp "$templates/jsonl.conf" "$root/etc/shirudo/shirudo.conf" ;;
+		config-records-none) ;;
+		*) cp "$templates/otel.conf" "$root/etc/shirudo/shirudo.conf" ;;
+		esac
 		"$source_dir/testing/helper/test-records" key \
 			"$(printf '%064d' 7)" "$root/etc/shirudo/records.pub"
 		;;
