@@ -63,6 +63,7 @@ struct upatch {
 	const __u8			*signed_jar;
 	__u32				signed_jar_len;
 	const __u8			*signed_config;	/* binding */
+	bool				signed_confidential;
 };
 
 /* A struct upatch_config_binding in host order. */
@@ -156,6 +157,8 @@ __u32 upatch_signed_type(const struct upatch *u);
 const void *upatch_signed_jar(const struct upatch *u, __u32 *len);
 /* Whether u is a config upatch, with its binding in out when it is. */
 bool upatch_signed_config(const struct upatch *u, struct upatch_config *out);
+/* Whether u is signed as one whose maps are shown sealed alone. */
+bool upatch_signed_confidential(const struct upatch *u);
 /*
  * Decode a struct upatch_config_binding of len bytes: false unless it
  * names a valid upatch and a map a upatch pins by its name.

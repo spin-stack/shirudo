@@ -434,6 +434,19 @@ static bool build_config_ok(const struct bpm_build_upatch *u)
 		!strcmp(u->type, "bpf") && !u->n_policies);
 }
 
+/* Only a BPF upatch has maps to show, and a config's are its base's. */
+static bool build_confidential_ok(const struct bpm_build_upatch *u)
+{
+	return !u->confidential ||
+	       (!strcmp(u->type, "bpf") && !u->config_present);
+}
+
+static int build_parse_bool(const char *value, bool *out)
+{
+	*out = !strcmp(value, "true");
+	return *out || !strcmp(value, "false") ? 0 : -EINVAL;
+}
+
 /*
  * A BPF upatch, or a Java agent jar, which has no maps to rewrite or
  * label and no programs for the tree's device classes.
@@ -652,6 +665,11 @@ static int build_parse_spec(struct bpm_build_spec *spec, char *body)
 			char *dst = NULL;
 			size_t cap = 0;
 
+			if (!strcmp(key, "confidential")) {
+				if (build_parse_bool(value, &upatch->confidential))
+					return -EINVAL;
+				continue;
+			}
 			if (!strcmp(key, "source")) {
 				dst = upatch->source;
 				cap = sizeof(upatch->source);
@@ -804,7 +822,7 @@ static int build_parse_spec(struct bpm_build_spec *spec, char *body)
 		for (p = u->type; *p; p++)
 			*p = (char)tolower((__u8)*p);
 		if (!build_upatch_type_ok(u) || !build_config_ok(u) ||
-		    build_default_targets(u))
+		    !build_confidential_ok(u) || build_default_targets(u))
 			return -EINVAL;
 		for (size_t j = 0; j < u->n_rodata; j++) {
 			struct bpm_build_rodata *r = &u->rodata[j];
@@ -1589,7 +1607,7 @@ static int build_upatches(struct bpm_build_spec *spec, const char *pkey,
 		ret = build_package_load(bpf_o, src_path, load, name,
 					 labels, nr_labels,
 					 u->config_present ? &u->config : NULL,
-					 usrc, pkey, cert);
+					 u->confidential, usrc, pkey, cert);
 		xfree(labels, size_mul(nr_labels, sizeof(*labels)));
 		if (bpf_o == object)
 			unlink(object);

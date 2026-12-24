@@ -74,7 +74,7 @@ int build_package_load(const char *bpf_o, const char *src_path,
 		       const char *out_upatch, const char *upatch_name,
 		       const struct upatch_policy_label_entry *policies,
 		       __u32 nr_policies, const struct upatch_config *config,
-		       struct uprobe_source *uprobe_src,
+		       bool confidential, struct uprobe_source *uprobe_src,
 		       const char *pkey_path, const char *cert_path)
 {
 	return -ENOSYS;
