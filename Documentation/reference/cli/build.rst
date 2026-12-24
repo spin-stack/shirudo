@@ -28,7 +28,7 @@ Usage
                  [--rust-sysroot <dir>] [--experimental-rust-core]
                  [--emit-artifacts] [--bpf]
                  [--config-base <upatch-name> --config-map <map>
-                  --config-key <n>]
+                  --config-key <n>] [--confidential]
    shirudo build --unload <upatch-name> [-o <path>]
                  [--payload-sha256 <hex> [--java]]
                  [--keys-dir <dir>] [--key <signing_key.pem>] [--cert <cert.der>]
@@ -138,6 +138,10 @@ Building a upatch
    programs and a ``.rodata``, and the signed ``UCFG`` section binds that
    ``.rodata`` map to the slot ``--config-key`` of the base's pinned
    outer map ``--config-map``. See `Building a config upatch`_.
+#. With ``--confidential``, it signs a mark into the upatch that what its
+   maps hold is confidential, the ``CONF`` section. A target then shows
+   the maps only sealed to the key of its config image. A target whose
+   shirudo does not know the mark refuses the load.
 
 The helper prints ``build: wrote <output>, upatch <name>, <n> programs,
 <n> maps, <n> decoders, <n> loader instructions``, with ``unload
@@ -347,6 +351,11 @@ Options
      - ``<n>``, 0 to 4294967295
      - none
      - The key of the slot in that map.
+   * - ``--confidential``
+     - none
+     - off
+     - Mark the upatch confidential. Takes a BPF input, without ``--bpf``
+       or ``--config-base``.
    * - ``--unload``
      - ``<name>``
      - none
@@ -401,7 +410,9 @@ Exit status
        ``--uprobe-file``. ``--config-base``, ``--config-map`` and
        ``--config-key`` are refused one without the others, with
        ``--bpf``, ``--unload`` or a ``.jar`` input, and ``--config-key``
-       past 4294967295. Also a usage error of ``image sign-root``.
+       past 4294967295. ``--confidential`` is refused with ``--bpf``,
+       ``--config-base``, ``--unload`` or a ``.jar`` input. Also a usage
+       error of ``image sign-root``.
        ``--rust-sysroot`` requires a ``.bpf.rs`` input, and ``--vmlinux``
        and ``--extra-cflags`` cannot be used with Rust input.
    * - 127

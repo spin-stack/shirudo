@@ -1441,7 +1441,8 @@ upatch format, metadata and writers
    * - ``upatch-signed-sections``
      - ``parse_signed_sections()``
      - Data of 15, 16, 40 and 64 bytes
-     - Sections kept only behind a valid trailer, the directory ending
+     - A ``CONF`` mark kept beside no unload digest, payload type or jar;
+       sections kept only behind a valid trailer, the directory ending
        where the trailer begins, so that the signed trailer gives the
        length of the data, each section inside the data below the
        directory; none of a directory with a reserved word set or a tag
@@ -1459,8 +1460,8 @@ upatch format, metadata and writers
        terminated map name a upatch pins; a valid binding makes a valid
        section exactly when its map index is below the map count and 64
        in a upatch without programs, and is kept only then and without
-       policy labels, an unload digest, a payload type or a jar, and it
-       is the section the directory names
+       policy labels, an unload digest, a payload type, a jar or a
+       ``CONF`` mark, and it is the section the directory names
    * - ``upatch-signed-name``
      - The ``NAME`` and ``DECODERS`` sections of
        ``parse_signed_sections()``

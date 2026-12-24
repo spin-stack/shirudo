@@ -32,6 +32,7 @@ last column, never aligned with the names here.
 | Base a config upatch goes into | `Config base:`, under `Signed sections:` in `upatch info` | | `config_base` | `upatch info`, `upatch get` | |
 | Outer map of that base | `Config map:`, under `Signed sections:` in `upatch info` | | `config_map` | `upatch info`, `upatch get` | |
 | Key of the config's slot in it | `Config key:`, under `Signed sections:` in `upatch info` | | `config_key` | `upatch info`, `upatch get` | |
+| Whether its maps are shown sealed alone | `Confidential:`, `yes`, under `Signed sections:`, left out of any other upatch | | `confidential` | `upatch info` | |
 | Path of the file | `Path:` | | `path` | `upatch info`, `keys` | |
 | Version of the container format | `Format version:` | | `format_version` | `upatch info` | |
 | Verifier log size the writer set | `Log buffer size:` | | `log_buffer_size` | `upatch info` | `log_buf_sz` in the header, as the format names it |

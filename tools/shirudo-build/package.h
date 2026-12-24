@@ -21,12 +21,14 @@ struct uprobe_source;
  * config makes a config upatch of an object without programs, whose
  * .rodata goes into the slot config->key of config->map of the base
  * config->base; its map_idx is not read. NULL for any other upatch.
+ * confidential marks a upatch that is no config as one whose map contents
+ * the target shows only sealed to the key of its config image.
  */
 int build_package_load(const char *bpf_o, const char *src_path,
 		       const char *out_upatch, const char *upatch_name,
 		       const struct upatch_policy_label_entry *policies,
 		       __u32 nr_policies, const struct upatch_config *config,
-		       struct uprobe_source *uprobe_src,
+		       bool confidential, struct uprobe_source *uprobe_src,
 		       const char *pkey_path, const char *cert_path);
 
 int build_package_unload(const char *name,

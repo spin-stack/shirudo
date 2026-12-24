@@ -584,6 +584,7 @@ static int cmd_upatch_info(int argc, const char **argv)
 			json_kv_null(&e, "config_map");
 			json_kv_null(&e, "config_key");
 		}
+		json_kv_bool(&e, "confidential", upatch_signed_confidential(&u));
 		json_arr_open(&e, "decoders");
 		for (__u32 j = 0; j < u.nr_decoders; j++) {
 			struct upatch_decoder_view d;
@@ -676,6 +677,8 @@ static int cmd_upatch_info(int argc, const char **argv)
 		printf("  %-22s %s\n", "Config map:", config.map);
 		printf("  %-22s %u\n", "Config key:", config.key);
 	}
+	if (upatch_signed_confidential(&u))
+		printf("  %-22s yes\n", "Confidential:");
 
 	print_decoders(&u);
 	ret = 0;

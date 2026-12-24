@@ -308,6 +308,12 @@ unit tests offline with the pinned Rust toolchain.
        the programs of a upatch; a missing probe, a binary without a build
        ID, a relative path, a probe without provider or name, other
        ``usdt`` forms and a program without ``usdt.bpf.h`` are refused.
+   * - ``t3016-confidential-build``
+     - ``build --confidential`` and ``confidential = true`` in a Beefile
+       sign the mark that ``upatch info`` shows, and a build without them
+       signs none; with ``--bpf``, ``--config-base``, ``--unload``, a
+       jar, an ``[upatches.config]`` or a value that is no boolean the
+       build is refused.
    * - ``t3018-tcx-metadata``
      - Every device-class mask of ``tcx/ingress`` and ``tcx/egress``
        signs with its direction and parses back, bit 4 fails, an object

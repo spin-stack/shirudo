@@ -358,10 +358,17 @@ Section tags
      - The binding of a config upatch to its base, see `UCFG section`_.
        Present in a load artifact that ``shirudo build --config-base``
        made, never beside ``SHPL``.
+   * - ``CONF``
+     - ``0x464e4f43``
+     - 4
+     - The mark that what the upatch's maps hold is confidential, a
+       little-endian ``__u32`` equal to ``1``. Present in a BPF load
+       artifact that ``shirudo build --confidential`` made, never beside
+       ``UCFG``.
 
 For a BPF payload the writer emits ``NAME``, then ``UNLD`` for an unload
-directive, or ``UPGM`` and optional ``DCDB``, ``SHPL`` and ``UCFG``
-sections for a load artifact. For a Java payload it emits ``NAME`` and
+directive, or ``UPGM`` and optional ``DCDB``, ``SHPL``, ``UCFG`` and
+``CONF`` sections for a load artifact. For a Java payload it emits ``NAME`` and
 ``PTYP``, then ``UNLD`` for an unload directive or ``JAVA`` for a load
 artifact.
 
@@ -1077,10 +1084,12 @@ unload later refuses for the section it lacks, and
 #. Each entry has ``reserved`` 0 and a section that ends at or before
    ``dir_off``.
 #. Each tag is ``NAME``, ``UPGM``, ``UNLD``, ``DCDB``, ``SHPL``, ``PTYP``,
-   ``JAVA`` or ``UCFG``, and appears at most once, and ``UCFG`` not with
-   ``SHPL``, ``UNLD``, ``PTYP`` or ``JAVA``.
+   ``JAVA``, ``UCFG`` or ``CONF``, and appears at most once, ``UCFG``
+   not with ``SHPL``, ``UNLD``, ``PTYP`` or ``JAVA``, and ``CONF`` not
+   with ``UCFG``, ``UNLD``, ``PTYP`` or ``JAVA``.
 #. ``NAME`` is 256 bytes and contains a NUL. ``UPGM`` is not empty.
    ``UNLD`` is 32 bytes. ``PTYP`` is 4 bytes. ``JAVA`` is not empty.
+   ``CONF`` is 4 bytes that hold 1.
 #. ``DCDB`` has magic ``DCDB``, version 1, at least one entry, all entries
    inside the section, NUL-terminated strings, non-zero ``language``,
    ``api_version``, ``input_format`` and ``export_signal``, and each source
@@ -1184,6 +1193,9 @@ Versioning
      - 1
      - Treats the directory as absent.
    * - ``SHPL``
+     - 1
+     - Treats the directory as absent.
+   * - ``CONF``
      - 1
      - Treats the directory as absent.
    * - Decoder manifest in ``.rodata``
