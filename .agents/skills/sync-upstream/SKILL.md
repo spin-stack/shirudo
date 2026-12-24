@@ -33,8 +33,8 @@ below are for following upstream.
    `check` does neither, since the branches hold published commits whose
    trailers checkpatch refuses.
 5. `sh .github/spin/sync.sh check` runs shirudo-ci's jobs in its image
-   here and the CI suite, with the VM tiers, on GitHub. A job that passed
-   is not run again on the same commit.
+   here, and the CI suite, with the VM tiers, and every proof on GitHub. A
+   job that passed is not run again on the same commit.
 6. Test the checked commit in machine, as below, before publishing.
 7. `sh .github/spin/sync.sh publish` moves `main`, every `patch/*` and
    `spinbox` in one atomic push. It rewrites shared branches: it needs

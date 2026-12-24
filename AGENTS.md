@@ -201,6 +201,11 @@ To change the fork:
 2. Once it merges, run `sh .github/spin/sync.sh regenerate`. It rebuilds
    `spinbox`, checks that it is `main` and the `patch/*` branches and
    nothing else, and publishes it.
+3. Follow the `spinbox tested` run that starts on the published commit
+   (`.github/workflows/spinbox-tested.yml`): the CI suite, with its VM
+   tiers, and every proof. A pull request runs neither, and
+   spin-stack/machine releases no `spinbox` commit that has not passed it.
+   Fix a failure in a pull request to the area's branch.
 
 This is the owner's rule, given on 2026-12-09 and again on 2026-12-13 and
 2026-12-23. An agent does not change it, retire the `patch/*` branches or

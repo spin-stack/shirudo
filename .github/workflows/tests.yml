@@ -10,6 +10,9 @@ on:
   # passes the checks the queue requires.
   merge_group:
     types: [checks_requested]
+  # spinbox-tested.yml runs the suite on spinbox. In the fork the suite's own
+  # triggers are off: it is disabled in GitHub's settings.
+  workflow_call:
   workflow_dispatch:
     inputs:
       kernel_run_id:
