@@ -661,6 +661,22 @@ int BPF_PROG(shirudo_lsm_locked_down, enum lockdown_reason what, int ret)
 	     what < bpf_core_enum_value(enum lockdown_reason,
 					LOCKDOWN_INTEGRITY_MAX)))
 		return shirudo_integrity_deny(integrity_point_of(what), -EPERM);
+	/*
+	 * The reasons that gate the kernel tracing that reads kernel
+	 * memory, left open in integrity mode: LOCKDOWN_KPROBES for a
+	 * kprobe or fprobe event, LOCKDOWN_TRACEFS for a tracefs open, a
+	 * route to a confidential upatch's maps (T13). shirudo's own kprobe
+	 * reaches LOCKDOWN_KPROBES through the perf PMU, so runtime
+	 * authority passes; integrity_point_of counts the rest on Other.
+	 */
+	if (what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_KPROBES) ||
+	    what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_TRACEFS)) {
+		if (shirudo_task_is_self())
+			return 0;
+		return shirudo_integrity_deny(integrity_point_of(what), -EPERM);
+	}
 	return 0;
 }
 

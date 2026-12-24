@@ -14,6 +14,13 @@ each map in an envelope that only the holder of a private key opens.
 The exports form a chain in the target's TPM, by which their receiver
 tells whether an envelope is missing, altered or forged.
 
+What a confidential upatch keeps from root is what it recorded, not the
+events on its own machine: root can still watch those events for itself
+with its own tools where the kernel leaves that open, and the maps that
+hold what was recorded are kept from every read a map descriptor or the
+kernel's tracing offers (:ref:`T13 <tm-t13>` in
+:doc:`/security/threat-model`).
+
 .. _records-key:
 
 Records key

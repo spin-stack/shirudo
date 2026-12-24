@@ -275,10 +275,15 @@ Lockdown
     ``lsm/locked_down`` refuses, to every caller, what the kernel's
     lockdown in integrity mode refuses, the ways root has to change the
     running kernel, and ``/proc/kcore``, which that mode leaves
-    readable, an unsigned module among them. The hibernation check is
-    refused without a count, because every read of ``/sys/power/state``
-    makes one, and ``lsm/file_open`` refuses a write of the
-    ``HibernateLocation`` EFI variable, from which the next boot's
+    readable, an unsigned module among them. It also refuses two reasons
+    that mode leaves open, ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``,
+    to callers without runtime authority, which closes the kernel-memory
+    read a kprobe or a tracefs event gives root over a confidential
+    upatch's maps (:ref:`T13 <tm-t13>`); shirudo's own probes, which
+    reach ``LOCKDOWN_KPROBES`` through the perf PMU, still attach. The
+    hibernation check is refused without a count, because every read of
+    ``/sys/power/state`` makes one, and ``lsm/file_open`` refuses a write
+    of the ``HibernateLocation`` EFI variable, from which the next boot's
     initrd would resume. The kernel's lockdown LSM, where it runs,
     decides first, and covers the boot before ``init``.
 
@@ -558,10 +563,13 @@ Hooks in bpf2
      - Unconditional.
    * - ``lsm/locked_down``
      - Every lockdown reason of integrity mode, an unsigned module
-       included, and ``LOCKDOWN_KCORE``, to every caller.
-     - ``EPERM``: the integrity counter of the reason;
-       hibernation uncounted.
-     - Unconditional; the kernel's lockdown LSM decides first.
+       included, and ``LOCKDOWN_KCORE``, to every caller;
+       ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS`` to a caller without
+       runtime authority (T13).
+     - ``EPERM``: the integrity counter of the reason, the two tracing
+       reasons on ``Other``; hibernation uncounted.
+     - The kernel's lockdown LSM decides first; the two tracing reasons
+       let a task with runtime authority through, the rest to everyone.
 
 Hooks in seal
 ~~~~~~~~~~~~~

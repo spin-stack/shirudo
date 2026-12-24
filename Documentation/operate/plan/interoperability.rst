@@ -119,9 +119,15 @@ What common software sees:
    * - ``perf``
      - Counting and sampling without BPF work. Options that load BPF
        programs, such as ``perf stat --bpf-counters``, ``perf record
-       --off-cpu`` and ``perf lock contention --use-bpf``, fail. Events
-       bound to a shirudo task are refused, see `Debuggers, tracing and
-       /proc`_.
+       --off-cpu`` and ``perf lock contention --use-bpf``, fail. A
+       ``perf probe`` kprobe and any event that opens one are refused,
+       and events bound to a shirudo task are refused, see `Debuggers,
+       tracing and /proc`_.
+   * - ``trace-cmd``, ``ftrace``, tracefs kprobe and uprobe events
+     - Setting a kprobe, uprobe, event probe, hist trigger or synthetic
+       event through tracefs, and reading the trace buffer, are refused
+       with ``EPERM`` to a caller without runtime authority, see
+       `Debuggers, tracing and /proc`_.
    * - bcc, bpftrace
      - Fail at their first map creation or program load. Nothing they
        compile runs.
@@ -513,13 +519,23 @@ Debuggers, tracing and /proc
    * - ``perf record --pid``, ``perf stat --pid`` on a shirudo command
      - ``EACCES``
      - ``SealPerf``
-   * - System-wide ``perf``, tracefs and kprobe events
+   * - System-wide ``perf`` that opens no kprobe and reads no trace
+       buffer
      - Not refused
      - none
+   * - A kprobe or fprobe event, and every tracefs open that makes a
+       uprobe, an event probe, a hist trigger or a synthetic event or
+       reads the trace buffer, by a caller without runtime authority
+     - ``EPERM``
+     - ``Other``
 
-A task-bound perf event that a process opened before the exec that marks
-the task is not refused (:ref:`D9 <tm-d9>` in
-:doc:`/security/threat-model`).
+A kprobe or a tracefs event with a dereferencing fetch argument would
+read kernel memory, a confidential upatch's maps among it, so
+``lsm/locked_down`` refuses ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``
+to a caller without runtime authority (:ref:`T13 <tm-t13>` in
+:doc:`/security/threat-model`). A task-bound perf event that a process
+opened before the exec that marks the task is not refused
+(:ref:`D9 <tm-d9>`).
 
 XFS dump and restore
 --------------------

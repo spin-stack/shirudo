@@ -663,6 +663,11 @@ unit tests offline with the pinned Rust toolchain.
        it private, through ``mount(2)``. Sharing a plain directory
        under ``/run``, as ``ip netns add`` does, gets the kernel's
        ``EINVAL`` and no ``BpffsMount`` count.
+       The pivot is held by its result, the root file system the suite
+       runs on. Whether PID 1 got there by a native ``pivot_root`` or by
+       systemd's move-mount fallback is not checked: only the trace
+       buffer tells them apart, and shirudo refuses it once its policy
+       is loaded (:ref:`T13 <tm-t13>`).
    * - ``t4102-tpm-chain``
      - Replay, measured load and unload, evidence from the VM's TPM, to
        a file and with ``--output=-`` to standard output, challenges
@@ -941,9 +946,10 @@ unit tests offline with the pinned Rust toolchain.
        dumps core without authority: the dump cannot unlink a pin or
        replace a sealed file, and ``SealCoreDump`` counts it
    * - ``t6146-uprobe``
-     - A uprobe set through tracefs on the runtime binary leaves the
-       commands it reaches without authority, counted as
-       ``SealUprobe``, until it is removed
+     - A uprobe set through the perf PMU on the runtime binary, the route
+       lockdown leaves open, leaves the commands it reaches without
+       authority, counted as ``SealUprobe``, and a load without the probe
+       succeeds
    * - ``t6147-forged-records``
      - A load in a namespace with a ``/run`` of root's making and a
        forged pending record, or another boot ID bound over ``/proc``,
@@ -1019,6 +1025,12 @@ unit tests offline with the pinned Rust toolchain.
      - A signed program's ``bpf()`` calls from kernel context open no
        map by id: each ``BPF_MAP_GET_FD_BY_ID`` is refused and counted
        as ``ObjGet``
+   * - ``t6163-tracing-reads``
+     - With a confidential upatch loaded, opening the trace buffer,
+       ``uprobe_events``, ``dynamic_events`` or ``kprobe_events`` fails
+       with ``EPERM`` and counts on ``Other``, so the kernel's tracing
+       reads none of its maps; a kprobe, a uprobe and a tracepoint upatch
+       still load and unload
 
 ``bpm`` (7)
 ~~~~~~~~~~~
@@ -2347,8 +2359,9 @@ Coverage of integrity counters
 ``t6003`` checks that every integrity counter has a name and a meaning.
 ``t6154`` asserts that a refusal moves ``ModuleSignature``, ``Kcore``
 and ``PciAccess``, the last two where the kernel has them, and that
-``status``, its JSON and the keepalive report the counters. No test
-moves the others. The test guest boots without UEFI firmware, so it has
+``status``, its JSON and the keepalive report the counters. ``t6163``
+moves ``Other`` by opening the tracefs that reads kernel memory. No test
+moves the rest. The test guest boots without UEFI firmware, so it has
 no efivarfs for ``HibernateLocation``, and ``KexecSignature`` cannot
 move while the ``Kexec`` guard refuses every kexec image first.
 
@@ -2378,7 +2391,7 @@ Most of these attacks are open threats in
   covers, so that it binds the register again.
 - A target whose kernel runs the lockdown LSM, in integrity or in
   confidentiality mode. The test kernel enables no lockdown, so
-  ``t6154`` covers what ``bpf2`` refuses on its own.
+  ``t6154`` and ``t6163`` cover what ``bpf2`` refuses on its own.
 - A failure of ``shirudo-initrd.service`` that lets the boot continue
   without enforcement, and a first ``init`` outside the initrd.
 - Another LSM denying the read of a seal label. The test kernel runs

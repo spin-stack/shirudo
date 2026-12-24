@@ -131,36 +131,35 @@ import json, sys
 print(json.load(sys.stdin)["tamper_attempts"]["counters"]["BpffsMount"])'
 }
 
-# The QEMU TPM suite enables just this syscall exit at boot. A successful
-# service alone could also mean systemd used its move-mount fallback.
-if grep -qw 'trace_event=syscalls:sys_exit_pivot_root' /proc/cmdline; then
-	test_expect_success 'host PID 1 completed a native pivot_root' '
-		grep -E -- "-1[[:space:]]+\[.*(sys_exit_pivot_root:|sys_pivot_root ->) (0x)?0+([[:space:]]|$)" /sys/kernel/tracing/trace ||
-		{ grep -i pivot /sys/kernel/tracing/trace; false; }
-	'
+# PID 1 completed the switch to the root file system above, which the
+# skip holds to the initrd boot. Whether it got there by a native
+# pivot_root or by systemd's move-mount fallback is no longer visible:
+# both leave the propagation below shared with no refusal, and the only
+# signal that told them apart, the sys_exit_pivot_root tracepoint in the
+# trace buffer, is a read shirudo now refuses once its policy is loaded
+# (LOCKDOWN_TRACEFS; t6163). The checks below read status and findmnt,
+# never the trace buffer.
+test_expect_success 'systemd restored shared propagation with no mount refusal' '
+	[ "$(status_field tamper_attempts.counters.BpffsMount)" = 0 ] &&
+	[ "$(status_field tamper_attempts.counters.BpffsUmountAbove)" = 0 ] &&
+	for path in / /run /run/shirudo /run/shirudo/bpffs; do
+		findmnt -n -o PROPAGATION -T "$path" | grep -qw shared || return 1
+	done
+'
 
-	test_expect_success 'systemd restored shared propagation with no mount refusal' '
-		[ "$(status_field tamper_attempts.counters.BpffsMount)" = 0 ] &&
-		[ "$(status_field tamper_attempts.counters.BpffsUmountAbove)" = 0 ] &&
-		for path in / /run /run/shirudo /run/shirudo/bpffs; do
-			findmnt -n -o PROPAGATION -T "$path" | grep -qw shared || return 1
-		done
-	'
+test_expect_success 'a non-init caller can share the bpffs again and nothing else through mount(2)' '
+	before=$(bpffs_mount_refusals) &&
+	check_propagation_requests &&
+	[ "$(bpffs_mount_refusals)" -gt "$before" ] &&
+	findmnt -n -o PROPAGATION -T /run/shirudo/bpffs | grep -qw shared
+'
 
-	test_expect_success 'a non-init caller can share the bpffs again and nothing else through mount(2)' '
-		before=$(bpffs_mount_refusals) &&
-		check_propagation_requests &&
-		[ "$(bpffs_mount_refusals)" -gt "$before" ] &&
-		findmnt -n -o PROPAGATION -T /run/shirudo/bpffs | grep -qw shared
-	'
-
-	test_expect_success 'sharing a plain directory under /run reaches the kernel with no refusal counted' '
-		before=$(bpffs_mount_refusals) &&
-		mkdir /run/t4101-plain &&
-		share_plain_directory /run/t4101-plain &&
-		rmdir /run/t4101-plain &&
-		[ "$(bpffs_mount_refusals)" = "$before" ]
-	'
-fi
+test_expect_success 'sharing a plain directory under /run reaches the kernel with no refusal counted' '
+	before=$(bpffs_mount_refusals) &&
+	mkdir /run/t4101-plain &&
+	share_plain_directory /run/t4101-plain &&
+	rmdir /run/t4101-plain &&
+	[ "$(bpffs_mount_refusals)" = "$before" ]
+'
 
 test_done
