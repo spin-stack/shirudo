@@ -348,6 +348,15 @@ archive is held for its tree``, and the tree's next sync loads it again
 once the binary is the build it was made for, a config upatch after its
 base.
 
+A upatch that is signed to only observe (:ref:`only-observes`) and that
+``bpm tree sync`` loaded does not hold the boot up. Init leaves it for
+the tree's next sync, with ``boot-restore: <name> only observes and is
+left for the tree <tree-id> to load``, and records it as deferred. Until
+that sync, which ``shirudo-bpm-tree-sync.timer`` starts 60 to 75 seconds
+after boot, the upatch is not loaded. Where that is too long, run
+``systemctl start shirudo-bpm-tree-sync.service`` once the root file
+system runs.
+
 Init stops the same way, with ``boot-restore: cannot read the pins of
 <name>`` and the error, when it cannot read the pin directory of an
 archived upatch to tell whether it is loaded already. It does not

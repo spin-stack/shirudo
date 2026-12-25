@@ -23,7 +23,7 @@ Usage
                          [--ak-name <name>] [--ek-name <name>]
                          [--expect-credential <credential>]
                          [--cert <cert.der>]... [--upatch <file.upatch>]...
-                         [--expect [java:]<name>=<digest>]... [--tree-root <digest>]
+                         [--expect [<kind>:]<name>=<digest>]... [--tree-root <digest>]
                          [--expect-chain <register>] [--allow-runtime-events]
                          [--expect-config-root <root>
                           (--expect-config-pcr <pcr> | --expect-config-nvpcr <name>)]
@@ -71,6 +71,14 @@ checks the following:
   ``--tree-root``) the init event, and the events after boot, which fail
   unless ``--allow-runtime-events``. With ``--expect-chain``, the register
   value
+
+An init event with a deferred upatch matches only when the upatch is
+expected as deferred, so a verifier that takes it for restored fails the
+document. The report has a note for each one expected so, ``state: boot
+restore deferred <name>, which was loaded since`` or ``which is not
+loaded``, from the loads and unloads the register measured after boot.
+The verdict does not depend on it: how long a target may take to load it
+is for the reader to say.
 
 Without ``--ak-name``, the report notes that the key is not pinned, and
 a document from any TPM passes the key checks. Without ``--cert`` or
@@ -132,11 +140,13 @@ Options
        upatch name once across ``--upatch`` and ``--expect``. Needs
        ``--cert``.
    * - ``--expect``
-     - ``[java:]<name>=<digest>``
-     - An archived upatch by name and payload digest, ``java:`` before
-       the name for a Java upatch. Repeatable. The name is one a upatch
-       can have, see :doc:`/concepts/upatches-and-packages`, and comes
-       once. Needs ``--cert``.
+     - ``[<kind>:]<name>=<digest>``
+     - An archived upatch by name and payload digest. The kind is ``java``
+       for a Java upatch and ``deferred`` for one that only observes and
+       that boot restore leaves for its tree's sync
+       (:ref:`only-observes`); any other has none. Repeatable. The name is
+       one a upatch can have, see :doc:`/concepts/upatches-and-packages`,
+       and comes once. Needs ``--cert``.
    * - ``--tree-root``
      - ``<digest>``, 64 hex characters
      - The upatch tree projection root at boot. Needs ``--cert``.

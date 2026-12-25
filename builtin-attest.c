@@ -107,8 +107,9 @@ static const struct opt_spec verify_opts[] = {
 		"a certificate the target enrolls (repeatable)" },
 	[VERIFY_UPATCH] = { "--upatch", 0, OPT_REPEAT, "<file.upatch>",
 		"a upatch the target has loaded (repeatable)" },
-	[VERIFY_EXPECT] = { "--expect", 0, OPT_REPEAT, "[java:]<name>=<hex>",
-		"an installed upatch by name and payload digest" },
+	[VERIFY_EXPECT] = { "--expect", 0, OPT_REPEAT, "[<kind>:]<name>=<hex>",
+		"an installed upatch by name and payload digest, of kind java "
+		"or deferred for a Java one or one boot restore deferred" },
 	[VERIFY_TREE_ROOT] = { "--tree-root", 0, 0, "<hex>",
 		"the upatch tree projection root at boot" },
 	[VERIFY_EXPECT_CHAIN] = { "--expect-chain", 0, 0, "<hex>",
@@ -194,8 +195,9 @@ static const struct opt_spec predict_opts[] = {
 		"a certificate the target enrolls (repeatable)" },
 	[PREDICT_UPATCH] = { "--upatch", 0, OPT_REPEAT, "<file.upatch>",
 		"a upatch the target has loaded (repeatable)" },
-	[PREDICT_EXPECT] = { "--expect", 0, OPT_REPEAT, "[java:]<name>=<hex>",
-		"an installed upatch by name and payload digest" },
+	[PREDICT_EXPECT] = { "--expect", 0, OPT_REPEAT, "[<kind>:]<name>=<hex>",
+		"an installed upatch by name and payload digest, of kind java "
+		"or deferred for a Java one or one boot restore deferred" },
 	[PREDICT_TREE_ROOT] = { "--tree-root", 0, 0, "<hex>",
 		"the upatch tree projection root at boot" },
 	[PREDICT_EVENT] = { "--event", 0, OPT_REPEAT, "<kind>:<name>=<hex>",
@@ -340,7 +342,7 @@ static int member_add_file(struct members *m, const char *path)
 	measured_upatch_of(&e, &u);
 	upatch_close(&u);
 	ret = measured_set_add(m->set, &m->n, ATTEST_MEMBERS_MAX, e.name,
-			       e.payload_hex, e.type);
+			       e.payload_hex, e.type, false);
 	if (ret)
 		pr_err("%s: --upatch %s: %s", attest_cmd, path,
 		       ret == -EEXIST ? "a second upatch of that name" :
@@ -348,23 +350,27 @@ static int member_add_file(struct members *m, const char *path)
 	return ret;
 }
 
-/* name=<hex> for a BPF upatch, java:name=<hex> for a Java one. */
+/*
+ * name=<hex> for a BPF upatch, java:name=<hex> for a Java one and
+ * deferred:name=<hex> for one boot restore left for the tree's sync.
+ */
 static int member_add_spec(struct members *m, const char *spec)
 {
 	char hex[2 * UPATCH_PAYLOAD_HASH_LEN + 1];
 	__u8 payload[UPATCH_PAYLOAD_HASH_LEN];
 	char name[UPATCH_NAME_MAX + 1];
 	const char *rest = spec;
-	bool java;
+	bool java, deferred;
 	int ret;
 
 	java = str_skip_prefix(&rest, "java:");
+	deferred = !java && str_skip_prefix(&rest, "deferred:");
 	ret = attest_parse_name_digest(rest, name, payload);
 	if (!ret) {
 		hex_encode(payload, sizeof(payload), hex);
 		ret = measured_set_add(m->set, &m->n, ATTEST_MEMBERS_MAX, name,
 				       hex, java ? UPATCH_TYPE_JAVA :
-				       UPATCH_TYPE_SIGNED_BPF);
+				       UPATCH_TYPE_SIGNED_BPF, deferred);
 	}
 	if (ret)
 		pr_err("%s: --expect '%s': %s", attest_cmd, spec,
@@ -1052,6 +1058,8 @@ static int cmd_attest_verify(int argc, const char **argv)
 			goto out;
 		}
 		x.have_init = true;
+		x.members = m.set;
+		x.n_members = m.n;
 	}
 	if (read_evidence(evidence_path, &evidence, &evidence_len))
 		goto out;

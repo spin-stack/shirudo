@@ -188,6 +188,13 @@ Fields of an init record
      - The upatches boot restore applied or found loaded, each with
        ``name`` and ``payload_sha256``, and ``type`` ``java`` for a Java
        upatch. A BPF upatch carries no ``type``.
+   * - ``deferred``
+     - array of object
+     - The upatches signed to only observe that boot restore left for the
+       next ``bpm tree sync`` to load, each with ``name`` and
+       ``payload_sha256``. ``set`` has none of them, and the load of each
+       is a separate ``upatch_load`` record. The field is absent when boot
+       restore left none.
    * - ``pcr``
      - integer
      - ``9``, the PCR that anchors the register.
@@ -268,9 +275,10 @@ document.
 - ``tree_id`` is the tree ID's bytes without a terminating NUL, at most
   127 bytes.
 - ``set_digest`` is the SHA-256 of one line ``<payload_sha256> <name>\n``
-  per member of ``set``, prefixed with ``java `` for a member whose
-  ``type`` is ``java``, sorted by name, concatenated. An empty set
-  gives the SHA-256 of the empty string,
+  per member of ``set`` and of ``deferred``, prefixed with ``java `` for
+  a member whose ``type`` is ``java`` and with ``deferred `` for one of
+  ``deferred``, sorted by name, concatenated. Without a member it is the
+  SHA-256 of the empty string,
   ``e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855``.
 - The register starts at 32 zero bytes after every TPM reset. Each
   event sets it to ``SHA256(register || digest)``, the TPM's NV extend.

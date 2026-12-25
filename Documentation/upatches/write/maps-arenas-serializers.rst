@@ -270,6 +270,16 @@ not true:
 - policy labels, a map with slots for config upatches, and a config
   upatch.
 
+A target restores the upatches it had when it boots, in the initrd and
+before anything on the root file system runs, and the boot waits for each.
+One with the mark that a tree loaded it leaves for the tree's next sync
+instead: the ``init`` event of the measurement register lists it as
+deferred, the sync loads it before it asks a tree service or a registry,
+and that load is measured like any other. Until then, as at the first boot
+of a target, the upatch records no events. One loaded by hand, or on a
+target that no longer follows the tree, is restored like any other,
+because no sync would load it.
+
 A program refused by mistake is no loss: without the declaration the
 upatch is restored before the root file system is entered, like any
 other. ``kernel-obs`` carries the declaration.

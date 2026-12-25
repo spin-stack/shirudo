@@ -424,6 +424,58 @@ static void measured_set_uses_the_decoded_payload(void)
 	drop_log();
 }
 
+static int name_of(const char *name, const char *payload_hex, void *ctx)
+{
+	char *out = ctx;
+
+	EXPECT_STREQ(payload_hex, DIGEST_HEX);
+	return strscpy(out, name, 32) < 0 ? -E2BIG : 0;
+}
+
+/*
+ * What an init record defers is in the set as not loaded, until a load
+ * or an unload of it, or the next init record, says otherwise.
+ */
+static void a_deferred_upatch_is_not_held_until_its_load(void)
+{
+#define INIT "{\"type\":\"init\",\"set\":[{\"name\":\"fix\"," \
+	"\"payload_sha256\":\"" DIGEST_HEX "\"}],\"deferred\":[{\"name\":" \
+	"\"obs\",\"payload_sha256\":\"" DIGEST_HEX "\"}]}\n"
+#define EVENT(type) "{\"type\":\"" type "\",\"upatch\":{\"name\":\"obs\"," \
+	"\"payload_sha256\":\"" DIGEST_HEX "\"}}\n"
+	static const struct {
+		const char	*log;
+		bool		held, deferred;
+	} t[] = {
+		{ INIT, false, true },
+		{ INIT EVENT("upatch_load"), true, false },
+		{ INIT EVENT("upatch_unload"), false, false },
+		{ INIT EVENT("upatch_load") INIT, false, true },
+		{ INIT "{\"type\":\"init\"}\n", false, false },
+	};
+	char loaded[32];
+	struct measured_set *set;
+	size_t i;
+
+	use_log();
+	for (i = 0; i < ARRAY_SIZE(t); i++) {
+		loaded[0] = '\0';
+		write_log(t[i].log, strlen(t[i].log));
+		ASSERT_EQ(measured_set_log(&set), 0);
+		EXPECT_EQ(measured_holds(set, "obs", DIGEST_HEX), t[i].held);
+		EXPECT_EQ(measured_deferred(set, "obs", DIGEST_HEX),
+			  t[i].deferred);
+		EXPECT_FALSE(measured_deferred(set, "obs", PAYLOAD));
+		ASSERT_EQ(measured_each(set, name_of, loaded), 0);
+		EXPECT_STREQ(loaded, i == ARRAY_SIZE(t) - 1 ? "" :
+			     t[i].held ? "obs" : "fix");
+		measured_set_free(set);
+	}
+	drop_log();
+#undef INIT
+#undef EVENT
+}
+
 /* A log of an init record and n loads, of the upatches u0000 on. */
 static void write_loads(int n)
 {
@@ -475,6 +527,7 @@ static void measured_set_has_room_up_to_its_capacity(void)
 static const struct unit_case cases[] = {
 	UNIT_CASE(measured_set_uses_the_decoded_payload),
 	UNIT_CASE(measured_set_has_room_up_to_its_capacity),
+	UNIT_CASE(a_deferred_upatch_is_not_held_until_its_load),
 	UNIT_CASE(unfinished_append_is_no_record),
 	UNIT_CASE(nul_in_the_log_is_refused),
 	UNIT_CASE(tree_op_measured_this_boot),

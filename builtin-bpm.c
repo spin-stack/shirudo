@@ -3357,33 +3357,41 @@ static int tree_follow_failed(const char *path, bool dry_run,
 	return tree_sync_end(path, &sync, ret, answer, NULL);
 }
 
-static void tree_reload_held_kind(const struct tree_sync *sync, bool configs)
+static void tree_reload_held_kind(const char *tree_id,
+				  const struct tree_adds *adds, bool configs)
 {
 	const struct tree_add *a;
 	int ret;
 
-	for (size_t i = 0; i < sync->adds.n; i++) {
-		a = &sync->adds.v[i];
-		ret = upatch_reload_held(sync->state.tree_id, a->id,
-					 a->payload, configs);
+	for (size_t i = 0; i < adds->n; i++) {
+		a = &adds->v[i];
+		ret = upatch_reload_held(tree_id, a->id, a->payload, configs);
 		if (ret)
 			pr_warn("bpm tree sync: cannot load the held archive of %s again for the tree %s: %s",
-				a->id, sync->state.tree_id, strerror(-ret));
+				a->id, tree_id, strerror(-ret));
 	}
 }
 
 /*
  * Boot restore held the archive of an add the state still holds, as it
- * did not find a uprobe target as built, its own or its base's; the add
- * stays applied, so no publication brings it back, and the registry
- * need not answer. The delete that drops an add from the state ends its
- * reload with it.
+ * did not find a uprobe target as built, its own or its base's, or
+ * deferred a upatch that only observes; the add stays applied, so no
+ * publication brings it back, and neither the registry nor the tree
+ * service need answer. The delete that drops an add from the state ends
+ * its reload with it. The sync itself says what is wrong with a state
+ * that cannot be read.
  */
-static void tree_reload_held(const struct tree_sync *sync)
+static void tree_reload_held(void)
 {
+	struct tree_adds adds = {};
+	struct tree_state s = {};
+
+	if (tree_state_read(&s) || tree_adds_read(&adds))
+		return;
 	/* A config fills a slot of its base, which has to be loaded. */
-	tree_reload_held_kind(sync, false);
-	tree_reload_held_kind(sync, true);
+	tree_reload_held_kind(s.tree_id, &adds, false);
+	tree_reload_held_kind(s.tree_id, &adds, true);
+	tree_adds_free(&adds);
 }
 
 static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
@@ -3410,8 +3418,6 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 		tree_sync_report_error("tree_state_read", NULL, ret);
 		goto out;
 	}
-	if (!dry_run)
-		tree_reload_held(&sync);
 	ret = tree_source_open(cfg->endpoint, &src);
 	if (!ret)
 		ret = tree_fetch_signed(&src, cfg->reference, &pub,
@@ -5306,8 +5312,10 @@ static int tree_assignment_fetch(struct bpm_tree_config *cfg)
 
 /*
  * A sync of the tree the node is told to follow: a leave an earlier sync
- * recorded first, with or without a subscription by now, then the leave
- * the subscription or the tree service asks for, then the sync.
+ * recorded first, with or without a subscription by now, then the loads
+ * boot restore left for the tree the node is on, which a leave takes
+ * away again as it does any other, then the leave the subscription or
+ * the tree service asks for, then the sync.
  */
 static int tree_follow(bool dry_run, const char *report_path)
 {
@@ -5322,6 +5330,8 @@ static int tree_follow(bool dry_run, const char *report_path)
 	if (due.found)
 		return tree_report_idle(report_path, dry_run, TREE_NOT_ASKED,
 					&due.leaving);
+	if (!dry_run)
+		tree_reload_held();
 	ret = load_tree_config(&cfg);
 	/* Optional integration: manual `shirudo upatch` remains valid. */
 	if (ret == -ENOENT)

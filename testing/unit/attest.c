@@ -11,6 +11,7 @@
 #include <shirudo/string.h>
 
 #include "attest.h"
+#include "chain.h"
 #include "hex.h"
 #include "io.h"
 #include "json.h"
@@ -182,6 +183,45 @@ static void verify_passes_an_endorsement_key_on_p384(void)
 	ASSERT_EQ(attest_verify(doc, len, &expect, report, sizeof(report)), 0);
 	EXPECT_TRUE(str_contains(report, ON_P384));
 	EXPECT_FALSE(str_contains(report, "not on P-384"));
+}
+
+/*
+ * A verifier learns whether what boot restore deferred was loaded since
+ * from the events the register measured, so that evidence of a load that
+ * never came does not read as one of a load that did.
+ */
+static void verify_says_whether_a_deferred_upatch_was_loaded_since(void)
+{
+#define NOTE_OF "  NOTE  state: boot restore deferred shirudo-test-revoked-key, "
+	/* The upatch the seed's one event after boot loads. */
+	static struct measured_upatch m[2] = {
+		{
+			.name = "shirudo-test-revoked-key",
+			.payload_hex = "4fdb179e6358b88ab55c81ca31643eff13435fc74b12a1178c3612aefcf9374a",
+			.type = UPATCH_TYPE_SIGNED_BPF,
+			.deferred = true,
+		},
+	};
+	static char report[ATTEST_REPORT_MAX];
+	static struct attest_expect expect;
+	const char *doc;
+	size_t len;
+
+	m[1] = m[0];
+	m[1].payload_hex[0] = '5';
+	expect_seed(&expect);
+	expect.members = m;
+	expect.n_members = 2;
+	doc = read_evidence(&len);
+	ASSERT_EQ(attest_verify(doc, len, &expect, report, sizeof(report)), 0);
+	EXPECT_TRUE(str_contains(report, NOTE_OF "which was loaded since\n"));
+	EXPECT_TRUE(str_contains(report, NOTE_OF "which is not loaded\n"));
+
+	m[0].deferred = false;
+	m[1].deferred = false;
+	ASSERT_EQ(attest_verify(doc, len, &expect, report, sizeof(report)), 0);
+	EXPECT_FALSE(str_contains(report, "deferred"));
+#undef NOTE_OF
 }
 
 /* The key on RSA-2048 has a 34-byte name. */
@@ -558,6 +598,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(name_digest_is_a_name_and_64_digits),
 	UNIT_CASE(report_ends_its_last_line_at_any_size),
 	UNIT_CASE(verify_passes_an_endorsement_key_on_p384),
+	UNIT_CASE(verify_says_whether_a_deferred_upatch_was_loaded_since),
 	UNIT_CASE(verify_notes_an_endorsement_key_on_rsa_or_fails_on_request),
 	UNIT_CASE(verify_wants_an_endorsement_key_once_p384_is_required),
 	UNIT_CASE(record_without_digest_is_refused),

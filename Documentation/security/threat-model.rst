@@ -1269,9 +1269,22 @@ sync loads a held archive again only for an add the state holds with
 that payload. The write that applies a delete drops its add, so once a
 delete is applied nothing loads its upatch again. Boot restore marks a
 held archive as not restored at every boot, and status reports it
-under ``BinariesCovered`` until the tree's sync loads it. Across reboots
-the record and the tree's state are only as good as the state disk,
-which root can swap or write offline (R19).
+under ``BinariesCovered`` until the tree's sync loads it.
+
+A restore holds the archive of a tree's upatch for one more reason: the
+upatch is signed to only observe, and the boot does not wait for it
+(:ref:`R32 <tm-r32>`). Nothing root can write decides that. The mark is
+in the signed data, and before ``init`` leaves the upatch out it has the
+kernel verify the signature with the enrolled keys, as a load does, so
+an edited archive or one of a revoked key is not deferred. The tree
+record and the add in ``state.json`` have to agree as well, both sealed,
+and without a configuration that names a tree ``init`` restores every
+upatch. An archive that has only the name of a held one is not taken for a
+deferred one: the ``init`` event does not list it, and status marks it as
+it does any other that was not restored (``t7137``).
+
+Across reboots the record and the tree's state are only as good as the
+state disk, which root can swap or write offline (R19).
 
 The Lua decoders that map export runs with runtime authority ride in a
 signed section too. Export reads them from the archived artifact only
@@ -1320,7 +1333,7 @@ payload is (``PinXattr``).
    ``upatch-usdt-specs``, ``upatch-prog-kprobes``, ``upatch-decoders``,
    ``upatch-policy-labels``
 :Residual: :ref:`R1 <tm-r1>`, :ref:`R16 <tm-r16>`, :ref:`R19 <tm-r19>`,
-   :ref:`R21 <tm-r21>`
+   :ref:`R21 <tm-r21>`, :ref:`R32 <tm-r32>`
 
 .. _tm-t5:
 
@@ -2276,6 +2289,11 @@ that it happened. The entries below explain them.
      - ``bpm tree show --walk`` prints every segment. A joined node's
        evidence holds a ``tree_op`` event for each snapshot operation it
        applied, and its keepalive names ``join_seq``.
+   * - R32
+     - :ref:`A upatch that only observes loads after the root file system
+       starts <tm-r32>`
+     - The ``init`` event lists it as deferred, and ``attest verify`` says
+       whether it was loaded since. What ran before the load: none.
 
 .. _tm-r1:
 
@@ -3118,6 +3136,33 @@ R31 Root decides which devices a cgroup opens
    ``shirudo``, or a container or unit left without its device rules,
    which is root against that container. Detection: ``bpftool cgroup
    tree``; none from shirudo.
+
+.. _tm-r32:
+
+R32 A upatch that only observes loads after the root file system starts
+   Boot restore leaves a upatch signed to only observe, which a tree
+   loaded, for the tree's next sync (T4). From the start of the root file
+   system to that sync it records nothing, as at the first boot of a
+   target, whose tree's first sync loads it. Until then root can do what
+   the upatch would have recorded, and it can put the sync off: it can
+   reboot at will, stop or mask the timer that starts the sync, remove the
+   ``upatch-tree.conf`` of a target without a config image, or keep
+   the sync from the archive with a mount over it, which status reports
+   as a upatch that was not restored. The evidence shows it. The ``init``
+   event lists the upatch as deferred and only its load extends the
+   register for it, so evidence taken before the load says that the upatch
+   is not loaded, and evidence taken after it that the upatch was loaded
+   since. How long the boot ran before the load is in the sealed records
+   of a confidential upatch (``loaded_boottime_ns``,
+   :doc:`/reference/formats/sealed-records`), which root can neither read
+   nor change; for any other upatch no evidence has it.
+   The signer decides what is marked: the build refuses the mark only for
+   an object that plainly does more than observe (:ref:`only-observes`).
+   A upatch that enforces and is marked anyway is missing at the start of
+   the root file system as well.
+   Detection: ``attest verify`` reports each deferred upatch it was told
+   to expect with ``which is not loaded`` or ``which was loaded since``.
+   What ran before the load: none.
 
 Threats to resolve
 ------------------

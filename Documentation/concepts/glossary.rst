@@ -293,7 +293,8 @@ it.
       A upatch signed with a mark that its programs only observe: none
       refuses, changes or delays anything. Its source declares it, and
       ``shirudo build`` refuses the declaration where it can tell that a
-      program does more. See :ref:`only-observes`.
+      program does more. A target loads one its tree loaded after the root
+      file system starts, not before it. See :ref:`only-observes`.
 
    operator
       The role that holds the private ML-DSA-87 signing key, builds and

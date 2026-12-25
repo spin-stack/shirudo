@@ -338,7 +338,7 @@ A shell test is named ``t<F><K><NN>-<what>.sh``:
      - ``functional/bpm/``, ``functional/bpm-bound/``,
        ``functional/bpm-segments/``, ``functional/bpm-pending/``,
        ``functional/bpm-migrate/``, ``functional/bpm-limit/``,
-       ``functional/bpm-reboot/``
+       ``functional/bpm-reboot/``, ``functional/bpm-defer/``
      - Package commands, Beefile policy labels, publishing and the
        upatch tree; ``bpm-segments`` boots a separate VM, whose node
        starts without a tree, for the walk through a tree's segments
@@ -347,7 +347,8 @@ A shell test is named ``t<F><K><NN>-<what>.sh``:
        ``bpm-migrate`` one for a node that leaves its tree for another
        tree, ``bpm-bound`` one for a upatch only its own tree unloads,
        ``bpm-reboot`` one that boots twice, for the archive boot restore
-       holds for a upatch of a tree, and ``bpm-limit`` one that fills a
+       holds for a upatch of a tree, ``bpm-defer`` another, for the one it
+       leaves for the tree's sync, and ``bpm-limit`` one that fills a
        target with upatches, which ``make -C testing
        functional/bpm-limit`` runs and no other goal or CI shard does
    * - 8
@@ -633,10 +634,10 @@ The prepared Ubuntu image masks ``multipathd.service`` and
 has no device-mapper multipath support.
 
 A family's VM runs its target tests itself and powers off. The VMs of
-``image-reboot`` and ``bpm-reboot`` run their tests, reboot and run them
-again before they power off: the reboot keeps the disk and resets the
-TPM, and a test reads which boot it is in from ``SHIRUDO_TEST_BOOT``,
-``1`` or ``2``, and keeps what it carries across in
+``image-reboot``, ``bpm-defer`` and ``bpm-reboot`` run their tests, reboot
+and run them again before they power off: the reboot keeps the disk and
+resets the TPM, and a test reads which boot it is in from
+``SHIRUDO_TEST_BOOT``, ``1`` or ``2``, and keeps what it carries across in
 ``SHIRUDO_TEST_RESULTS``. The second boot's output follows the first in
 ``result/guest.log``. The
 end-to-end VM prepares itself the same way and waits while the host runs

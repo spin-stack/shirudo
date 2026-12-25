@@ -24,6 +24,7 @@
 struct measured_entry {
 	char	name[UPATCH_NAME_MAX + 1];
 	char	payload_hex[2 * UPATCH_PAYLOAD_HASH_LEN + 1];
+	bool	deferred;
 };
 
 struct measured_set {
@@ -60,6 +61,7 @@ static int measured_event(enum eventlog_upatch_event event, const char *name,
 	    strscpy(s->entries[i].payload_hex, payload_hex,
 		    sizeof(s->entries[i].payload_hex)) < 0)
 		return -EINVAL;
+	s->entries[i].deferred = event == EVENTLOG_UPATCH_DEFERRED;
 	return 0;
 }
 
@@ -109,6 +111,7 @@ struct record_fields {
 struct record_set {
 	struct record_fields	*r;
 	const struct json_field	*entry;
+	bool			deferred;
 };
 
 /* The buffers are the upatch member's too: an entry names both itself. */
@@ -125,7 +128,7 @@ static int record_set_entry(void *arg)
 		ret = measured_member_type(r->member_type, &type);
 	if (!ret)
 		ret = measured_set_add(r->set, &r->n, MEASURED_MAX, r->name,
-				       r->payload_hex, type);
+				       r->payload_hex, type, s->deferred);
 	r->name[0] = '\0';
 	r->payload_hex[0] = '\0';
 	r->member_type[0] = '\0';
@@ -162,8 +165,10 @@ static int record_parse(const char *line, size_t len, struct record_fields *r)
 		{ "projection_root", JSON_T_STRING, r->left_root_hex,
 		  sizeof(r->left_root_hex), 0, NULL, 0 },
 	};
-	struct record_set entries = { r, entry };
-	struct json_array set = { record_set_entry, &entries };
+	struct record_set loaded = { r, entry, false };
+	struct record_set left = { r, entry, true };
+	struct json_array set = { record_set_entry, &loaded };
+	struct json_array deferred = { record_set_entry, &left };
 	struct json_field f[] = {
 		{ "type", JSON_T_STRING, r->type, sizeof(r->type), 0, NULL, 0 },
 		{ "digest", JSON_T_STRING, r->digest_hex, sizeof(r->digest_hex),
@@ -179,6 +184,8 @@ static int record_parse(const char *line, size_t len, struct record_fields *r)
 		{ "tree", JSON_T_OBJECT, NULL, 0, 0, tree, ARRAY_SIZE(tree) },
 		{ "leave", JSON_T_OBJECT, NULL, 0, 0, leave,
 		  ARRAY_SIZE(leave) },
+		{ "deferred", JSON_T_ARRAY, &deferred, 0, 0, entry,
+		  ARRAY_SIZE(entry) },
 	};
 
 	if (json_parse(line, len, f, ARRAY_SIZE(f)) || !f[0].seen ||
@@ -386,6 +393,7 @@ void measured_upatch_of(struct measured_upatch *e, const struct upatch *u)
 	hex_encode(u->hdr.payload_sha256, UPATCH_PAYLOAD_HASH_LEN,
 		   e->payload_hex);
 	e->type = u->hdr.type;
+	e->deferred = false;
 }
 
 int measured_member_type(const char *text, __u32 *type)
@@ -402,7 +410,8 @@ int measured_member_type(const char *text, __u32 *type)
 }
 
 int measured_set_add(struct measured_upatch *set, size_t *n, size_t max,
-		     const char *name, const char *payload_hex, __u32 type)
+		     const char *name, const char *payload_hex, __u32 type,
+		     bool deferred)
 {
 	struct measured_upatch *e;
 	size_t i;
@@ -415,28 +424,43 @@ int measured_set_add(struct measured_upatch *set, size_t *n, size_t max,
 	}
 	if (*n >= max)
 		return -E2BIG;
-	if (!chain_upatch_tag(type, true))
+	if (!chain_upatch_tag(type, true) ||
+	    (deferred && type != UPATCH_TYPE_SIGNED_BPF))
 		return -EINVAL;
 	e = &set[*n];
 	if (strscpy(e->name, name, sizeof(e->name)) < 0 ||
 	    strscpy(e->payload_hex, payload_hex, sizeof(e->payload_hex)) < 0)
 		return -E2BIG;
 	e->type = type;
+	e->deferred = deferred;
 	(*n)++;
 	return 0;
+}
+
+static bool measured_as(const struct measured_set *s, const char *name,
+			const char *payload_hex, bool deferred)
+{
+	size_t i;
+
+	for (i = 0; i < s->n; i++) {
+		if (s->entries[i].deferred == deferred &&
+		    !strcmp(s->entries[i].name, name) &&
+		    !strcmp(s->entries[i].payload_hex, payload_hex))
+			return true;
+	}
+	return false;
 }
 
 bool measured_holds(const struct measured_set *s, const char *name,
 		    const char *payload_hex)
 {
-	size_t i;
+	return measured_as(s, name, payload_hex, false);
+}
 
-	for (i = 0; i < s->n; i++) {
-		if (!strcmp(s->entries[i].name, name) &&
-		    !strcmp(s->entries[i].payload_hex, payload_hex))
-			return true;
-	}
-	return false;
+bool measured_deferred(const struct measured_set *s, const char *name,
+		       const char *payload_hex)
+{
+	return measured_as(s, name, payload_hex, true);
 }
 
 bool measured_room(const struct measured_set *s, const char *name)
@@ -514,8 +538,11 @@ int measured_each(const struct measured_set *s,
 	int ret = 0;
 	size_t i;
 
-	for (i = 0; i < s->n && !ret; i++)
-		ret = cb(s->entries[i].name, s->entries[i].payload_hex, ctx);
+	for (i = 0; i < s->n && !ret; i++) {
+		if (!s->entries[i].deferred)
+			ret = cb(s->entries[i].name,
+				 s->entries[i].payload_hex, ctx);
+	}
 	return ret;
 }
 

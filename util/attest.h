@@ -91,6 +91,8 @@ int attest_challenge_make(const char *evidence, size_t len,
 			  char **out, size_t *out_len, size_t *cap,
 			  char *report, size_t report_cap);
 
+struct measured_upatch;
+
 struct attest_expect {
 	const __u8	*nonce;
 	size_t		nonce_len;
@@ -100,6 +102,9 @@ struct attest_expect {
 	__u8		chain[32];
 	bool		have_init;	/* cert, set, tree root known */
 	__u8		init_event[32];
+	/* What init_event covers, for the report on what it deferred. */
+	const struct measured_upatch *members;
+	size_t		n_members;
 	bool		allow_runtime_events;
 	bool		strict_anchor;
 	__u32		pcr_expect_mask;

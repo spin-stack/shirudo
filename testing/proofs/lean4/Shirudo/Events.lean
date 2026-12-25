@@ -9,9 +9,10 @@ The events of the measurement register, byte for byte as util/chain.c
 hashes them. Every event is SHA-256 of a tag, its NUL and fixed fields:
 
 - `chain_init_event()`: `"shirudo-init"`, the certificate set's digest,
-  the digest of the listing of the restored set, one
-  `"<payload hex> <name>\n"` line per upatch sorted by name, a Java
-  upatch's line prefixed with `"java "`, and the upatch tree's root;
+  the digest of the listing of the set, one `"<payload hex> <name>\n"`
+  line per upatch sorted by name, a Java upatch's line prefixed with
+  `"java "` and that of one boot restore left for its tree's sync with
+  `"deferred "`, and the upatch tree's root;
 - `chain_upatch_event()`: `"shirudo-upatch"` for a load or
   `"shirudo-unload"` for an unload of a BPF upatch, `"shirudo-java"` or
   `"shirudo-java-unload"` for a Java one, the payload digest and the name
@@ -49,8 +50,8 @@ is injective (`bytes_injective`): the first NUL ends the tag, no tag
 holds one and no two are equal, and every field after it has a fixed
 length but the name or the tree ID, which runs to the end. The
 listing is injective while no name holds a newline (`listing_injective`):
-no hex digit is the `j` of `"java "`, so a Java line cannot pass for a
-BPF one.
+no hex digit is the `j` of `"java "` or the `r` of `"deferred "`, so no
+line of one kind can pass for one of another.
 Outside that domain both fail: a name of more than `UPATCH_NAME_MAX`
 bytes is cut (`upatch_cut`), and a name with a newline spells two
 members (`listing_newline`). `qsort()` leaves a set whose names are
@@ -478,12 +479,21 @@ theorem upatch_cut (tag n : List UInt8) (x : UInt8) (p : Digest)
 
 /-! ### The init event's set -/
 
-/-- A member of the restored set: `struct measured_upatch`, its payload
-already hex-encoded by `hex_encode()`, and whether it is a Java upatch. -/
+/-- What a member of the init event's set is: a BPF upatch or a Java one
+boot restore loaded, or one it left for its tree's sync, a BPF upatch
+too as `measured_set_add()` has it. -/
+inductive Kind where
+  | bpf
+  | java
+  | deferred
+deriving DecidableEq
+
+/-- A member of the init event's set: `struct measured_upatch`, its
+payload already hex-encoded by `hex_encode()`, and its kind. -/
 structure Member where
   name : List UInt8
   payload : Digest
-  java : Bool
+  kind : Kind
 
 /-- `"0123456789abcdef"[n]` of `hex_encode()`. -/
 def hexDigit (n : Nat) : UInt8 := (ascii "0123456789abcdef").getD n 0
@@ -493,10 +503,15 @@ high nibble first. -/
 def hexEncode (bs : List UInt8) : List UInt8 :=
   bs.flatMap fun b => [hexDigit (b.toNat >>> 4), hexDigit (b.toNat &&& 15)]
 
-/-- `member_prefix()`: `"java "` for a Java member, nothing for a BPF
-one. -/
-def memberPrefix (m : Member) : List UInt8 :=
-  if m.java then ascii "java " else []
+/-- `member_prefix()`. -/
+def Kind.pre : Kind → List UInt8
+  | .bpf => []
+  | .java => ascii "java "
+  | .deferred => ascii "deferred "
+
+/-- `member_prefix()`: `"java "` for a Java member, `"deferred "` for one
+boot restore deferred, nothing for any other. -/
+def memberPrefix (m : Member) : List UInt8 := m.kind.pre
 
 /-- One line of the listing: `"%s%s %s\n"` of the prefix, the payload's
 hex and the name. -/
@@ -551,45 +566,62 @@ theorem hexEncode_injective :
 theorem hexEncode_digest (d : Digest) : (hexEncode d.bytes).length = 64 := by
   rw [hexEncode_length, d.length_eq]
 
-/-- No hex digit is the `j` that starts `"java "`. -/
-theorem hexDigit_ne_j (n : Nat) : hexDigit n ≠ 106 := by
+/-- No hex digit is the `j` that starts `"java "`, nor the `r` that is the
+fifth byte of `"deferred "`. -/
+theorem hexDigit_ne (n : Nat) : hexDigit n ≠ 106 ∧ hexDigit n ≠ 114 := by
   by_cases h : n < 16
-  · exact (by decide : ∀ a : Fin 16, hexDigit a.val ≠ 106) ⟨n, h⟩
+  · exact (by decide : ∀ a : Fin 16, hexDigit a.val ≠ 106 ∧
+      hexDigit a.val ≠ 114) ⟨n, h⟩
   · have hl : (ascii "0123456789abcdef").length ≤ n := by
       simp [ascii]; omega
     simp only [hexDigit, List.getD_eq_getElem?_getD, List.getElem?_eq_none hl,
       Option.getD_none]
     decide
 
-/-- A digest's hex starts with a hex digit. -/
+/-- A digest's hex starts with five hex digits, the first no `j` and the
+fifth no `r`. -/
 theorem hexEncode_head (d : Digest) :
-    ∃ x t, hexEncode d.bytes = x :: t ∧ x ≠ 106 := by
+    ∃ a b c e x t, hexEncode d.bytes = a :: b :: c :: e :: x :: t ∧
+      a ≠ 106 ∧ x ≠ 114 := by
   have hl := d.length_eq
-  cases hb : d.bytes with
-  | nil => rw [hb] at hl; simp at hl
-  | cons b bs =>
-    exact ⟨hexDigit (b.toNat >>> 4), hexDigit (b.toNat &&& 15) :: hexEncode bs,
-      by simp [hexEncode], hexDigit_ne_j _⟩
+  match hb : d.bytes with
+  | [] => rw [hb] at hl; simp at hl
+  | [_] => rw [hb] at hl; simp at hl
+  | [_, _] => rw [hb] at hl; simp at hl
+  | p :: q :: r :: bs =>
+    exact ⟨hexDigit (p.toNat >>> 4), hexDigit (p.toNat &&& 15),
+      hexDigit (q.toNat >>> 4), hexDigit (q.toNat &&& 15),
+      hexDigit (r.toNat >>> 4), hexDigit (r.toNat &&& 15) :: hexEncode bs,
+      by simp [hexEncode], (hexDigit_ne _).1, (hexDigit_ne _).2⟩
 
 /-- Two lines that agree have the same prefix: a Java line starts with
-`j`, a BPF line with a hex digit. -/
+`j`, that of a deferred member has an `r` where a line without a prefix
+has its fifth hex digit, and the two prefixes start apart. -/
 theorem line_prefix {m n : Member} {r s : List UInt8}
     (h : memberPrefix m ++ (hexEncode m.payload.bytes ++ r) =
       memberPrefix n ++ (hexEncode n.payload.bytes ++ s)) :
-    m.java = n.java ∧ hexEncode m.payload.bytes ++ r =
+    m.kind = n.kind ∧ hexEncode m.payload.bytes ++ r =
       hexEncode n.payload.bytes ++ s := by
-  obtain ⟨x, t, hx, hxj⟩ := hexEncode_head m.payload
-  obtain ⟨y, u, hy, hyj⟩ := hexEncode_head n.payload
-  cases hm : m.java <;> cases hn : n.java <;>
-    simp only [memberPrefix, hm, hn, Bool.false_eq_true, ite_true, ite_false,
-      List.nil_append] at h
+  obtain ⟨a, b, c, e, x, t, hx, ha, hxr⟩ := hexEncode_head m.payload
+  obtain ⟨a', b', c', e', y, u, hy, ha', hyr⟩ := hexEncode_head n.payload
+  cases hm : m.kind <;> cases hn : n.kind <;>
+    simp only [memberPrefix, Kind.pre, hm, hn, List.nil_append] at h
   · exact ⟨rfl, h⟩
   · rw [hx] at h
     simp [ascii] at h
-    exact absurd h.1 hxj
+    exact absurd h.1 ha
+  · rw [hx] at h
+    simp [ascii] at h
+    exact absurd h.2.2.2.2.1 hxr
   · rw [hy] at h
     simp [ascii] at h
-    exact absurd h.1.symm hyj
+    exact absurd h.1.symm ha'
+  · exact ⟨rfl, List.append_cancel_left h⟩
+  · simp [ascii] at h
+  · rw [hy] at h
+    simp [ascii] at h
+    exact absurd h.2.2.2.2.1.symm hyr
+  · simp [ascii] at h
   · exact ⟨rfl, List.append_cancel_left h⟩
 
 /-- While no name holds a newline, the listing spells one set: each line
@@ -620,9 +652,9 @@ theorem listing_injective :
 /-- Outside the domain: a name holding a newline and the hex of another
 payload makes one member spell two. -/
 theorem listing_newline (p q : Digest) (a b : List UInt8) :
-    listing [⟨a ++ 10 :: hexEncode q.bytes ++ 32 :: b, p, false⟩] =
-      listing [⟨a, p, false⟩, ⟨b, q, false⟩] := by
-  simp [listing, line, memberPrefix]
+    listing [⟨a ++ 10 :: hexEncode q.bytes ++ 32 :: b, p, .bpf⟩] =
+      listing [⟨a, p, .bpf⟩, ⟨b, q, .bpf⟩] := by
+  simp [listing, line, memberPrefix, Kind.pre]
 
 /-! ### The order `qsort()` leaves -/
 
@@ -709,18 +741,18 @@ theorem sorts_unique {s t out out' : List Member}
 members of one name sort, and their listings differ unless the payloads
 are equal. -/
 theorem sorts_tie (n : List UInt8) (p q : Digest) :
-    Sorts [⟨n, p, false⟩, ⟨n, q, false⟩] [⟨n, p, false⟩, ⟨n, q, false⟩] ∧
-      Sorts [⟨n, p, false⟩, ⟨n, q, false⟩] [⟨n, q, false⟩, ⟨n, p, false⟩] ∧
-      (listing [⟨n, p, false⟩, ⟨n, q, false⟩] =
-        listing [⟨n, q, false⟩, ⟨n, p, false⟩] → p = q) := by
-  have heq : memberCmp ⟨n, p, false⟩ ⟨n, q, false⟩ = .eq :=
+    Sorts [⟨n, p, .bpf⟩, ⟨n, q, .bpf⟩] [⟨n, p, .bpf⟩, ⟨n, q, .bpf⟩] ∧
+      Sorts [⟨n, p, .bpf⟩, ⟨n, q, .bpf⟩] [⟨n, q, .bpf⟩, ⟨n, p, .bpf⟩] ∧
+      (listing [⟨n, p, .bpf⟩, ⟨n, q, .bpf⟩] =
+        listing [⟨n, q, .bpf⟩, ⟨n, p, .bpf⟩] → p = q) := by
+  have heq : memberCmp ⟨n, p, .bpf⟩ ⟨n, q, .bpf⟩ = .eq :=
     (strcmp_total.eq_iff _ _).mpr rfl
-  have heq' : memberCmp ⟨n, q, false⟩ ⟨n, p, false⟩ = .eq :=
+  have heq' : memberCmp ⟨n, q, .bpf⟩ ⟨n, p, .bpf⟩ = .eq :=
     (strcmp_total.eq_iff _ _).mpr rfl
   refine ⟨⟨List.Perm.refl _, by simp [heq]⟩,
     ⟨List.Perm.swap _ _ _, by simp [heq']⟩, fun h => ?_⟩
-  simp only [listing, line, memberPrefix, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil, List.append_assoc, Bool.false_eq_true, ite_false,
+  simp only [listing, line, memberPrefix, Kind.pre, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil, List.append_assoc,
     List.nil_append] at h
   have := List.append_inj h (by rw [hexEncode_digest, hexEncode_digest])
   exact Digest.ext_bytes (hexEncode_injective _ _ this.1)
@@ -728,7 +760,7 @@ theorem sorts_tie (n : List UInt8) (p q : Digest) :
 /-! ### Typed events and the register -/
 
 /-- An event the register measures, as the target means it: an init event
-with its certificate set's digest, the restored set as `qsort()` left it
+with its certificate set's digest, its set as `qsort()` left it
 and the tree root; a load or an unload of a BPF or a Java upatch; a key
 revocation; a tree operation; the leave of a tree. -/
 inductive Event where

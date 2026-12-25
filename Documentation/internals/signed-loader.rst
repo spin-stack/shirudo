@@ -337,11 +337,15 @@ every boot makes them again from the archive, and the seal refuses a
 change to the attribute without runtime authority. Boot restore never
 removes such an archive: when it does not find a uprobe target as
 built, it leaves the upatch out of that boot and renames the archive to
-``<name>.upatch.held``, which keeps the record. Every ``bpm tree sync``
-of that tree, before it fetches, loads each held archive again as the
-tree's add, a load the register measures like any other, which takes
-the held archive away; one whose target is still not as built stays
-held. The sync loads again only the held archive of an add its
+``<name>.upatch.held``, which keeps the record. It does the same with one
+that is signed to only observe, whose load the boot does not wait for:
+``upatch_verify()`` has the kernel load the signed loader, which checks
+the signature, and does not run it. Every ``bpm tree sync`` of that tree,
+before it asks a tree service or a registry, loads each held archive
+again as the tree's add, a load the register measures like any other,
+which takes the held archive away; one that does not load, because its
+target is still not as built, stays held. The sync loads again only the
+held archive of an add its
 ``state.json`` still holds with that payload, which the write that
 applies the tree's delete drops, and it reaches the held archive, like
 every lookup of the archives and of the tree's state here, through

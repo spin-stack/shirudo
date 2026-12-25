@@ -1225,12 +1225,14 @@ Attestation, event logs and TPM
        is the digest, or zeros with the error; a BPF or Java load or
        unload takes the model's tag
    * - ``measured-fold-model``
-     - ``measured_event()``, ``measured_holds()``
-     - Every sequence of up to six init, load and unload records over two
-       names and two payloads
+     - ``measured_event()``, ``measured_holds()``,
+       ``measured_deferred()``
+     - Every sequence of up to six init, load, unload and deferral records
+       over two names and two payloads
      - The set holds a name with a payload exactly as the Lean model
-       ``Shirudo.UpatchLoad`` folds the records, and never with the empty
-       payload of a missing xattr
+       ``Shirudo.UpatchLoad`` folds the records, has it as deferred
+       exactly while the last of its records is its deferral, and never
+       either with the empty payload of a missing xattr
    * - ``eventlog-records``
      - ``log_records()``
      - Logs of 0 to 32 bytes
@@ -2413,7 +2415,8 @@ Attestation, event logs and TPM
      - ``bytes_injective``: two admitted events hash the same bytes only
        when they are the same event, a Java load or unload never a BPF
        one; ``listing_injective``: the init event's listing spells one set,
-       each member's type with it, while no name holds a newline;
+       with each member whether it is a Java upatch and whether boot
+       restore deferred it, while no name holds a newline;
        ``sorts_unique``: ``qsort()`` leaves a set of distinct names in one
        order; ``replay_injective_on``, ``replay_collision``: equal
        registers come from the same typed events in the same order, or
@@ -2435,8 +2438,11 @@ Attestation, event logs and TPM
        the listing of a non-empty set and the NV extend by review
    * - ``Shirudo.Measured``, ``measured_event()`` of :src:`util/measured.c`
      - ``holds_iff``: ``measured_holds()`` finds a name and payload exactly
-       when the last init, load or unload bearing on the name is its load
-       with that payload; ``measuredSet_nodup``: each name once;
+       when the last init, load, deferral or unload bearing on the name is
+       its load with that payload; ``deferred_iff``:
+       ``measured_deferred()`` finds it exactly when that last event is its
+       deferral, so ``deferred_not_held``: never one the set holds;
+       ``measuredSet_nodup``: each name once;
        ``measuredSet_init``: an init record starts the set over;
        ``holds_last_load``, ``not_holds_after_unload``
      - None
@@ -2449,10 +2455,12 @@ Attestation, event logs and TPM
        ``read_leave``: every
        record the writers give reads back as exactly the events
        ``Shirudo.Measured`` folds, whatever its other fields hold;
-       ``load_from_fields``, ``unload_from_fields``, ``init_from_type``:
+       ``load_from_fields``, ``deferred_from_fields``,
+       ``unload_from_fields``, ``init_from_type``:
        from any line, a load or an unload comes only from that line's
-       ``type`` and ``upatch`` member, or from an entry of an init
-       record's ``set`` that names both its fields, each with a name and
+       ``type`` and ``upatch`` member, or a load from an entry of an init
+       record's ``set`` that names both its fields, a deferral only from
+       such an entry of its ``deferred``, each with a name and
        a payload ``upatch_member_valid()`` accepts, and an init event only
        from a ``type`` of ``init``
      - ``json_parse()`` hands over the members as the line holds them,
@@ -2593,8 +2601,9 @@ upatch format, metadata and writers
        root changes only unlabeled archive files and brings files back;
        an archive file a boot removes without a record, for a revoked
        key before the restore, for a uprobe target that is missing or
-       another build during it, or for a config upatch whose base it left
-       out, goes in a separate step, at any time; a config upatch's slot
+       another build during it, for a config upatch whose base it left
+       out, or because the upatch only observes and is left for its tree's
+       sync, goes in a separate step, at any time; a config upatch's slot
        is one of its pins, and its refusals come before any write, but for
        the slot's refusal of its map, which is undone as a failed attach
        is. For ``replay_differs`` the idealized hash of

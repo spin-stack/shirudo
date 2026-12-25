@@ -2845,8 +2845,8 @@ struct signed_load {
 /*
  * verify_only loads the signed loader purely to make the kernel
  * verify its CMS signature (the unload-directive authorization
- * gate) -- so it deliberately accepts an UNLOAD directive and
- * stops before TEST_RUN/attach.
+ * gate, and that of a upatch boot restore defers) -- so it deliberately
+ * accepts an UNLOAD directive and stops before TEST_RUN/attach.
  */
 static int refuse_unload_directive(const struct signed_load *sl)
 {
@@ -3070,7 +3070,8 @@ static int loader_prog_load(struct signed_load *sl)
 	}
 
 	pr_info("%s: signed loader accepted, keyring %d, %zu instructions",
-		sl->verify_only ? "upatch unload" : "upatch load",
+		!sl->verify_only ? "upatch load" :
+		sl->rep ? "upatch unload" : "boot-restore",
 		(int)sl->serial, insn_cnt);
 	return 0;
 }
@@ -3780,6 +3781,11 @@ int upatch_restore(const char *path, int root_fd,
 	ret = upatch_apply(&u, path, false, NULL, root_fd, target);
 	upatch_close(&u);
 	return ret;
+}
+
+int upatch_verify(struct upatch *u, const char *label)
+{
+	return upatch_apply(u, label, true, NULL, -1, NULL);
 }
 
 static int preflight_lsm_pin_failed(const char *op, int err,
@@ -5781,13 +5787,12 @@ int upatch_install(const char *path, const char *tree)
  * Read from one file opened below the sealed archive directory, which
  * no mount over the directory or the file leads elsewhere.
  */
-int upatch_reload_held(const char *tree, const char *name,
+static int reload_held(const char *tree, const char *name, const char *shown,
 		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
 		       bool configs)
 {
 	char recorded[TREE_ID_MAX], header[UPATCH_NAME_MAX + 1];
 	struct upatch_config config;
-	char shown[PATH_MAX];
 	bool other_kind = false;
 	struct upatch u;
 	int dir, fd, ret;
@@ -5799,7 +5804,6 @@ int upatch_reload_held(const char *tree, const char *name,
 	close(dir);
 	if (fd < 0)
 		return fd == -ENOENT ? 0 : fd;
-	archive_shown(shown, name, true);
 	ret = fd_tree(fd, recorded);
 	if (!ret && strcmp(recorded, tree))
 		ret = -EPERM;
@@ -5815,15 +5819,51 @@ int upatch_reload_held(const char *tree, const char *name,
 		upatch_close(&u);
 	}
 	if (!ret && !other_kind) {
-		if (install(shown, fd, tree))
+		if (install(shown, fd, tree)) {
 			pr_warn("upatch: %s stays held for the tree %s, its load failed",
 				shown, tree);
-		else
+			ret = -ECANCELED;
+		} else {
 			pr_audit("upatch: %s is loaded again for the tree %s",
 				 shown, tree);
+		}
 	}
 	close(fd);
 	return ret;
+}
+
+/*
+ * A upatch boot restore left out for a reason of its own has told status
+ * already, and keeps that. One it deferred had none to tell until the
+ * sync that was to load it could not.
+ */
+static void reload_failed(const char *name, const char *shown)
+{
+	int ret;
+
+	if (upatch_unrestored_marked(name))
+		return;
+	ret = upatch_unrestored_note(name, shown,
+				     "not loaded by its tree's sync");
+	if (ret)
+		pr_warn("upatch: cannot mark %s as not loaded: %s", name,
+			strerror(-ret));
+}
+
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+		       bool configs)
+{
+	const char *shown;
+	char buf[PATH_MAX];
+	int ret;
+
+	shown = archive_shown(buf, name, true);
+	ret = reload_held(tree, name, shown, payload, configs);
+	if (ret)
+		reload_failed(name, shown);
+	/* The load said why it failed, and the sync goes on. */
+	return ret == -ECANCELED ? 0 : ret;
 }
 
 static int remove_upatch(const char *path, int fd, const char *tree)

@@ -955,7 +955,10 @@ lasts for the boot at most: after the next reboot ``status`` reads
 ``ok`` without the upatch, and only the loaded set says that it is
 missing. A held archive is the exception: every later boot lists its
 upatch on the held archive's path, ``(held for its tree)``, until the
-tree's sync loads it.
+tree's sync loads it. A sync that cannot load the archive of a upatch
+boot restore left for it lists that one too, ``(not loaded by its
+tree's sync)``; the reason is in the journal of
+``shirudo-bpm-tree-sync.service``.
 
 ``status`` looks at the paths as its own mount namespace has them. Run
 in a container or a chroot with another file at a path, it reports that

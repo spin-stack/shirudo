@@ -13,7 +13,9 @@
  * added and every unload removed, in order. measured_set_boot() folds
  * this boot's records as eventlog_verified_upatches() checks them
  * against the register, and fails as it does; measured_set_log() folds
- * every boot's, an empty set when there is no log yet.
+ * every boot's, an empty set when there is no log yet. A upatch the last
+ * init record deferred is in it apart, as one that is not loaded, until a
+ * record loads or unloads it.
  */
 struct measured_set;
 
@@ -29,6 +31,9 @@ int measured_set_boot(struct measured_set **out);
 int measured_set_log(struct measured_set **out);
 bool measured_holds(const struct measured_set *s, const char *name,
 		    const char *payload_hex);
+/* Whether s has name with that payload as deferred and not loaded since. */
+bool measured_deferred(const struct measured_set *s, const char *name,
+		       const char *payload_hex);
 /*
  * Whether the records can take a load of name: s holds it already, or
  * fewer than MEASURED_MAX names. A fold of records that name more fails,
@@ -52,12 +57,14 @@ int measured_member_type(const char *text, __u32 *type);
 
 /*
  * A member added to the *n of set, which holds at most max: 0, -EINVAL
- * for one upatch_member_valid() refuses or a type with no events, -EEXIST for a name the set
- * holds, for an init event lists each upatch once and sorts by name, or
- * -E2BIG when the set is full.
+ * for one upatch_member_valid() refuses, a type with no events or a
+ * deferred Java upatch, which has no mark to defer it for, -EEXIST for a
+ * name the set holds, for an init event lists each upatch once and sorts
+ * by name, or -E2BIG when the set is full.
  */
 int measured_set_add(struct measured_upatch *set, size_t *n, size_t max,
-		     const char *name, const char *payload_hex, __u32 type);
+		     const char *name, const char *payload_hex, __u32 type,
+		     bool deferred);
 
 /*
  * The upatches pinned in the private bpffs, or archived with the seal
@@ -79,7 +86,8 @@ int measured_unmeasured_archives(const struct measured_set *s,
 
 /*
  * cb for each member with its payload digest in hex, in the set's order;
- * a non-zero return of cb ends the walk with that value.
+ * a non-zero return of cb ends the walk with that value. One deferred and
+ * not loaded since is not among them.
  */
 int measured_each(const struct measured_set *s,
 		  int (*cb)(const char *name, const char *payload_hex,
