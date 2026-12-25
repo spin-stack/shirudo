@@ -530,20 +530,36 @@ int measured_unmeasured_pins(const struct measured_set *s,
 	return ret ? ret : unmeasured;
 }
 
-int measured_each(const struct measured_set *s,
-		  int (*cb)(const char *name, const char *payload_hex,
-			    void *ctx),
-		  void *ctx)
+static int measured_each_as(const struct measured_set *s, bool deferred,
+			    int (*cb)(const char *name,
+				      const char *payload_hex, void *ctx),
+			    void *ctx)
 {
 	int ret = 0;
 	size_t i;
 
 	for (i = 0; i < s->n && !ret; i++) {
-		if (!s->entries[i].deferred)
+		if (s->entries[i].deferred == deferred)
 			ret = cb(s->entries[i].name,
 				 s->entries[i].payload_hex, ctx);
 	}
 	return ret;
+}
+
+int measured_each(const struct measured_set *s,
+		  int (*cb)(const char *name, const char *payload_hex,
+			    void *ctx),
+		  void *ctx)
+{
+	return measured_each_as(s, false, cb, ctx);
+}
+
+int measured_each_deferred(const struct measured_set *s,
+			   int (*cb)(const char *name,
+				     const char *payload_hex, void *ctx),
+			   void *ctx)
+{
+	return measured_each_as(s, true, cb, ctx);
 }
 
 int measured_unmeasured_archives(const struct measured_set *s,

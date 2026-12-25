@@ -87,11 +87,15 @@ int measured_unmeasured_archives(const struct measured_set *s,
 /*
  * cb for each member with its payload digest in hex, in the set's order;
  * a non-zero return of cb ends the walk with that value. One deferred and
- * not loaded since is not among them.
+ * not loaded since goes to measured_each_deferred() alone.
  */
 int measured_each(const struct measured_set *s,
 		  int (*cb)(const char *name, const char *payload_hex,
 			    void *ctx),
 		  void *ctx);
+int measured_each_deferred(const struct measured_set *s,
+			   int (*cb)(const char *name,
+				     const char *payload_hex, void *ctx),
+			   void *ctx);
 
 #endif /* SHIRUDO_MEASURED_H */

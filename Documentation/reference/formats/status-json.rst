@@ -99,6 +99,13 @@ determined, as noted.
      - One object per upatch pinned under
        ``/run/shirudo/bpffs/upatches``, then one per loaded Java agent,
        see `upatches_loaded`_.
+   * - ``deferred``
+     - array of object or ``null``
+     - The upatches this boot's ``init`` record lists as left for the next
+       ``bpm tree sync`` that no record says is loaded since, each with
+       ``name`` and ``payload_sha256``. They are not loaded and not a
+       reason for another verdict than ``ok``. ``null`` when this boot's
+       records cannot be read against the register.
    * - ``assets``
      - object
      - Persistent state, see `assets`_.
@@ -852,6 +859,10 @@ Fields to alert on
    * - ``tpm.register_rebound``
      - ``true``
      - The register was bound twice in one TPM reset period.
+   * - ``deferred``
+     - not empty for longer than a sync takes to come
+     - A upatch that only observes is not loaded, because no ``bpm tree
+       sync`` ran since the boot.
    * - ``tpm.bound_in``
      - ``root``
      - The register was bound after the initrd.
@@ -1014,6 +1025,7 @@ indented here:
          "payload_sha256": "82a34bab05a16d6068d867b679317f0373b7c529fc75b4be4ebd92d747b990a4"
        }
      ],
+     "deferred": [],
      "assets": {
        "root": "/var/lib/shirudo",
        "cert": true,

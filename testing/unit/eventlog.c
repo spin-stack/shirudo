@@ -453,19 +453,22 @@ static void a_deferred_upatch_is_not_held_until_its_load(void)
 		{ INIT EVENT("upatch_load") INIT, false, true },
 		{ INIT "{\"type\":\"init\"}\n", false, false },
 	};
-	char loaded[32];
+	char loaded[32], deferred[32];
 	struct measured_set *set;
 	size_t i;
 
 	use_log();
 	for (i = 0; i < ARRAY_SIZE(t); i++) {
 		loaded[0] = '\0';
+		deferred[0] = '\0';
 		write_log(t[i].log, strlen(t[i].log));
 		ASSERT_EQ(measured_set_log(&set), 0);
 		EXPECT_EQ(measured_holds(set, "obs", DIGEST_HEX), t[i].held);
 		EXPECT_EQ(measured_deferred(set, "obs", DIGEST_HEX),
 			  t[i].deferred);
 		EXPECT_FALSE(measured_deferred(set, "obs", PAYLOAD));
+		ASSERT_EQ(measured_each_deferred(set, name_of, deferred), 0);
+		EXPECT_STREQ(deferred, t[i].deferred ? "obs" : "");
 		ASSERT_EQ(measured_each(set, name_of, loaded), 0);
 		EXPECT_STREQ(loaded, i == ARRAY_SIZE(t) - 1 ? "" :
 			     t[i].held ? "obs" : "fix");

@@ -2292,8 +2292,9 @@ that it happened. The entries below explain them.
    * - R32
      - :ref:`A upatch that only observes loads after the root file system
        starts <tm-r32>`
-     - The ``init`` event lists it as deferred, and ``attest verify`` says
-       whether it was loaded since. What ran before the load: none.
+     - The ``init`` event lists it as deferred, ``attest verify`` says
+       whether it was loaded since, and ``status`` lists it until it is.
+       What ran before the load: none.
 
 .. _tm-r1:
 
@@ -3161,8 +3162,9 @@ R32 A upatch that only observes loads after the root file system starts
    A upatch that enforces and is marked anyway is missing at the start of
    the root file system as well.
    Detection: ``attest verify`` reports each deferred upatch it was told
-   to expect with ``which is not loaded`` or ``which was loaded since``.
-   What ran before the load: none.
+   to expect with ``which is not loaded`` or ``which was loaded since``,
+   and ``status`` lists those not loaded under ``deferred``. What ran
+   before the load: none.
 
 Threats to resolve
 ------------------

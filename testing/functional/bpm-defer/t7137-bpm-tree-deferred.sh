@@ -89,6 +89,14 @@ print(" ".join(sorted(m["name"] for m in event.get(sys.argv[2], []))))
 PY
 }
 
+# The names status lists as deferred.
+in_status()
+{
+	"$SHIRUDO_BIN" status --json | python3 -c '
+import json, sys
+print(" ".join(m["name"] for m in json.load(sys.stdin)["deferred"]))'
+}
+
 # The status and the detail of BinariesCovered, a line each.
 covered()
 {
@@ -194,7 +202,11 @@ case ${SHIRUDO_TEST_BOOT:-1} in
 		[ "$(in_init deferred)" = "$OBSERVER" ] &&
 		[ ! -e "$PINS/$SKIP" ]
 	'
-	test_expect_success 'status warns of the missing one, not of the deferred one' '
+	test_expect_success 'status lists the deferred one, and warns of the other alone' '
+		[ "$(in_status)" = "$OBSERVER" ] &&
+		"$SHIRUDO_BIN" status >"$WORK/status" &&
+		grep -A1 "^Deferred to the next tree sync:" "$WORK/status" |
+			grep -q "$OBSERVER  *$(payload $OBSERVER)" &&
 		covered >"$WORK/covered" &&
 		[ "$(sed -n 1p "$WORK/covered")" = WARN ] &&
 		grep -qF "$SKIP on $ARCHIVES/$SKIP.upatch.held (held for its tree)" \
@@ -217,7 +229,7 @@ case ${SHIRUDO_TEST_BOOT:-1} in
 	'
 	test_expect_success 'a second init leaves it deferred' '
 		"$SHIRUDO_BIN" init >/dev/null 2>"$WORK/init.err" &&
-		[ ! -e "$PINS/$OBSERVER" ] && [ -e "$HELD" ] &&
+		[ "$(in_status)" = "$OBSERVER" ] &&
 		covered >"$WORK/covered-init" &&
 		cmp "$WORK/covered" "$WORK/covered-init"
 	'
@@ -227,7 +239,7 @@ case ${SHIRUDO_TEST_BOOT:-1} in
 		umount "$HELD" &&
 		grep -qF "cannot load the held archive of $OBSERVER again for the tree shirudo-test-bound: Invalid cross-device link" \
 			"$WORK/mount.err" &&
-		[ ! -e "$PINS/$OBSERVER" ] &&
+		[ ! -e "$PINS/$OBSERVER" ] && [ "$(in_status)" = "$OBSERVER" ] &&
 		covered >"$WORK/covered" &&
 		[ "$(sed -n 1p "$WORK/covered")" = WARN ] &&
 		grep -qF "$OBSERVER on $HELD (not loaded by its tree" \
@@ -238,7 +250,7 @@ case ${SHIRUDO_TEST_BOOT:-1} in
 		grep -qF "$HELD is loaded again for the tree shirudo-test-bound" \
 			"$WORK/sync.err" &&
 		loaded "$OBSERVER" "$MATCH" "$SKIP" "$BY_HAND" &&
-		[ ! -e "$HELD" ] &&
+		[ ! -e "$HELD" ] && [ -z "$(in_status)" ] &&
 		[ "$(covered | sed -n 1p)" = OK ]
 	'
 	test_expect_success 'the evidence says it was loaded since' '

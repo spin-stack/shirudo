@@ -1480,12 +1480,12 @@ unit tests offline with the pinned Rust toolchain.
        gives the one loaded by hand the tree's record. The second boot
        leaves only the tree's marked one to its sync, in the ``init``
        record's ``deferred``, restores the one loaded by hand and the
-       other, and has the renamed one on record nowhere. ``status`` warns
-       only of the renamed one, before and after a second ``init``, and the
-       ``init`` event is that of a boot that deferred the upatch, not of
-       one that restored it. A sync a mount keeps from the archive leaves
-       a warning; the next loads what is held with no registry to answer,
-       and the evidence says so.
+       other, and has the renamed one on record nowhere. ``status`` lists
+       the deferred one and warns only of the renamed one, a second
+       ``init`` changes neither, and the ``init`` event is that of a boot
+       that deferred the upatch, not of one that restored it. A sync a
+       mount keeps from the archive leaves a warning; the next loads what
+       is held with no registry to answer, and the evidence says so.
    * - ``t7125-bpm-package-java``
      - A package with a Java upatch and real JVMs: an install that finds
        the payload already loaded, as one retried after a stop, has a
