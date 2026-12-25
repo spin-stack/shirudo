@@ -143,6 +143,9 @@ Building a upatch
    the maps only sealed to the key of its config image
    (:doc:`/reference/formats/sealed-records`). A target whose shirudo
    does not know the mark refuses the load.
+#. If the object declares that its programs only observe, it refuses one
+   it can tell does more, and signs the mark, the ``OBSV`` section. See
+   :ref:`only-observes`.
 
 The helper prints ``build: wrote <output>, upatch <name>, <n> programs,
 <n> maps, <n> decoders, <n> loader instructions``, with ``unload

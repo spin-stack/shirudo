@@ -1441,8 +1441,8 @@ upatch format, metadata and writers
    * - ``upatch-signed-sections``
      - ``parse_signed_sections()``
      - Data of 15, 16, 40 and 64 bytes
-     - A ``CONF`` mark kept beside no unload digest, payload type or jar;
-       sections kept only behind a valid trailer, the directory ending
+     - A ``CONF`` or ``OBSV`` mark kept beside no unload digest, payload
+       type or jar; sections kept only behind a valid trailer, the directory ending
        where the trailer begins, so that the signed trailer gives the
        length of the data, each section inside the data below the
        directory; none of a directory with a reserved word set or a tag
@@ -1461,7 +1461,8 @@ upatch format, metadata and writers
        section exactly when its map index is below the map count and 64
        in a upatch without programs, and is kept only then and without
        policy labels, an unload digest, a payload type, a jar or a
-       ``CONF`` mark, and it is the section the directory names
+       ``CONF`` or ``OBSV`` mark, and it is the section the directory
+       names
    * - ``upatch-signed-name``
      - The ``NAME`` and ``DECODERS`` sections of
        ``parse_signed_sections()``
@@ -2653,6 +2654,12 @@ a proof covers.
        :src:`util/tls_openssl.c`, :src:`util/upatch_decode.c`
      - Mostly calls into a library a harness would have to model whole:
        OpenSSL, libcurl, libelf, the BTF reader of libbpf and LuaJIT
+   * - :src:`tools/shirudo-build/observer.c`
+     - The builder's check of a upatch that says it only observes: lists
+       of helpers and kfuncs, and the constant each path of a program
+       returns, over the programs libbpf linked. The ``observer`` unit
+       cases run it on each kind of path. The mark it lets through is
+       the signer's word either way. No harness is written for it yet
    * - :src:`util/format.c`, :src:`util/help.c`, :src:`util/report.c`,
        :src:`util/timefmt.c`, :src:`util/upatch_table.c`
      - Output for people: sizes, durations, help, the load report and

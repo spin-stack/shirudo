@@ -289,6 +289,12 @@ it.
       ``lsm/tpm_command`` is what keeps other tasks from extending. See
       :doc:`/internals/measurement-register`.
 
+   observing upatch
+      A upatch signed with a mark that its programs only observe: none
+      refuses, changes or delays anything. Its source declares it, and
+      ``shirudo build`` refuses the declaration where it can tell that a
+      program does more. See :ref:`only-observes`.
+
    operator
       The role that holds the private ML-DSA-87 signing key, builds and
       signs upatches, publishes packages and verifies evidence. The

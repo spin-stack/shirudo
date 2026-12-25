@@ -79,7 +79,8 @@ BUILD_BUG_ON(sizeof(struct upatch_header) != UPATCH_HEADER_SIZE);
  * its payload type, which the header's type must match, and a Java LOAD
  * its agent .jar. A config LOAD carries its binding to the base whose
  * outer map takes its .rodata, and no programs. A BPF LOAD that is no
- * config may carry a mark that its maps' contents are confidential.
+ * config may carry a mark that its maps' contents are confidential, and
+ * one that its programs only observe.
  */
 #define UPATCH_SIGNED_TRAILER_MAGIC	0x52544753u	/* "SGTR" le */
 #define UPATCH_SIGNED_VERSION		1u
@@ -95,10 +96,14 @@ enum upatch_section_tag {
 	UPATCH_SECTION_JAR	= 0x4156414au,	/* "JAVA" le */
 	UPATCH_SECTION_CONFIG	= 0x47464355u,	/* "UCFG" le */
 	UPATCH_SECTION_CONFIDENTIAL	= 0x464e4f43u,	/* "CONF" le */
+	UPATCH_SECTION_OBSERVER	= 0x5653424fu,	/* "OBSV" le */
 };
 
 /* The one value of the CONFIDENTIAL section, a __le32. */
 #define UPATCH_CONFIDENTIAL_VERSION	1u
+
+/* The one value of the OBSERVER section, a __le32. */
+#define UPATCH_OBSERVER_VERSION		1u
 
 #define UPATCH_POLICY_LABELS_MAGIC	0x4c504853u	/* "SHPL" le */
 #define UPATCH_POLICY_LABELS_VERSION	1u
@@ -186,6 +191,20 @@ struct decoder_manifest {
 	char	map[16];
 	char	source[64];
 	char	entrypoint[32];
+};
+
+/*
+ * A upatch whose programs only observe declares one of these in .rodata.
+ * shirudo-build signs the OBSERVER section for it, or refuses an object
+ * it can tell does more. A target may load a upatch with that section
+ * after the root file system's init started, and any other before.
+ */
+#define OBSERVER_MANIFEST_MAGIC	0x524556524553424full	/* "OBSERVER" le */
+
+struct observer_manifest {
+	__le64		magic;
+	__le32		version;	/* UPATCH_OBSERVER_VERSION */
+	__le32		reserved;	/* zero */
 };
 
 struct upatch_decoder_entry {

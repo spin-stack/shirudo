@@ -666,14 +666,14 @@ static void java_load(struct java_fixture *f, __u32 signed_type)
 	f->trailer.nr_sections = cpu_to_le32(3);
 }
 
-/* The name, then a mark of len bytes that starts with version. */
-static void confidential_load(struct config_fixture *f, __u32 version,
-			      __u32 len)
+/* The name, then a mark tag of len bytes that starts with version. */
+static void marked_load(struct config_fixture *f, __u32 tag, __u32 version,
+			__u32 len)
 {
 	config_load(f);
 	f->binding.magic = cpu_to_le32(version);
-	config_section(f, 1, UPATCH_SECTION_CONFIDENTIAL,
-		       offsetof(struct config_fixture, binding), len);
+	config_section(f, 1, tag, offsetof(struct config_fixture, binding),
+		       len);
 }
 
 static void a_mark_makes_a_load_confidential(void)
@@ -685,7 +685,8 @@ static void a_mark_makes_a_load_confidential(void)
 	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
 	EXPECT_FALSE(upatch_signed_confidential(&u));
 	upatch_close(&u);
-	confidential_load(&f, UPATCH_CONFIDENTIAL_VERSION, sizeof(__le32));
+	marked_load(&f, UPATCH_SECTION_CONFIDENTIAL,
+		    UPATCH_CONFIDENTIAL_VERSION, sizeof(__le32));
 	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
 	EXPECT_TRUE(upatch_signed_confidential(&u));
 	EXPECT_TRUE(upatch_name_signed(&u));
@@ -698,12 +699,14 @@ static void a_mark_of_another_shape_leaves_no_sections(void)
 	struct config_fixture f;
 	struct upatch u;
 
-	confidential_load(&f, UPATCH_CONFIDENTIAL_VERSION + 1, sizeof(__le32));
+	marked_load(&f, UPATCH_SECTION_CONFIDENTIAL,
+		    UPATCH_CONFIDENTIAL_VERSION + 1, sizeof(__le32));
 	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
 	EXPECT_FALSE(upatch_signed_confidential(&u));
 	EXPECT_FALSE(upatch_name_signed(&u));
 	upatch_close(&u);
-	confidential_load(&f, UPATCH_CONFIDENTIAL_VERSION, 2 * sizeof(__le32));
+	marked_load(&f, UPATCH_SECTION_CONFIDENTIAL,
+		    UPATCH_CONFIDENTIAL_VERSION, 2 * sizeof(__le32));
 	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
 	EXPECT_FALSE(upatch_signed_confidential(&u));
 	EXPECT_FALSE(upatch_name_signed(&u));
@@ -723,6 +726,61 @@ static void a_config_is_not_confidential(void)
 		       offsetof(struct config_fixture, name), sizeof(mark));
 	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
 	EXPECT_FALSE(upatch_signed_confidential(&u));
+	EXPECT_FALSE(upatch_signed_config(&u, &binding));
+	upatch_close(&u);
+}
+
+static void a_mark_makes_a_load_an_observer(void)
+{
+	struct config_fixture f;
+	struct upatch u;
+
+	config_load(&f);
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
+	upatch_close(&u);
+	marked_load(&f, UPATCH_SECTION_OBSERVER, UPATCH_OBSERVER_VERSION,
+		    sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_TRUE(upatch_signed_observer(&u));
+	EXPECT_FALSE(upatch_signed_confidential(&u));
+	EXPECT_TRUE(upatch_name_signed(&u));
+	upatch_close(&u);
+}
+
+/* A later kind of observer is not taken for this one. */
+static void an_observer_of_another_shape_leaves_no_sections(void)
+{
+	struct config_fixture f;
+	struct upatch u;
+
+	marked_load(&f, UPATCH_SECTION_OBSERVER, UPATCH_OBSERVER_VERSION + 1,
+		    sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
+	EXPECT_FALSE(upatch_name_signed(&u));
+	upatch_close(&u);
+	marked_load(&f, UPATCH_SECTION_OBSERVER, UPATCH_OBSERVER_VERSION,
+		    2 * sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
+	EXPECT_FALSE(upatch_name_signed(&u));
+	upatch_close(&u);
+}
+
+static void a_config_is_no_observer(void)
+{
+	const __le32 mark = cpu_to_le32(UPATCH_OBSERVER_VERSION);
+	struct upatch_config binding;
+	struct config_fixture f;
+	struct upatch u;
+
+	config_load(&f);
+	memcpy(f.name, &mark, sizeof(mark));
+	config_section(&f, 0, UPATCH_SECTION_OBSERVER,
+		       offsetof(struct config_fixture, name), sizeof(mark));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
 	EXPECT_FALSE(upatch_signed_config(&u, &binding));
 	upatch_close(&u);
 }
@@ -999,6 +1057,9 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_mark_makes_a_load_confidential),
 	UNIT_CASE(a_mark_of_another_shape_leaves_no_sections),
 	UNIT_CASE(a_config_is_not_confidential),
+	UNIT_CASE(a_mark_makes_a_load_an_observer),
+	UNIT_CASE(an_observer_of_another_shape_leaves_no_sections),
+	UNIT_CASE(a_config_is_no_observer),
 	UNIT_CASE(java_load_opens_with_its_jar),
 	UNIT_CASE(java_header_needs_the_signed_type),
 	UNIT_CASE(java_header_carries_no_loader),
