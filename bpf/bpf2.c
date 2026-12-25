@@ -642,11 +642,11 @@ integrity_point_of(enum lockdown_reason what)
 /*
  * Lockdown in integrity mode, the ways root has to change the running
  * kernel, from an unsigned module and /dev/mem to debugfs writes, and
- * /proc/kcore, which that mode leaves readable, whether or not the
- * command line asks for lockdown: the kernel's own lockdown LSM decides
- * first where it runs. Each refusal counts on the integrity counter of
- * its reason. The hibernation check, which every read of
- * /sys/power/state makes, is refused without a count.
+ * /proc/kcore and the kernel debugger's reads, which that mode leaves
+ * open, whether or not the command line asks for lockdown: the kernel's
+ * own lockdown LSM decides first where it runs. Each refusal counts on
+ * the integrity counter of its reason. The hibernation check, which
+ * every read of /sys/power/state makes, is refused without a count.
  */
 SEC("lsm/locked_down")
 int BPF_PROG(shirudo_lsm_locked_down, enum lockdown_reason what, int ret)
@@ -657,20 +657,26 @@ int BPF_PROG(shirudo_lsm_locked_down, enum lockdown_reason what, int ret)
 					LOCKDOWN_HIBERNATION))
 		return -EPERM;
 	if (what == bpf_core_enum_value(enum lockdown_reason, LOCKDOWN_KCORE) ||
+	    what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_DBG_READ_KERNEL) ||
 	    (what > LOCKDOWN_NONE &&
 	     what < bpf_core_enum_value(enum lockdown_reason,
 					LOCKDOWN_INTEGRITY_MAX)))
 		return shirudo_integrity_deny(integrity_point_of(what), -EPERM);
 	/*
-	 * The reasons that gate the kernel tracing that reads kernel
-	 * memory, left open in integrity mode: LOCKDOWN_KPROBES for a
-	 * kprobe or fprobe event, LOCKDOWN_TRACEFS for a tracefs open, a
-	 * route to a confidential upatch's maps (T13). shirudo's own kprobe
-	 * reaches LOCKDOWN_KPROBES through the perf PMU, so runtime
-	 * authority passes; integrity_point_of counts the rest on Other.
+	 * The reasons that gate the kernel tracing that reads kernel memory
+	 * or registers, left open in integrity mode: LOCKDOWN_KPROBES for a
+	 * kprobe or fprobe event, LOCKDOWN_PERF for a perf event that
+	 * samples the interrupted registers, LOCKDOWN_TRACEFS for a tracefs
+	 * open, routes to what a confidential upatch's maps hold (T13).
+	 * shirudo's own kprobe reaches LOCKDOWN_KPROBES through the perf
+	 * PMU, so runtime authority passes; integrity_point_of counts the
+	 * rest on Other.
 	 */
 	if (what == bpf_core_enum_value(enum lockdown_reason,
 					LOCKDOWN_KPROBES) ||
+	    what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_PERF) ||
 	    what == bpf_core_enum_value(enum lockdown_reason,
 					LOCKDOWN_TRACEFS)) {
 		if (shirudo_task_is_self())

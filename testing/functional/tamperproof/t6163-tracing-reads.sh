@@ -7,9 +7,12 @@
 # authority: with a confidential upatch loaded, opening the trace buffer,
 # uprobe_events, dynamic_events or kprobe_events fails with EPERM and
 # counts on the integrity counter Other, so root cannot aim a tracing
-# fetch argument at the arena or a map that upatch seals (T13). shirudo's
-# own attach keeps working: a kprobe, a uprobe and a tracepoint upatch
-# still load and unload.
+# fetch argument at the arena or a map that upatch seals (T13). So does a
+# perf event that asks for registers, at the interrupt or in user space,
+# or for the user stack, which it would copy from the shirudo process that
+# seals the records, where a perf event that samples or counts without
+# them still opens. shirudo's own attach keeps working: a kprobe, a uprobe
+# and a tracepoint upatch still load and unload.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -62,6 +65,42 @@ except OSError as e:
     print(errno.errorcode[e.errno])
 ' "$1"
 }
+# The errno name perf_event_open(2) fails with, or done, for a disabled
+# software clock event, kernel included, that takes the sample types $1
+# every $2 ns, 0 to count without samples, on $3: cpu, whatever runs on
+# CPU 0, or self, the calling task. The event is closed before it runs.
+perf_errno() {
+	python3 - "$1" "$2" "$3" <<'PY'
+import ctypes, errno, os, struct, sys
+
+sample_type, period = int(sys.argv[1], 0), int(sys.argv[2])
+pid, cpu = {"cpu": (-1, 0), "self": (0, -1)}[sys.argv[3]]
+perf_open = {"x86_64": 298, "aarch64": 241, "riscv64": 241}[os.uname().machine]
+PERF_TYPE_SOFTWARE = 1
+PERF_ATTR_DISABLED = 1
+
+attr = bytearray(128)
+struct.pack_into("<II", attr, 0, PERF_TYPE_SOFTWARE, len(attr))
+struct.pack_into("<QQ", attr, 16, period, sample_type)
+struct.pack_into("<Q", attr, 40, PERF_ATTR_DISABLED)
+if sample_type & 1 << 12:                         # PERF_SAMPLE_REGS_USER
+    struct.pack_into("<Q", attr, 80, 1)           # sample_regs_user
+if sample_type & 1 << 13:                         # PERF_SAMPLE_STACK_USER
+    struct.pack_into("<I", attr, 88, 8)           # sample_stack_user
+if sample_type & 1 << 18:                         # PERF_SAMPLE_REGS_INTR
+    struct.pack_into("<Q", attr, 96, 1)           # sample_regs_intr
+buf = (ctypes.c_char * len(attr)).from_buffer(attr)
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.restype = ctypes.c_long
+fd = libc.syscall(perf_open, ctypes.byref(buf), pid, cpu, -1, 0)
+if fd < 0:
+    print(errno.errorcode[ctypes.get_errno()])
+else:
+    os.close(fd)
+    print("done")
+PY
+}
 counter total >/dev/null || test_skip_all "no integrity counters"
 
 # A confidential upatch is the asset: its records live in kernel memory a
@@ -90,6 +129,32 @@ do
 		[ "$(counter Other)" -gt "$now" ]
 	'
 done
+
+# PERF_SAMPLE_IP, _TID and _CALLCHAIN, what perf record -g takes, alone and
+# with PERF_SAMPLE_REGS_INTR, _REGS_USER or _STACK_USER. An event on the
+# calling task counts as one on a CPU does: it would survive an exec of
+# shirudo.
+SAMPLE=0x23
+for entry in \
+	'the registers at the interrupt:0x40023' \
+	'the user registers:0x1023' \
+	'the user stack:0x2023'
+do
+	what=${entry%:*}
+	sample=${entry##*:}
+	for target in cpu self; do
+		test_expect_success "a perf event with $what on $target is refused and counted on Other" '
+			now=$(counter Other) &&
+			[ "$(perf_errno "$sample" 1000000 "$target")" = EPERM ] &&
+			[ "$(counter Other)" -gt "$now" ]
+		'
+	done
+done
+test_expect_success 'a perf event that samples or counts without them still opens' '
+	[ "$(perf_errno $SAMPLE 1000000 cpu)" = "done" ] &&
+	[ "$(perf_errno $SAMPLE 1000000 self)" = "done" ] &&
+	[ "$(perf_errno 0 0 cpu)" = "done" ]
+'
 
 test_expect_success 'a kprobe upatch still loads and unloads' '
 	"$SHIRUDO_BIN" upatch load "$FIXTURES/$KPROBE.upatch" >/dev/null 2>&1 &&
