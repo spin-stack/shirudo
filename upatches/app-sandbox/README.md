@@ -170,7 +170,12 @@ to the tree after `app-sandbox`, as `policy/`, and delete it before.
 
 The load of `app-sandbox` labels each path of the Beefile that exists
 on the target with its policy bit, in the `security.bpf.shirudo.policy`
-xattr. shirudo
+xattr, in the policy slot of the key that signed the package: slot 0 for
+the installation's own keys, the slot its scope names for another
+publisher's. The exec rule reads a file's bits in that slot alone, so
+another publisher's labels on the same file change nothing. A policy
+slot is not one of the eight slots of `sandbox_slots`, whose rules the
+same key signs. shirudo
 gives a task the bits of every file it executes, and its children
 inherit them, so a task enters a sandbox at its next `execve()` of a
 labeled file: restart the application after the first load. The load

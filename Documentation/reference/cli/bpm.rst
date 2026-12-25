@@ -70,7 +70,8 @@ Usage
      - any host
      - no
      - no
-   * - :doc:`push <bpm-build>`, :doc:`build <bpm-build>`
+   * - :doc:`push <bpm-build>`, :doc:`build <bpm-build>`,
+       :doc:`import <bpm-import>`, :doc:`index list <bpm-import>`
      - operator host, helper
      - no
      - no
@@ -95,7 +96,8 @@ and ``bpm tree`` show them only where the helper resolves. Every host
 takes their names, and without the helper they fail with 127.
 
 Subcommand names may be abbreviated at every level, from ``bpm`` to
-``bpm config register`` (see :doc:`shirudo`).
+``bpm config register`` (see :doc:`shirudo`), but for the word after
+``index``.
 
 Exit status
 -----------
@@ -131,6 +133,7 @@ Related
 - :doc:`bpm-config`
 - :doc:`bpm-install`
 - :doc:`bpm-build`
+- :doc:`bpm-import`
 - :doc:`bpm-pull`
 - :doc:`bpm-key`
 - :doc:`bpm-tree-sync`

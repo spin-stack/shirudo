@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t7126 -- boot restore keeps the archive of a upatch a tree loaded. The
+# t7134 -- boot restore keeps the archive of a upatch a tree loaded. The
 # tree adds shirudo-test-uprobe-root, then root puts another build at its
 # uprobe target and reboots. The next boot leaves the upatch out and holds
 # its archive with the tree's record, which status reports at every

@@ -43,6 +43,14 @@ int java_agent_install(const char *name, const void *jar,
 int java_agent_retire(const char *name) __must_check;
 
 /*
+ * 1 when the jar installed under name is the one the Java load u signs,
+ * byte for byte; 0 when it is missing or another, or u is no Java load;
+ * -errno when the jar cannot be read.
+ */
+int java_agent_installed(const char *name,
+			 const struct upatch *u) __must_check;
+
+/*
  * The payload digest of the Java upatch loaded under name: its sealed
  * archive is a Java load and its installed jar is the archived one, byte
  * for byte. -ENOENT without such an archive, as when it is foreign,

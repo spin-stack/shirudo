@@ -25,6 +25,7 @@
 #include <linux/magic.h>
 
 #include <bpf/bpf.h>
+#include <bpf/btf.h>
 #include <bpf/libbpf.h>
 
 #include <shirudo/misc.h>
@@ -512,6 +513,16 @@ static int object_use_kernel_btf(struct bpf_object *obj)
 	return err;
 }
 
+/* A map of the seal's own, which only its programs write. */
+static int seal_map_freeze(struct bpf_object *obj, const char *name)
+{
+	struct bpf_map *map = bpf_object__find_map_by_name(obj, name);
+
+	if (!map)
+		return -ENOENT;
+	return bpf_map_freeze(bpf_map__fd(map));
+}
+
 /* Writable state and runtime processes always get the full seal. */
 static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		       struct bpf_link **links, struct bpf_link **image_links)
@@ -536,12 +547,10 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		err = object_use_kernel_btf(obj);
 	if (!err)
 		err = bpf_object__load(obj);
-	if (!err) {
-		struct bpf_map *scratch;
-
-		scratch = bpf_object__find_map_by_name(obj, "seal_scratch_map");
-		err = scratch ? bpf_map_freeze(bpf_map__fd(scratch)) : -ENOENT;
-	}
+	if (!err)
+		err = seal_map_freeze(obj, "seal_scratch_map");
+	if (!err)
+		err = seal_map_freeze(obj, "seal_policy_slots");
 	if (err) {
 		pr_err("seal: bpf_object__load: %d", err);
 		bpf_object__close(obj);
@@ -769,6 +778,138 @@ static int identity_build(struct identity *id)
 	return 0;
 }
 
+/* The slots the enrolled keys label in: slot 0 and each a scope names. */
+static __u32 enrolled_policy_slots(void)
+{
+	__u32 slots = 1;
+	size_t i;
+	int slot;
+
+	for (i = 0; i < enrolled.n; i++) {
+		slot = keys_policy_slot(&enrolled.certs[i]);
+		if (slot >= 0)
+			slots |= 1U << slot;
+	}
+	return slots;
+}
+
+/* The BTF ids a slot's storage maps take from the object's own. */
+struct policy_slot_btf {
+	int	fd;
+	__s32	key;
+	__s32	task_value;
+	__s32	sock_value;
+};
+
+static int policy_slot_btf(struct bpf_object *obj, struct policy_slot_btf *b)
+{
+	const struct btf *btf = bpf_object__btf(obj);
+
+	b->fd = bpf_object__btf_fd(obj);
+	if (!btf || b->fd < 0)
+		return -ENOENT;
+	b->key = btf__find_by_name_kind(btf, "int", BTF_KIND_INT);
+	b->task_value = btf__find_by_name_kind(btf, "task_policy",
+					       BTF_KIND_STRUCT);
+	b->sock_value = btf__find_by_name_kind(btf, "__u64", BTF_KIND_TYPEDEF);
+	if (b->key <= 0 || b->task_value <= 0 || b->sock_value <= 0)
+		return -ENOENT;
+	return 0;
+}
+
+/*
+ * Local storage needs the BTF of its value; the slot's number is a
+ * plain array, which needs none.
+ */
+static void policy_slot_map_btf(struct bpf_map_create_opts *opts,
+				const struct policy_slot_btf *b,
+				enum policy_slot_map map)
+{
+	if (map == POLICY_SLOT_ID)
+		return;
+	opts->btf_fd = (__u32)b->fd;
+	opts->btf_key_type_id = (__u32)b->key;
+	opts->btf_value_type_id = (__u32)(map == POLICY_SLOT_SOCKET ?
+					  b->sock_value : b->task_value);
+}
+
+/*
+ * One map of slot, frozen as the guard maps are and pinned for the loads
+ * its signers make. The storage maps go in the seal's outer map of their
+ * kind; the slot's number is written before the freeze, and programs can
+ * only read it.
+ */
+static int policy_slot_map(int outer_fd, const struct policy_slot_btf *b,
+			   __u32 slot, enum policy_slot_map map)
+{
+	LIBBPF_OPTS(bpf_map_create_opts, opts,
+		    .map_flags = policy_slot_maps[map].flags);
+	const struct guard_map *shape = &policy_slot_maps[map];
+	char name[BPF_OBJ_NAME_LEN], pin[PATH_MAX];
+	struct policy_slot id = { .slot = slot, .bound = 1 };
+	__u32 key = 0;
+	int fd, ret;
+
+	ret = policy_slot_pin(pin, sizeof(pin), slot, map);
+	if (!ret)
+		ret = policy_slot_map_name(name, sizeof(name), slot, map);
+	if (ret)
+		return ret;
+	policy_slot_map_btf(&opts, b, map);
+	fd = bpf_map_create(shape->type, name, shape->key_size,
+			    shape->value_size, shape->max_entries, &opts);
+	if (fd < 0)
+		return -errno;
+	if (map == POLICY_SLOT_ID)
+		ret = bpf_map_update_elem(fd, &key, &id, BPF_ANY);
+	else
+		ret = bpf_map_update_elem(outer_fd, &slot, &fd, BPF_ANY);
+	if (ret || bpf_map_freeze(fd) || bpf_obj_pin(fd, pin))
+		ret = -errno;
+	close(fd);
+	return ret;
+}
+
+/*
+ * The seal tracks a slot's bits from boot, so a sandbox attached later
+ * confines what already runs. The outer maps freeze after this: no
+ * slot is added before the next boot.
+ */
+static int policy_slots_create(struct bpf_object *obj)
+{
+	__u32 slots = enrolled_policy_slots(), i;
+	struct policy_slot_btf btf;
+	struct bpf_map *task, *sock;
+	int outer[POLICY_SLOT_MAPS];
+	int ret;
+
+	task = bpf_object__find_map_by_name(obj, "shirudo_task_slots");
+	sock = bpf_object__find_map_by_name(obj, "shirudo_sock_slots");
+	if (!task || !sock)
+		return -ENOENT;
+	ret = policy_slot_btf(obj, &btf);
+	if (ret) {
+		pr_err("init: the embedded LSM object lacks the types of the policy maps");
+		return ret;
+	}
+	outer[POLICY_SLOT_TASK] = bpf_map__fd(task);
+	outer[POLICY_SLOT_SOCKET] = bpf_map__fd(sock);
+	outer[POLICY_SLOT_ID] = -1;
+	for (i = 0; i < POLICY_SLOTS; i++) {
+		if (!(slots & (1U << i)))
+			continue;
+		for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+			ret = policy_slot_map(outer[m], &btf, i, m);
+			if (ret) {
+				pr_err("init: make the maps of policy slot %u: %s",
+				       i, strerror(-ret));
+				return ret;
+			}
+		}
+	}
+	return 0;
+}
+
 static int identity_publish(struct bpf_object *obj, const struct identity *id)
 {
 	struct bpf_map *m_sb;
@@ -791,7 +932,9 @@ static int identity_publish(struct bpf_object *obj, const struct identity *id)
 		pr_err("init: freeze the bpffs identity map: %s", strerror(errno));
 		return err;
 	}
-	err = freeze_task_maps(obj);
+	err = policy_slots_create(obj);
+	if (!err)
+		err = freeze_task_maps(obj);
 	if (err)
 		return err;
 	/*
@@ -882,11 +1025,66 @@ static int attach_guards(struct bpf_object *obj, struct lsm_links *links)
 			    links->gates);
 }
 
+/*
+ * They write security.bpf.* xattrs with __vfs_setxattr() and
+ * __vfs_removexattr(), past the inode_setxattr and inode_removexattr hooks
+ * that guard the seal's labels and the policy slots. The seal calls
+ * bpf_inode_init_xattr() and loads before lsm/bpf_prog_load attaches;
+ * that gate refuses every later program that calls one, by the ids set
+ * here in its read-only data.
+ */
+static const char *const label_kfuncs[] = {
+	"bpf_set_dentry_xattr",
+	"bpf_remove_dentry_xattr",
+	"bpf_inode_init_xattr",
+};
+
+static int label_kfuncs_set(struct bpf_object *obj)
+{
+	__u32 ids[ARRAY_SIZE(label_kfuncs)];
+	const struct btf *btf;
+	struct bpf_map *map;
+	__s32 type;
+	size_t i;
+	int err;
+
+	map = bpf_object__find_map_by_name(obj, ".rodata.label_kfuncs");
+	if (!map) {
+		pr_err("init: the embedded LSM object lacks the label kfunc ids");
+		return -ENOENT;
+	}
+	err = kernel_btf_vmlinux(&btf, NULL);
+	if (err) {
+		pr_err("init: read the kernel's BTF: %s", kernel_btf_error(err));
+		return err;
+	}
+	for (i = 0; i < ARRAY_SIZE(label_kfuncs); i++) {
+		type = btf__find_by_name_kind(btf, label_kfuncs[i],
+					      BTF_KIND_FUNC);
+		if (type <= 0) {
+			err = type ? type : -ENOENT;
+			pr_err("init: find the kfunc %s in the vmlinux BTF: %s",
+			       label_kfuncs[i], strerror(-err));
+			break;
+		}
+		ids[i] = (__u32)type;
+	}
+	if (err)
+		return err;
+	err = bpf_map__set_initial_value(map, ids, sizeof(ids));
+	if (err)
+		pr_err("init: set the label kfunc ids: %s", strerror(-err));
+	return err;
+}
+
 static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 {
 	struct identity id = {};
 	int err;
 
+	err = label_kfuncs_set(obj);
+	if (err)
+		return err;
 	err = object_use_kernel_btf(obj);
 	if (!err)
 		err = bpf_object__load(obj);
@@ -934,6 +1132,23 @@ static const enum guard_map_index map_release_order[] = {
 	GUARD_ROOTS,
 };
 
+static int policy_slot_pins_remove(void)
+{
+	char pin[PATH_MAX];
+	int ret;
+
+	for (__u32 i = 0; i < POLICY_SLOTS; i++) {
+		for (enum policy_slot_map m = 0; m < POLICY_SLOT_MAPS; m++) {
+			ret = policy_slot_pin(pin, sizeof(pin), i, m);
+			if (ret)
+				return ret;
+			if (unlink(pin) && errno != ENOENT)
+				return -errno;
+		}
+	}
+	return 0;
+}
+
 static void release_link_group(struct bpf_link **links, size_t count,
 			       bool unpin)
 {
@@ -968,6 +1183,7 @@ static void lsm_links_release(struct lsm_links *links, bool failed)
 		}
 		for (i = 0; i < ARRAY_SIZE(map_release_order); i++)
 			unlink(shirudo_guard_maps[map_release_order[i]].pin);
+		policy_slot_pins_remove();
 	}
 	bpf_object__close(links->seal_obj);
 	for (i = 0; i < ARRAY_SIZE(gate_release_order); i++)
@@ -995,6 +1211,13 @@ static int unlink_stale_pins(void)
 {
 	__u32 i;
 	int err;
+
+	err = policy_slot_pins_remove();
+	if (err) {
+		pr_err("init: unlink the stale pins of the policy slots: %s",
+		       strerror(-err));
+		return err;
+	}
 
 	/*
 	 * A failed attempt removes its own pins, a crash does not. Once the
@@ -2088,8 +2311,7 @@ static int run_init(void)
 	ret = image_boot();
 	if (ret)
 		return init_phase_error(ret, "loading authenticated boot settings");
-	ret = keys_load(RUNTIME_DIR "/keys",
-			KEYS_REVOKED_DIR, true, &enrolled);
+	ret = keys_load_enforced(true, &enrolled);
 	if (ret)
 		return init_phase_error(ret, "loading trusted keys");
 

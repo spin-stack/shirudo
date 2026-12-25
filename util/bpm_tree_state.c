@@ -474,9 +474,81 @@ int tree_selector_matches(const struct tree_selector *s)
 	return 1;
 }
 
-static int tree_read_file(const char *path, __u8 **body, size_t *len)
+/*
+ * The file name of the state directory rel, which path names, below the
+ * state root init sealed: with enforcement active, the one
+ * state_dir_open() reaches without crossing a mount. read_fd() walks
+ * path again by name, and a mount made after the open can hide it
+ * there: the file was open, so that is -ESTALE, never -ENOENT, which a
+ * caller takes for no such file.
+ */
+static int state_child_read(const char *rel, const char *name,
+			    const char *path, size_t max, void *body,
+			    size_t *len)
 {
-	return read_file(path, JSON_MAX_BYTES, body, len);
+	int active, dir, fd, ret;
+
+	active = enforcement_active();
+	if (active <= 0)
+		return active ? active : read_file(path, max, body, len);
+	dir = state_dir_open(rel, false);
+	if (dir < 0)
+		return dir;
+	fd = seal_open_child(dir, name, O_RDONLY | O_NONBLOCK);
+	close(dir);
+	if (fd < 0)
+		return fd;
+	ret = read_fd(fd, path, max, body, len);
+	close(fd);
+	return ret == -ENOENT ? -ESTALE : ret;
+}
+
+/* Before enforcement: by path, the directory made first. */
+static int tree_path_write(const char *path, const void *data, size_t len,
+			   bool append)
+{
+	const char *slash = strrchr(path, '/');
+	char dir[PATH_MAX];
+	int ret;
+
+	if (!slash || (size_t)(slash - path) >= sizeof(dir))
+		return -EINVAL;
+	memcpy(dir, path, slash - path);
+	dir[slash - path] = '\0';
+	ret = seal_mkdir_p(dir, 0700);
+	if (ret) {
+		pr_err("tree state mkdir %s: %s", dir, strerror(-ret));
+		return ret;
+	}
+	return append ? seal_append_line(path, data, len) :
+			seal_write_file(path, data, len, 0600);
+}
+
+/*
+ * Replace, or with append add the line data to, the file name of the
+ * state directory rel, which path names, as state_child_read() reads it:
+ * with enforcement active, through the directory state_dir_open() makes
+ * below the state root, so that a mount over that directory or the file
+ * fails the write instead of taking it elsewhere: -EXDEV, or -EBUSY for
+ * the rename of a replacement onto a file bound over.
+ */
+static int state_child_write(const char *rel, const char *name,
+			     const char *path, const void *data, size_t len,
+			     bool append)
+{
+	int active, dir, ret;
+
+	active = enforcement_active();
+	if (active <= 0)
+		return active ? active : tree_path_write(path, data, len,
+							 append);
+	dir = state_dir_open(rel, true);
+	if (dir < 0)
+		return dir;
+	ret = append ? seal_append_line_at(dir, name, data, len) :
+		       seal_write_file_at(dir, name, data, len, 0600);
+	close(dir);
+	return ret;
 }
 
 /* hex is exactly 64 hex digits: a SHA-256 digest. */
@@ -516,7 +588,8 @@ int tree_pending_read(struct tree_pending *out)
 	char *body;
 	int ret;
 
-	ret = read_file(BPM_TREE_PENDING_PATH, 64u * 1024u, &body, &len);
+	ret = state_child_read("bpm/upatch-tree", "pending.json",
+			       BPM_TREE_PENDING_PATH, 64u * 1024u, &body, &len);
 	if (ret)
 		return ret;
 	ret = tree_pending_parse(body, len, out);
@@ -524,11 +597,17 @@ int tree_pending_read(struct tree_pending *out)
 	return ret;
 }
 
+bool tree_pending_found(void)
+{
+	struct tree_pending p;
+
+	return tree_pending_read(&p) != -ENOENT;
+}
+
 int tree_pending_write(const struct tree_operation *op)
 {
 	char buf[1024];
 	struct json_emit e = { .buf = buf, .cap = sizeof(buf) };
-	int ret;
 
 	json_obj_open(&e);
 	json_kv_int(&e, "schema", 1);
@@ -538,10 +617,8 @@ int tree_pending_write(const struct tree_operation *op)
 	json_obj_close(&e);
 	if (e.err)
 		return e.err;
-	ret = seal_mkdir_p(BPM_TREE_VAR_DIR, 0700);
-	if (ret)
-		return ret;
-	return seal_write_file(BPM_TREE_PENDING_PATH, buf, e.len, 0600);
+	return state_child_write("bpm/upatch-tree", "pending.json",
+				 BPM_TREE_PENDING_PATH, buf, e.len, false);
 }
 
 /*
@@ -615,7 +692,8 @@ int tree_leaving_read(struct tree_leaving *out)
 	char *body;
 	int ret;
 
-	ret = read_file(BPM_TREE_LEAVING_PATH, 64u * 1024u, &body, &len);
+	ret = state_child_read("bpm", BPM_TREE_LEAVING_NAME,
+			       BPM_TREE_LEAVING_PATH, 64u * 1024u, &body, &len);
 	if (ret)
 		return ret;
 	ret = tree_leaving_parse(body, len, out);
@@ -819,63 +897,17 @@ static bool tree_state_join_valid(const struct tree_state *s)
 	       !sha256_digest_decode(s->join_manifest_digest, digest);
 }
 
-static int tree_atomic_write(const char *path, const void *data, size_t len)
-{
-	const char *slash = strrchr(path, '/');
-	char dir[PATH_MAX];
-	int ret;
-
-	if (!slash || (size_t)(slash - path) >= sizeof(dir))
-		return -EINVAL;
-	memcpy(dir, path, slash - path);
-	dir[slash - path] = '\0';
-	ret = seal_mkdir_p(dir, 0700);
-	if (ret) {
-		pr_err("tree state mkdir %s: %s", dir, strerror(-ret));
-		return ret;
-	}
-	return seal_write_file(path, data, len, 0600);
-}
-
-/*
- * state.json, the record of what the tree applied, below the state root
- * init sealed: with enforcement active the directory is the one
- * state_dir_open() reaches without crossing a mount.
- */
+/* state.json, the record of what the tree applied. */
 static int state_file_read(__u8 **body, size_t *len)
 {
-	int active, dir, fd, ret;
-
-	active = enforcement_active();
-	if (active <= 0)
-		return active ? active : tree_read_file(BPM_TREE_STATE_PATH,
-							body, len);
-	dir = state_dir_open("bpm/upatch-tree", false);
-	if (dir < 0)
-		return dir;
-	fd = seal_open_child(dir, "state.json", O_RDONLY | O_NONBLOCK);
-	close(dir);
-	if (fd < 0)
-		return fd;
-	ret = read_fd(fd, BPM_TREE_STATE_PATH, JSON_MAX_BYTES, body, len);
-	close(fd);
-	return ret;
+	return state_child_read("bpm/upatch-tree", "state.json",
+				BPM_TREE_STATE_PATH, JSON_MAX_BYTES, body, len);
 }
 
 static int state_file_write(const void *data, size_t len)
 {
-	int active, dir, ret;
-
-	active = enforcement_active();
-	if (active <= 0)
-		return active ? active : tree_atomic_write(BPM_TREE_STATE_PATH,
-							   data, len);
-	dir = state_dir_open("bpm/upatch-tree", true);
-	if (dir < 0)
-		return dir;
-	ret = seal_write_file_at(dir, "state.json", data, len, 0600);
-	close(dir);
-	return ret;
+	return state_child_write("bpm/upatch-tree", "state.json",
+				 BPM_TREE_STATE_PATH, data, len, false);
 }
 
 int tree_state_read(struct tree_state *out)
@@ -1080,7 +1112,6 @@ int tree_event_append(__s64 seq, const char *operation_digest,
 	char buf[1024], root[65];
 	struct json_emit e = { .buf = buf, .cap = sizeof(buf) };
 	__u8 digest[32];
-	int ret;
 
 	if (sha256_digest_decode(operation_digest, digest))
 		return -EINVAL;
@@ -1093,10 +1124,8 @@ int tree_event_append(__s64 seq, const char *operation_digest,
 	json_obj_close(&e);
 	if (e.err)
 		return e.err;
-	ret = seal_mkdir_p(BPM_TREE_VAR_DIR, 0700);
-	if (ret)
-		return ret;
-	return seal_append_line(BPM_TREE_EVENTLOG_PATH, buf, e.len);
+	return state_child_write("bpm/upatch-tree", "tree-eventlog",
+				 BPM_TREE_EVENTLOG_PATH, buf, e.len, true);
 }
 
 int tree_event_replay(__u8 out[32])
@@ -1106,7 +1135,9 @@ int tree_event_replay(__u8 out[32])
 	const char *line;
 	__u8 chain[32] = {};
 	__s64 previous_seq = 0;
-	int ret = tree_read_file(BPM_TREE_EVENTLOG_PATH, &body, &len);
+	int ret = state_child_read("bpm/upatch-tree", "tree-eventlog",
+				   BPM_TREE_EVENTLOG_PATH, JSON_MAX_BYTES, &body,
+				   &len);
 
 	if (ret)
 		return ret;
@@ -1327,10 +1358,8 @@ static int outcome_append(const struct outcome_line *line)
 	ret = outcome_emit(line, buf, sizeof(buf), &len);
 	if (ret)
 		return ret;
-	ret = seal_mkdir_p(BPM_TREE_VAR_DIR, 0700);
-	if (ret)
-		return ret;
-	return seal_append_line(BPM_TREE_OUTCOMES_PATH, buf, len);
+	return state_child_write("bpm/upatch-tree", "outcomes",
+				 BPM_TREE_OUTCOMES_PATH, buf, len, true);
 }
 
 int tree_outcomes_join(__s64 seq, const __u8 projection_root[32],
@@ -1627,8 +1656,7 @@ void tree_emit_status(struct json_emit *e)
 
 	json_obj_open_key(e, "upatch_tree");
 	json_kv_bool(e, "configured", configured);
-	json_kv_bool(e, "pending", access(BPM_TREE_PENDING_PATH,
-					  R_OK) == 0);
+	json_kv_bool(e, "pending", tree_pending_found());
 	state_rc = tree_state_read(&s);
 	if (!state_rc) {
 		json_kv_string(e, "tree_id", s.tree_id);

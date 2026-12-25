@@ -80,7 +80,8 @@ What is signed
    * - Publication at ``<reference>``
      - Detached CMS signature over the exact document bytes.
      - ``bpm tree sync``, against the active config's non-revoked BPF
-       signer set.
+       signer set, by a member whose scope, if it has one, says ``tree``
+       (:ref:`signer-scope`).
    * - Segment and snapshot
      - The digest of its manifest, which the publication after it
        names. ``bpm tree append`` and ``bpm tree merge`` sign no
@@ -151,9 +152,10 @@ Registry objects
        the keys ``artifactType``, ``config``, ``layers``, ``mediaType``
        and ``schemaVersion``, and each descriptor's ``digest``,
        ``mediaType`` and ``size``, with no space. A target and ``bpm tree
-       append`` refuse a manifest in any other form, so that the manifest
-       digest a target records and a successor names as its parent or
-       segment follows from its layers.
+       append`` refuse a manifest in any other form but the one of
+       `Trees of an earlier form`_, so that the manifest digest a target
+       records and a successor names as its parent or segment follows
+       from its layers.
    * - Open segment
      - The publication manifest the head names in
        ``base.segment_manifest_digest``. Each append writes a generation
@@ -239,7 +241,8 @@ One JSON object per generation, a segment or a head. Every append writes
 two: the open segment's next generation, which holds the segment's
 operations so far, and the head after it, which holds none and is the
 one it signs. ``bpm tree create`` signs a first one that holds none, at
-``seq`` 0, and no head.
+``seq`` 0, and no head, and so does an append with ``--node`` alone
+while the tree has no operation.
 
 .. code-block:: text
 
@@ -248,6 +251,7 @@ one it signs. ``bpm tree create`` signs a first one that holds none, at
     "generation": <n>,
     "parent_manifest_digest": "sha256:<hex>",
     "accepts": ["<tree-id>", ...],
+    "node": "<ak-name>",
     "merge": {"sources": [{"tree_id": "<tree-id>",
                            "endpoint": "oci://<registry>/<repository>",
                            "seq": <n>,
@@ -290,6 +294,15 @@ one it signs. ``bpm tree create`` signs a first one that holds none, at
        that a tree service tells to follow this tree leaves the tree it
        follows only when that tree is in the list, see `Leaving a
        tree`_.
+   * - ``node``
+     - Optional, and absent for a tree of any node. The one node the
+       publication is for: the TPM name of its attestation key, 68
+       lowercase hex digits of which the first four are ``000b``, the
+       algorithm identifier of SHA-256. A publication with any other
+       string is refused. ``--node`` of ``bpm tree create`` and ``bpm
+       tree append`` writes it, and every later generation carries it
+       until another ``--node``. A merged tree takes none from its
+       sources.
    * - ``merge``
      - Optional: the trees a merged tree takes its operations from, see
        `Merged trees`_. The CMS signature covers it and the target never
@@ -332,11 +345,11 @@ Head
 the publication ``<reference>`` names, without operations, at the
 ``seq`` where the open segment ends. It names that segment in both
 ``base.segment_manifest_digest`` and ``parent_manifest_digest``, carries
-the history root there and the segment's ``accepts`` and ``merge``, and
-names no snapshot. The snapshot is the open segment's: a seal writes the
-tree's snapshot where the sealed segment ends, every operation still in
-effect there, and the segment it starts names it in ``base.snapshot``,
-as each later generation of that segment does. An append that seals no
+the history root there and the segment's ``accepts``, ``node`` and
+``merge``, and names no snapshot. The snapshot is the open segment's: a
+seal writes the tree's snapshot where the sealed segment ends, every
+operation still in effect there, and the segment it starts names it in
+``base.snapshot``, as each later generation of that segment does. An append that seals no
 segment writes no snapshot.
 
 A node at the head's ``seq`` has nothing to apply. One behind it walks
@@ -542,9 +555,31 @@ order; it keeps lists in their published order. Beyond the RFC:
   it publishes.
 
 The target recomputes the digest from the parsed operation and refuses the
-publication when one differs. The digest of each applied operation enters
+publication when one is neither this digest nor the one of `Trees of an
+earlier form`_. The digest of each applied operation enters
 the measurement register as a ``tree_op`` event, see
 :doc:`/reference/eventlog`.
+
+Trees of an earlier form
+------------------------
+
+A tree published before the RFC 8785 form was adopted keeps the bytes it
+was published with, because nodes recorded digests of them. Targets and
+the ``bpm tree`` commands read it, and ``bpm tree append`` continues it:
+the operations it holds keep their digests, and the appended operation
+and the new manifest have the RFC 8785 form. The earlier form has the same
+keys and values, without space, in this order:
+
+- Publication manifest: ``schemaVersion``, ``mediaType``,
+  ``artifactType``, ``config``, ``layers``, and in each descriptor
+  ``mediaType``, ``digest``, ``size``.
+- Digested operation: ``seq``, ``op``, ``id``, ``selector``,
+  ``artifact``, and in ``artifact`` ``repository``, ``manifest_digest``,
+  ``layer_digest``, ``payload_sha256``.
+
+A snapshot has no earlier form. A backend that recomputes
+``operation_digest`` accepts either digest. A shirudo from before the RFC
+8785 form refuses every publication appended since.
 
 From the Beefile
 ----------------
@@ -666,7 +701,8 @@ Target acceptance
    matching its descriptor's digest and size. A segment fetched by its
    digest may have the document layer alone.
 #. The signature of the publication ``<reference>`` names verifies
-   against the active config's non-revoked BPF signer set. A segment
+   against the active config's non-revoked BPF signer set, under a
+   member without a scope or whose scope says ``tree``. A segment
    fetched by its digest hashes to that digest instead, and the node
    reads no signature of it.
 #. The document parses with the rules above, ``tree_id`` is a package
@@ -675,6 +711,13 @@ Target acceptance
 #. ``tree_id`` equals the one ``upatch-tree.conf`` names, when it names
    one, and the one the node recorded. A node whose state names another
    tree than the file leaves that tree first, see `Leaving a tree`_.
+#. The publication ``<reference>`` names is for this node: its ``node``
+   is the TPM name of the node's attestation key, read from the TPM at
+   each such sync, or it has no ``node`` and ``upatch-tree.conf`` does
+   not say ``node_bound = yes``. The sync is refused under
+   ``tree_node`` otherwise, before it writes to the tree's state. The
+   ``node`` of a segment is not compared: the signature at
+   ``<reference>`` says whom the tree is for now.
 #. A node that left this tree before takes a publication whose
    ``generation`` is not below the one it left the tree at and whose
    ``head.seq`` is not below its cursor then, at every sync. A node
@@ -728,9 +771,23 @@ removing it, on a boot that does not find its uprobe target as built,
 and each sync loads a held archive that records its ``tree_id`` again
 before it fetches.
 Two trees with one ``tree_id`` are one tree to this record, and which of
-their publications a node takes is decided by the checks above alone,
-so a node forked from another under the same ``tree_id`` takes the
-other's deletes (R1 of :doc:`/security/threat-model`).
+their publications a node takes is decided by the checks above alone. Of
+a node and one forked from it under the same ``tree_id``, each refuses
+the other's publications when they have ``node``, and takes the other's
+deletes when they have none (R1 of :doc:`/security/threat-model`).
+
+A clone whose disk is a copy of its source's, with an attestation key of
+its own, applies nothing of a tree with ``node`` until ``<reference>``
+names a publication for it. That publication is held to the state on the
+disk as any other is: its ``generation`` is higher than the recorded one
+and its operations up to the recorded ``last_seq`` are the ones the
+source processed. A copy of the source's tree in a repository of the
+clone's own, on which ``bpm tree append --node`` publishes the next
+generation, is such a tree. The same append takes a tree along when the
+attestation key of its node changes.
+
+A runtime from before this key ignores ``node`` and ``node_bound`` and
+takes a publication for any node.
 
 Walk
 ----
@@ -753,7 +810,7 @@ documents.
    (``ERANGE``). A segment the registry does not serve refuses the sync;
    the node never skips ahead.
 #. Oldest first, the node fetches each segment again by its digest and
-   checks it as before, then runs checks 4 to 9 and applies it as above.
+   checks it as before, then runs checks 4 to 10 and applies it as above.
    The publication ``<reference>`` names, which the walk holds, comes
    last; a head has no operation to apply.
 
@@ -806,7 +863,7 @@ tree:
    ``join_seq`` with outcome 4, the projection root it has and the
    snapshot's ``history_root``, and sets ``last_seq`` to ``join_seq``.
 #. The sync goes on from there as on any node: a walk from
-   ``<reference>`` back to the publication found, checks 4 to 9, and the
+   ``<reference>`` back to the publication found, checks 4 to 10, and the
    operations of each publication after ``join_seq``, the segment's own
    among them; a head holds none.
 
@@ -907,8 +964,7 @@ The publication the node last accepted and how far it got.
    * - ``endpoint``, ``reference``
      - The repository and the reference the node last synced the tree
        from, as ``upatch-tree.conf`` or the tree service named them.
-       Empty until the first sync. A leave reads the tree there again
-       when its scan finds a damaged artifact, see `Leaving a tree`_.
+       Empty until the first sync.
    * - ``join_seq``, ``join_history_root``, ``join_manifest_digest``
      - Only on a node that joined the tree through a snapshot: the
        snapshot's ``seq`` and ``history_root`` and the digest of its
@@ -1080,8 +1136,9 @@ leave: a publication of another tree is then refused, as before.
 
 Before it unloads or loads a upatch, ``bpm tree sync`` checks that it
 can join the tree it is told to follow: the publication verifies, is of
-that tree, accepts the node's tree when a service named it, is not older
-than the node left that tree at if it did, and the snapshot it names is
+that tree, is for this node as `Target acceptance`_ has it, accepts the
+node's tree when a service named it, is not older than the node left
+that tree at if it did, and the snapshot it names is
 served and is the one named or, for a tree without snapshots, the walk
 back to its first operation is within the limit and every segment of it
 is served. It then scans ``artifacts/`` for what the tree loaded, as the
@@ -1108,9 +1165,12 @@ these steps, in this order:
    root alone, unless ``join_cursor`` is at or past it: the root in
    ``state.json`` then holds it already.
 #. It unloads every upatch the tree loaded that is still loaded as the
-   tree loaded it, in name order. Each unload is measured as a
-   ``upatch_unload`` or a ``java_unload`` with the reason ``tree_leave``,
-   before the detach, without an unload directive.
+   tree loaded it, the loaded config upatches first and each part in
+   name order: one whose archive records that tree's ID
+   (``security.bpf.shirudo.tree``). A upatch of the same name and
+   payload loaded by hand, or by another tree, stays. Each unload is
+   measured as a ``upatch_unload`` or a ``java_unload`` with the reason
+   ``tree_leave``, before the detach, without an unload directive.
 #. It extends the register with a ``tree_leave`` event
    (:doc:`/reference/eventlog`).
 #. It records the tree, the generation and the cursor in
@@ -1135,51 +1195,24 @@ publication accepts the one it joined. A upatch both trees carry is
 unloaded by the leave and loaded again by the join.
 
 The node keeps no record of which command loaded a upatch. What the tree
-loaded is taken to be each artifact in ``artifacts/`` that is no unload
-directive and whose name is loaded with the artifact's payload. A upatch
-loaded by hand with the same name and payload as one the tree fetched is
-unloaded with the tree's. An artifact whose name is archived with its
-payload and not loaded, as after a load or an upgrade cut short, loses
-its archive without an unload event, so that the next boot does not
-restore a upatch of a tree the node has left.
+loaded is read from the sealed archive directory,
+``/var/lib/shirudo/upatches``, below the state root and without crossing
+a mount: each archive whose ``security.bpf.shirudo.tree`` records the
+tree's ID. The tree's ``artifacts/`` cache names nothing here. A upatch
+loaded by hand, or by another tree, records no tree or another one and
+stays. An archive of the tree that is not loaded with its payload, as
+after a load or an upgrade cut short, loses its archive without an
+unload event, so that the next boot does not restore a upatch of a tree
+the node has left.
 
-A scan that finds an artifact it cannot read, or one whose bytes no
-longer hash to the layer digest in its name, repairs the cache and scans
-once more. The repair reads the tree again at the ``endpoint`` and
-``reference`` of ``state.json``, from the publication the reference
-names back to where the node joined, each segment held to the digest
-the segment after it names. For a node that joined at ``seq`` 1 that is
-the first segment. For a node that joined through a snapshot it is the
-segment the ``join_seq`` of ``state.json`` lies in, with the snapshot
-that segment names, held to it as a join holds it, in place of the
-segments before it, which the node never read. What is in effect at
-``join_seq`` was in effect at that segment's base or is one of its
-operations, so the two hold every artifact the join applied. The walk
-is refused with ``E2BIG`` past 1,048,576 operations from where the node
-joined. A newer snapshot cannot shorten the walk, because the cache
-keeps the artifact of every operation the node applied and a snapshot
-leaves out the operations that are no longer in effect. For every
-operation whose artifact the cache holds damaged, the repair fetches the
-artifact from the operation's repository as a sync does and replaces the
-file with the bytes the layer digest addresses. A warning names the tree
-and where it is read. For a state without an ``endpoint``, which a node
-has before its first sync, the repair reads no tree and fetches no
-artifact, and a
-dry run does not repair the cache.
-
-A leave whose scan still cannot tell what the tree loaded fails under
+A leave whose scan cannot tell what the tree loaded fails under
 ``leave_unload`` before it records or unloads anything, and the node
-stays on its tree: an artifact that cannot be read or whose bytes no
-longer hash to the layer digest in its name (``EKEYREJECTED``) and that
-the repair did not fetch, because the tree can no longer be read where
-the node synced it or its registry no longer serves the artifact, or a
-pin directory or Java archive of an artifact's name that cannot be read.
-A line before the failure names the artifact. An artifact that still
-hashes to its name and is no upatch is passed over, as the cache takes a
-blob before the sync checks it and such a blob never loaded. A leave
-that an earlier sync recorded scans again, with the same repair, and one
+stays on its tree: a mount over the archive directory or an archive
+(``EXDEV``), an archive whose tree record cannot be read, or an archive
+of the tree that is no upatch. A line before the failure names the
+archive. A leave that an earlier sync recorded scans again, and one
 whose scan fails then keeps its record and fails every sync until the
-artifact is intact.
+archive can be read.
 
 A sync that finds ``tree-leaving.json`` finishes that leave before it
 reads ``upatch-tree.conf``, whatever the file names by then. Every step
@@ -1229,10 +1262,8 @@ Limits
    * - Walk of a node that has processed an operation,
        ``TREE_MAX_WALK_OPS``
      - 65,536 operations from its last applied ``seq``
-   * - Walk of a node that has processed none, and of the cache repair
-       of a leave, ``TREE_MAX_JOIN_OPS``
-     - 1,048,576 operations from ``seq`` 0, for the repair from where
-       the node joined
+   * - Walk of a node that has processed none, ``TREE_MAX_JOIN_OPS``
+     - 1,048,576 operations from ``seq`` 0
    * - JSON document
      - 8 MiB, a publication and a snapshot alike. Operations with long
        selectors fill a snapshot before they number 4,096, and ``bpm

@@ -21,10 +21,11 @@ Phases
 The table lists the phases in the order a load first reaches them.
 :ref:`Figure 2 of Signed loader path <signed-loader-phases>` shows each
 step of a load with its phase, the categories it can end in and what a
-failure leaves. An unload passes ``parse`` and ``pre_flight``, verifies
-the directive's signature in ``signed_loader_load``, compares the
-payload in ``pin``, measures in ``tpm_extend`` and removes the pins in
-``pin``.
+failure leaves. ``signer_scope`` runs between the signed name and the
+attach metadata of ``parse``, or after ``java_verify``. An unload passes
+``parse``, ``pre_flight`` and ``signer_scope``, verifies the directive's
+signature in ``signed_loader_load``, compares the payload in ``pin``,
+measures in ``tpm_extend`` and removes the pins in ``pin``.
 
 .. list-table::
    :header-rows: 1
@@ -42,6 +43,11 @@ payload in ``pin``, measures in ``tpm_extend`` and removes the pins in
      - Reading and staging the artifact, the header checks, the upatch
        name, the signed name, ``payload_sha256`` against the loader and
        data, and the signed attach metadata.
+   * - ``signer_scope``
+     - Only when a certificate of the trust set has a ``.scope`` file in
+       the config image: finding the member whose signature over the
+       loader and data verifies, and checking that its scope allows the
+       upatch's name.
    * - ``pin``
      - Load: refusing a name that is loaded. Unload: comparing the
        payload recorded on the pin directory, or the archive of a Java
@@ -246,11 +252,21 @@ Categories
        map, its key and its value layout. Unload the config that holds
        the slot first.
    * - ``signature_rejected``
-     - ``signed_loader_load``, ``java_verify``
+     - ``signer_scope``, ``signed_loader_load``, ``java_verify``
      - ``EKEYREJECTED``. The kernel rejected the loader's signature, or
-       no enrolled certificate verifies a Java upatch's signature.
+       no enrolled certificate verifies a Java upatch's signature, or,
+       in ``signer_scope``, no certificate of the trust set verifies the
+       signature on its own.
      - Fetch or rebuild the artifact. Check that the file was not
        modified after signing.
+   * - ``scope_rejected``
+     - ``signer_scope``
+     - ``EACCES``. The certificate that signed the upatch or the unload
+       directive has a ``.scope`` file in the config image that leaves
+       out the upatch's name, or that names no policy slot while the
+       upatch has policy labels.
+     - Sign the upatch with a key whose scope names it, or change the
+       scope in a new signed config.
    * - ``signature_unsupported``
      - ``signed_loader_load``
      - ``ENOPKG``. The kernel cannot verify ML-DSA signatures.
@@ -271,6 +287,9 @@ Categories
        rejected the loader, ``BPF_PROG_TEST_RUN`` failed, or the loader
        returned an error for a payload program, often a CO-RE relocation
        against this kernel's BTF. ``verifier_log`` holds the kernel's log.
+       ``EACCES`` with ``LoadLabelKfunc`` counted: a payload program
+       calls a kfunc that writes ``security.bpf.*`` xattrs, which
+       ``lsm/bpf_prog_load`` refuses.
      - Read ``verifier_log`` and rebuild against the target kernel. See
        :doc:`/upatches/test/debugging`.
    * - ``attach_scope_mismatch``
@@ -279,7 +298,9 @@ Categories
          metadata names: a cgroup link not at the root cgroup, a
          netfilter link outside the initial network namespace or at
          another hook or priority, a kprobe at another function or
-         offset: ``EXDEV``.
+         offset, an fentry, fexit, fmod_ret or lsm link at another
+         function or hook, a tp_btf link at another tracepoint:
+         ``EXDEV``.
        - For XDP, a load outside the initial network namespace, where a
          device's name no longer gives its index: ``EXDEV``.
        - For XDP, a link the kernel made for another device:
@@ -356,7 +377,7 @@ Categories
      - Check ``shirudo status``. A register ahead of the eventlog shows as
        ``tampered``; handle that as an incident.
    * - ``unknown``
-     - ``pre_flight``, ``parse``, ``target_verify``,
+     - ``pre_flight``, ``parse``, ``signer_scope``, ``target_verify``,
        ``signed_loader_load``, ``java_verify``, ``java_install``,
        ``payload_load``, ``link_create``, ``persist``, ``pin``
      - The errno of the call. Any other failure: out of memory, a failed
@@ -370,7 +391,8 @@ Categories
        that cannot be opened for a reason unrelated to the pin,
        such as ``EMFILE`` or ``ENOMEM``, or the pin directory of a upatch
        that cannot be read for a reason other than its absence: the pass
-       stops before it attaches anything.
+       stops before it attaches anything. In ``signer_scope``, a trust
+       set that cannot be read.
      - Read ``message`` and the journal. For ``persist``, check the space
        on the file system that holds ``/var/lib/shirudo``.
 
@@ -489,6 +511,9 @@ every verdict, ``tampered`` included. Parse ``.status`` of
        ``bpm tree show``
      - 0; 1 on failure; 2 for a usage error; 127 when the helper is
        missing.
+   * - ``bpm import``, ``bpm index list``
+     - 0; 1 when they refuse what the registry serves; 2 for a usage
+       error; 3 on any other failure; 127 when the helper is missing.
    * - ``image`` without a subcommand
      - 2.
    * - ``image update``, ``image stage``
@@ -810,6 +835,12 @@ about each phase.
      - The publication is of another tree than the ``tree_id`` of
        ``upatch-tree.conf`` names (``EINVAL``). A line before it names
        both trees. Nothing is recorded or applied.
+   * - ``tree_node``
+     - The publication is for another node than the target, or names no
+       node while ``upatch-tree.conf`` has ``node_bound = yes``
+       (``EPERM``), or it names one and the name of the target's
+       attestation key cannot be read from the TPM. A line before it
+       names the tree and the nodes. Nothing is recorded or applied.
    * - ``assignment_identity``
      - The subscription names a tree service and the name of the
        target's attestation key cannot be read from the TPM, or
@@ -835,13 +866,14 @@ about each phase.
    * - ``leave_check``
      - The node is told to follow another tree and cannot join it: its
        publication cannot be fetched or does not verify, is of another
-       tree than the one named (``EINVAL``), does not list the node's
-       tree in ``accepts`` when a tree service named it (``EPERM``), is
-       older than the node left that tree at (``ERANGE``), names a
-       snapshot that cannot be fetched or is not the one named, or
-       cannot without one be walked back to its first operation. A
-       line before it names both trees. The node stays on its tree and
-       nothing is unloaded.
+       tree than the one named (``EINVAL``), is refused for the node it
+       names or does not name, as under ``tree_node`` (``EPERM``), does
+       not list the node's tree in ``accepts`` when a tree service named
+       it (``EPERM``), is older than the node left that tree at
+       (``ERANGE``), names a snapshot that cannot be fetched or is not
+       the one named, or cannot without one be walked back to its first
+       operation. A line before it names both trees. The node stays on
+       its tree and nothing is unloaded.
    * - ``leave_pending``
      - An operation a sync left in flight on the tree the node is to
        leave cannot be reconciled with the tree eventlog
@@ -858,11 +890,9 @@ about each phase.
        next sync makes the steps again. Under ``leave_unload`` also
        when what the tree loaded cannot be told, with nothing unloaded,
        and no ``tree-leaving.json`` when the leave was not recorded yet:
-       a cached artifact cannot be read or no longer hashes to its name
-       (``EKEYREJECTED``) and could not be fetched again from the tree
-       where ``state.json`` says the node synced it, or what is loaded
-       under an artifact's name cannot be read. A line before it names
-       the artifact, and a warning says why the cache was not repaired.
+       a mount over the upatch archives or one of them (``EXDEV``), an
+       archive whose tree record cannot be read, or an archive of the
+       tree that is no upatch. A line before it names the archive.
    * - ``operation_validate``
      - An operation of the publication is malformed or its digest does
        not match.
@@ -916,8 +946,10 @@ about each phase.
        Nothing of the publication is applied.
    * - ``pending_recovery``
      - An interrupted operation above the cursor is not one the
-       publication holds, or the snapshot during a join (``ERANGE``), or cannot be reconciled with the
-       tree eventlog, or its ``outcomes`` lines or state cannot be
+       publication holds, or the snapshot during a join (``ERANGE``), or
+       cannot be reconciled with the tree eventlog (``EKEYREJECTED``),
+       the tree eventlog or the boot eventlog cannot be read, as under a
+       mount (``EXDEV``), or its ``outcomes`` lines or state cannot be
        written. A skipped add also stops here if its cached artifact
        cannot be read or its base's status file cannot be checked.
        One at or below the cursor is removed, whatever the
@@ -942,7 +974,10 @@ about each phase.
    * - ``register_extend``
      - The register extend failed.
    * - ``tree_event_append``
-     - The tree eventlog record cannot be appended.
+     - The tree eventlog record cannot be appended, as under a mount over
+       the tree's directory or ``tree-eventlog`` (``EXDEV``). The
+       operation stays pending, and the next sync's recovery finds it
+       measured in the boot eventlog.
    * - ``tree_outcome_append``
      - The operation's ``outcomes`` line cannot be appended. The cursor
        stays before the operation.

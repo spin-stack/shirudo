@@ -57,8 +57,9 @@ determined, as noted.
        keepalive carries them. ``null`` when it has none.
    * - ``is_target``
      - boolean
-     - ``true`` when the certificate is present, the LSM link is
-       pinned or the ``.bpf`` keyring ``init`` recorded exists.
+     - ``true`` when ``/run/shirudo/runtime/keys/cert.der``, the
+       primary of the trusted set, exists, the LSM link is pinned or the
+       ``.bpf`` keyring ``init`` recorded exists.
    * - ``is_operator``
      - boolean
      - ``true`` when ``/var/lib/shirudo/keys/signing_key.pem`` exists.
@@ -458,6 +459,15 @@ Each entry of ``certs``:
    * - ``primary``
      - boolean
      - In ``bpf_keyring`` only: the runtime image's certificate.
+   * - ``scope``
+     - object or ``null``
+     - In ``bpf_keyring`` only: what the member may sign
+       (:ref:`signer-scope`). ``null`` for a member without a ``.scope``
+       file, which may sign everything the primary may, the primary
+       included. Otherwise ``upatch`` and ``upatch_denied``, arrays of the
+       patterns that allow and deny names in the file's order, the
+       booleans ``vouch`` and ``tree``, and ``policy``, the policy slot
+       or ``null`` when the file names none.
    * - ``config``
      - boolean
      - In ``dm_verity_keyring`` only: always ``true``.
@@ -541,8 +551,8 @@ assets
      - ``/var/lib/shirudo``
    * - ``cert``
      - boolean
-     - The primary certificate exists: on an image target
-       ``/run/shirudo/runtime/keys/cert.der``.
+     - ``/run/shirudo/runtime/keys/cert.der``, the primary of the trusted
+       set, exists, with or without an active config image.
    * - ``signing_key``
      - boolean
      - Same test as ``is_operator``.
@@ -962,6 +972,7 @@ indented here:
            "fingerprint": "ad0327e6fc56317cae63a7848245a4ec4d03e12eed03cd3a0b45e7d26cee72ec",
            "cert_sha256": "42e70ca522ae5f691a5de5c4a8305612b737c365affda9ac807ae4f2bfde98cd",
            "primary": false,
+           "scope": null,
            "subject": "CN=shirudo",
            "algorithm": "ML-DSA-87",
            "not_before": "2026-12-15T09:46:35Z",
@@ -973,6 +984,7 @@ indented here:
            "fingerprint": "63f6371ac642849d152bc15603b1a1e3d1b959bc202b0c0976ad57e1b91253d2",
            "cert_sha256": "bd35d805bafae107b65499c3a1abb6cd9c22c828357b31098fde871ecff74fc3",
            "primary": true,
+           "scope": null,
            "subject": "CN=shirudo",
            "algorithm": "ML-DSA-87",
            "not_before": "2026-12-15T09:46:35Z",
@@ -1080,7 +1092,8 @@ indented here:
          "ExecShared": 0,
          "XattrHandle": 0,
          "SealRlimit": 0,
-         "TpmWrite": 0
+         "TpmWrite": 0,
+         "LoadLabelKfunc": 0
        }
      },
      "integrity_attempts": {
@@ -1172,7 +1185,8 @@ of the same target read:
        "ExecTraced": 0, "SealEntry": 0, "PerfAttach": 0, "PinEntry": 0,
        "SealCopyUp": 0, "Kexec": 0, "TpmExtend": 0, "ObjGet": 1,
        "SealSignal": 0, "SealCoreDump": 0, "SealUprobe": 0, "ExecShared": 0,
-       "XattrHandle": 0, "SealRlimit": 0, "TpmWrite": 0
+       "XattrHandle": 0, "SealRlimit": 0, "TpmWrite": 0,
+       "LoadLabelKfunc": 0
      }
    }
 

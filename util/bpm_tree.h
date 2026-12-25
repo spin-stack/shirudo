@@ -7,6 +7,7 @@
 #include <stddef.h>
 
 #include <shirudo/misc.h>
+#include <shirudo/tpm.h>
 
 #include "chain.h"
 
@@ -112,6 +113,11 @@ struct tree_publication {
 	/* The trees whose nodes may leave them for this one, each once. */
 	char accepts[TREE_MAX_ACCEPTS][TREE_STRING_MAX];
 	int n_accepts;
+	/*
+	 * The node it is for, by the TPM name of its attestation key in
+	 * hex, or "" for one of any node.
+	 */
+	char node[2 * TPM_NAME_LEN + 1];
 	__s64 base_seq;
 	/* Past the first segment: its sealed predecessor, history at base. */
 	char segment_manifest_digest[128];
@@ -141,8 +147,7 @@ struct tree_state {
 	__s64 segment_base_seq;
 	/*
 	 * The repository and the reference the node last synced the tree
-	 * from, or "" before its first sync: a leave reads the tree there
-	 * again for an artifact its cache no longer holds whole.
+	 * from, or "" before its first sync.
 	 */
 	char endpoint[512];
 	char reference[128];
@@ -282,6 +287,14 @@ int tree_accepts_add(struct tree_publication *pub, const char *tree_id);
 /* Whether pub names tree_id among the trees it accepts nodes from. */
 bool tree_publication_accepts(const struct tree_publication *pub,
 			      const char *tree_id);
+/*
+ * Whether node is the TPM name of an attestation key as a publication
+ * writes it: 68 lowercase hex digits, the first four 000b. And whether pub
+ * is for the node whose attestation key has the name ak_name.
+ */
+bool tree_node_valid(const char *node);
+bool tree_publication_names(const struct tree_publication *pub,
+			    const __u8 ak_name[TPM_NAME_LEN]);
 int tree_segment_precedes(const struct tree_publication *pred,
 			  const char *pred_manifest_digest,
 			  const struct tree_publication *succ) __must_check;
@@ -325,6 +338,11 @@ int tree_pending_parse(const char *body, size_t len,
 		       struct tree_pending *out);
 int tree_pending_read(struct tree_pending *out);
 int tree_pending_write(const struct tree_operation *op);
+/*
+ * Whether an operation did not complete: tree_pending_read() finds a
+ * record, or cannot tell, which any failure but -ENOENT is.
+ */
+bool tree_pending_found(void);
 
 /*
  * A leave in progress, the record of BPM_TREE_LEAVING_PATH: the tree the

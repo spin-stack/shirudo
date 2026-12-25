@@ -167,12 +167,29 @@ const char *policy_path_pattern(const char *path)
 	return strchr(name, '*') || strchr(name, '?') ? name : NULL;
 }
 
-static bool parse_policy_labels(const __u8 *p, __u32 len, __u32 nr_maps,
-				__u32 *map_idx, __u32 *socket_map_idx)
+static bool policy_map_idx_valid(__u32 idx, __u32 nr_maps)
+{
+	return idx < nr_maps && idx < UPATCH_MAPS_MAX;
+}
+
+/* The version of labels this reader does not take, 0 for any other bytes. */
+static __u32 other_policy_labels_version(const __u8 *p, __u32 len)
+{
+	__u32 version;
+
+	if (len < 2 * sizeof(__le32) ||
+	    get_le32(p) != UPATCH_POLICY_LABELS_MAGIC)
+		return 0;
+	version = get_le32(p + 4);
+	return version == UPATCH_POLICY_LABELS_VERSION ? 0 : version;
+}
+
+/* The section and the indices of the three maps a load binds in its place. */
+static bool parse_policy_labels(struct upatch *u, const __u8 *p, __u32 len)
 {
 	struct upatch_policy_label_header h;
 	struct upatch_policy_label_entry e;
-	__u32 count, idx, socket_idx;
+	__u32 count, idx, socket_idx, slot_idx;
 
 	if (len < sizeof(h))
 		return false;
@@ -180,12 +197,14 @@ static bool parse_policy_labels(const __u8 *p, __u32 len, __u32 nr_maps,
 	count = le32_to_cpu(h.count);
 	idx = le32_to_cpu(h.policy_map_idx);
 	socket_idx = le32_to_cpu(h.socket_policy_map_idx);
+	slot_idx = le32_to_cpu(h.slot_map_idx);
 	if (le32_to_cpu(h.magic) != UPATCH_POLICY_LABELS_MAGIC ||
 	    le32_to_cpu(h.version) != UPATCH_POLICY_LABELS_VERSION ||
-	    idx >= nr_maps || idx >= UPATCH_MAPS_MAX ||
-	    socket_idx >= nr_maps || socket_idx >= UPATCH_MAPS_MAX ||
-	    idx == socket_idx || !count ||
-	    size_add(sizeof(h), size_mul(count, sizeof(e))) != len)
+	    !policy_map_idx_valid(idx, u->hdr.nr_maps) ||
+	    !policy_map_idx_valid(socket_idx, u->hdr.nr_maps) ||
+	    !policy_map_idx_valid(slot_idx, u->hdr.nr_maps) ||
+	    idx == socket_idx || idx == slot_idx || socket_idx == slot_idx ||
+	    !count || size_add(sizeof(h), size_mul(count, sizeof(e))) != len)
 		return false;
 	for (__u32 i = 0; i < count; i++) {
 		__u64 bit;
@@ -197,8 +216,11 @@ static bool parse_policy_labels(const __u8 *p, __u32 len, __u32 nr_maps,
 		    !policy_path_valid(e.path, sizeof(e.path)))
 			return false;
 	}
-	*map_idx = idx;
-	*socket_map_idx = socket_idx;
+	u->signed_policy_labels = p;
+	u->signed_policy_labels_len = len;
+	u->signed_policy_map_idx = idx;
+	u->signed_socket_policy_map_idx = socket_idx;
+	u->signed_slot_map_idx = slot_idx;
 	return true;
 }
 
@@ -304,6 +326,7 @@ static void forget_signed_sections(struct upatch *u)
 	u->signed_policy_labels_len = 0;
 	u->signed_policy_map_idx = 0;
 	u->signed_socket_policy_map_idx = 0;
+	u->signed_slot_map_idx = 0;
 	u->signed_type = NULL;
 	u->signed_jar = NULL;
 	u->signed_jar_len = 0;
@@ -402,12 +425,12 @@ static void parse_signed_sections(struct upatch *u)
 			break;
 		case UPATCH_SECTION_POLICY_LABELS:
 			bit = 16;
-			if (!parse_policy_labels(data + off, len, u->hdr.nr_maps,
-						 &u->signed_policy_map_idx,
-						 &u->signed_socket_policy_map_idx))
+			if (!parse_policy_labels(u, data + off, len)) {
+				u->refused_policy_labels_version =
+					other_policy_labels_version(data + off,
+								    len);
 				goto reject;
-			u->signed_policy_labels = data + off;
-			u->signed_policy_labels_len = len;
+			}
 			break;
 		case UPATCH_SECTION_TYPE:
 			bit = 32;
@@ -608,6 +631,11 @@ void upatch_prog_name(const struct upatch *u, char *out, size_t size)
 const char *upatch_signed_name(const struct upatch *u)
 {
 	return u->map ? u->signed_name : NULL;
+}
+
+__u32 upatch_refused_policy_labels_version(const struct upatch *u)
+{
+	return u->refused_policy_labels_version;
 }
 
 const void *upatch_signed_attach(const struct upatch *u, __u32 *len)
@@ -847,6 +875,56 @@ __u32 prog_specs_xdp_classes(const struct prog_spec *specs, __u32 nr_progs)
 		if (specs[i].kind == UPATCH_ATTACH_XDP)
 			classes |= specs[i].device_classes;
 	return classes;
+}
+
+const char *upatch_attach_kind_name(__u32 kind)
+{
+	switch (kind) {
+	case UPATCH_ATTACH_RAW_TRACEPOINT:
+		return "raw_tracepoint";
+	case UPATCH_ATTACH_KPROBE:
+		return "kprobe";
+	case UPATCH_ATTACH_KRETPROBE:
+		return "kretprobe";
+	case UPATCH_ATTACH_CGROUP_SKB_INGRESS:
+		return "cgroup_skb/ingress";
+	case UPATCH_ATTACH_CGROUP_SKB_EGRESS:
+		return "cgroup_skb/egress";
+	case UPATCH_ATTACH_FMOD_RET:
+		return "fmod_ret";
+	case UPATCH_ATTACH_NETFILTER_IPV6_PRE_ROUTING:
+		return "netfilter/ipv6-pre-routing";
+	case UPATCH_ATTACH_UPROBE_MULTI:
+		return "uprobe.multi";
+	case UPATCH_ATTACH_XDP:
+		return "xdp";
+	case UPATCH_ATTACH_KPROBE_MULTI:
+		return "kprobe.multi";
+	case UPATCH_ATTACH_KRETPROBE_MULTI:
+		return "kretprobe.multi";
+	case UPATCH_ATTACH_URETPROBE_MULTI:
+		return "uretprobe.multi";
+	case UPATCH_ATTACH_UPROBE:
+		return "uprobe";
+	case UPATCH_ATTACH_URETPROBE:
+		return "uretprobe";
+	case UPATCH_ATTACH_USDT:
+		return "usdt";
+	case UPATCH_ATTACH_TCX_INGRESS:
+		return "tcx/ingress";
+	case UPATCH_ATTACH_TCX_EGRESS:
+		return "tcx/egress";
+	case UPATCH_ATTACH_FENTRY:
+		return "fentry";
+	case UPATCH_ATTACH_FEXIT:
+		return "fexit";
+	case UPATCH_ATTACH_LSM:
+		return "lsm";
+	case UPATCH_ATTACH_TP_BTF:
+		return "tp_btf";
+	default:
+		return "unknown";
+	}
 }
 
 bool kprobe_sym_valid(const char *sym, size_t len)
@@ -1183,6 +1261,17 @@ static int parse_usdt_specs(const __u8 **pos, const __u8 *end, struct prog_spec 
 	return 0;
 }
 
+/* A usdt entry always names its probe, a tcx entry never has a target. */
+static __u32 prog_entry_kind(const struct upatch_prog_entry *prog)
+{
+	__u32 kind = le32_to_cpu(prog->kind);
+
+	if (kind < UPATCH_ATTACH_EARLIER_FIRST || kind > UPATCH_ATTACH_EARLIER_LAST ||
+	    (kind == UPATCH_ATTACH_USDT && prog->target[0]))
+		return kind;
+	return kind - UPATCH_ATTACH_EARLIER_FIRST + UPATCH_ATTACH_TCX_INGRESS;
+}
+
 int prog_specs_parse(const void *metadata, __u32 metadata_len,
 		     __u32 nr_maps, __u32 nr_progs, struct prog_spec **out)
 {
@@ -1254,7 +1343,7 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 			goto out;
 		spec->role = role;
 
-		kind = le32_to_cpu(prog.kind);
+		kind = prog_entry_kind(&prog);
 		switch (kind) {
 		case UPATCH_ATTACH_RAW_TRACEPOINT:
 			spec->kind = kind;
@@ -1269,10 +1358,21 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 				goto out;
 			continue;
 		case UPATCH_ATTACH_FMOD_RET:
-			spec->kind = kind;
-			if (prog.target[0] || prog.offset)
+		case UPATCH_ATTACH_FENTRY:
+		case UPATCH_ATTACH_FEXIT:
+		case UPATCH_ATTACH_LSM:
+		case UPATCH_ATTACH_TP_BTF:
+			if (prog.offset)
 				goto out;
-			continue;
+			/*
+			 * An fmod_ret entry may name no function, and its
+			 * link is held to the attach type alone.
+			 */
+			if (kind == UPATCH_ATTACH_FMOD_RET && !prog.target[0]) {
+				spec->kind = kind;
+				continue;
+			}
+			break;
 		case UPATCH_ATTACH_KPROBE:
 		case UPATCH_ATTACH_KRETPROBE:
 			break;

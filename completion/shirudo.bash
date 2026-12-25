@@ -40,8 +40,8 @@ _shirudo_value()
 		COMPREPLY=( $(compgen -d -- "$cur") ) ;;
 	'<hex>'|'<64-hex>'|'<n>'|'<0-10>'|'<id>'|'<url>'|'<uri>'|'<version>'|\
 	'<version-id>'|'<register>'|'<ref>'|'<list>'|'<upatch-name>'|\
-	'<tree-id>'|'<repository>'|'<repository>#<tree-id>'|'<map>'|*'=<hex>'|\
-	*':'*|sha256:*|"'<flags>'")
+	'<tree-id>'|'<ak-name>'|'<repository>'|'<repository>#<tree-id>'|\
+	'<map>'|*'=<hex>'|*':'*|sha256:*|"'<flags>'")
 		;;
 	*)
 		COMPREPLY=( $(compgen -f -- "$cur") ) ;;
@@ -74,7 +74,7 @@ _shirudo_args()
 		COMPREPLY=( $(compgen -d -- "$cur") ) ;;
 	'upatch get'|'upatch map'|'bpm install'|'bpm uninstall'|'bpm pull'|\
 	'bpm repo update'|'bpm config register'*|'bpm config update'|\
-	'bpm tree create'|'bpm tree merge'|'bpm tree show'|'keys revoke'|'help '*)
+	'bpm tree create'|'bpm tree merge'|'bpm tree show'|'bpm import'|'bpm index list'|'keys revoke'|'help '*)
 		;;
 	*)
 		COMPREPLY=( $(compgen -f -- "$cur") ) ;;

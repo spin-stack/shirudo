@@ -205,6 +205,9 @@ one.
        ``shirudo-test-scope-kprobe``
      - ``cgroup_skb``, ``netfilter`` and ``kprobe`` attachments and the
        attach-scope check
+   * - ``shirudo-test-scope-fentry``
+     - the ``fentry`` program of ``shirudo-test-basic`` with ``do_exit``
+       in its signed attach metadata, which the attach-scope check refuses
    * - ``kernel-obs``
      - the upatch of the ``kernel-obs`` package
 

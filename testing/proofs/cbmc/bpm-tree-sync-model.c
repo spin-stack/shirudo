@@ -15,7 +15,11 @@
  * by its digest too, every selector answer and every failure, sync makes the
  * model's writes in the model's order, nothing after a failure or a
  * refusal, all of them when nothing fails, and refuses exactly what the
- * model refuses. Strings are of one byte, as sync only compares them;
+ * model refuses. bpm-tree-sync-unpublished takes a registry with nothing
+ * at the tag instead, which gets no write, and a refusal exactly where the
+ * node has a state: the tree has not published. It is a proof of its own
+ * because a second call of sync in one harness doubles what CBMC unwinds.
+ * Strings are of one byte, as sync only compares them;
  * hashes, hex and paths are stubs the model does not depend on. The
  * functions after the stubs restate the Lean definitions: checked() is
  * Checked, follows() Follows, recover() recover, history_ok() the base and
@@ -23,9 +27,12 @@
  * carries more here than in the Lean model: its code, 1 or 3 by what the
  * install or the pins say, and the history root, a fold the sync starts
  * from the root its record holds at the cursor. And run() refuses a
- * publication of another tree than the subscription names and one from
- * before the node left its tree, wherever its cursor is, both before any
- * write, which the Lean run leaves out. checked() also holds
+ * publication of another tree than the subscription names, one for
+ * another node or for none under a subscription bound to the node, and
+ * one from before the node left its tree, wherever its cursor is, each
+ * before any write, which the Lean run leaves out. The node is asked of
+ * the publication at the tag alone, and the TPM only about one that names
+ * a node. checked() also holds
  * a publication to the list of trees it accepts nodes from, which Checked
  * leaves out. Sync checks a signature on its first fetch alone, of the
  * tag the subscription names, and fetches every later publication by a
@@ -177,6 +184,12 @@ static struct tree_operation sealed_ops[SEG_OPS];
 static struct tree_publication fetched, sealed;
 static char fetched_manifest[2], sealed_manifest[2];
 static int fetches;
+/* The registry holds nothing at the tag: the tree has not published. */
+#ifdef TREE_SYNC_UNPUBLISHED_ONLY
+#define UNPUBLISHED	true
+#else
+#define UNPUBLISHED	false
+#endif
 static bool sel_match[NOPS], sel_fail[NOPS];
 /*
  * The history roots the record holds at the cursor and at any other seq,
@@ -309,6 +322,32 @@ void *xcalloc(size_t nmemb, size_t size)
 }
 
 /*
+ * The first byte of the name of this node's attestation key, which the
+ * hex_encode() below copies, so that it is the one byte of a node's name.
+ */
+static char this_node;
+
+int tpm_open(struct tpm **out)
+{
+	__CPROVER_assert(fetched.node[0],
+			 "the TPM is asked about a publication for a node alone");
+	*out = NULL;
+	return fail_here() ? -EIO : 0;
+}
+
+int tpm_ak_name(struct tpm *t, __u8 name[TPM_NAME_LEN])
+{
+	for (int i = 1; i < TPM_NAME_LEN; i++)
+		name[i] = 0;
+	name[0] = (__u8)this_node;
+	return fail_here() ? -EIO : 0;
+}
+
+void tpm_close(struct tpm *t)
+{
+}
+
+/*
  * The record of the trees the node left, which every sync holds the
  * fetched publication against: it refuses it, or not.
  */
@@ -430,7 +469,7 @@ int bpm_tree_fetch_publication(struct bpm_oci_client *c,
 {
 	__CPROVER_assert(!fetches++ && !strcmp(reference, "r"),
 			 "sync checks a signature only on the first fetch, of the tag");
-	return serve(0, pub, manifest_digest, fail_here());
+	return serve(UNPUBLISHED ? -1 : 0, pub, manifest_digest, fail_here());
 }
 
 /*
@@ -1421,6 +1460,13 @@ static bool join_find(void)
 	return within(fetched.base_seq, 0);
 }
 
+/* tree_node_check() of the publication at the tag. */
+static bool for_this_node(void)
+{
+	return fetched.node[0] ? fetched.node[0] == this_node :
+				 !subscription.node_bound;
+}
+
 static bool run(void)
 {
 	const struct tree_publication *walk[NSEG + 1];
@@ -1449,6 +1495,7 @@ static bool run(void)
 	if (!checked() ||
 	    (subscription.tree_id[0] &&
 	     subscription.tree_id[0] != fetched.tree_id[0]) ||
+	    !for_this_node() ||
 	    follows_pub(&fetched, fetched_manifest, have ? &st : NULL) < 0 ||
 	    left_refuses || (!have_state && !join_find()))
 		return false;
@@ -1527,6 +1574,7 @@ static void any_one(struct tree_publication *out, int first, char *manifest)
 	pub.n_accepts = accepts;
 	for (int i = 0; i < ACCEPTS_MAX; i++)
 		any_name(pub.accepts[i], false);
+	any_name(pub.node, true);
 	any_name(pub.parent_manifest_digest, true);
 	any_name(pub.segment_manifest_digest, true);
 	/* hex_decode() reads the first 32 bytes of a root verbatim. */
@@ -1637,7 +1685,8 @@ static void any_replay_root(void)
 void harness(void)
 {
 	__u32 first_failure;
-	bool accepted, refuses;
+	bool accepted, refuses, bound;
+	char node;
 	int ret;
 
 	fail_at = first_failure;
@@ -1651,7 +1700,14 @@ void harness(void)
 	any_publication();
 	any_replay_root();
 	any_name(subscription.tree_id, true);
+	subscription.node_bound = bound;
+	__CPROVER_assume(node);
+	this_node = node;
+#ifdef TREE_SYNC_UNPUBLISHED_ONLY
+	accepted = !have_state;
+#else
 	accepted = run();
+#endif
 	ret = cmd_bpm_tree_sync(&subscription, false, NULL);
 	__CPROVER_assert(failed || n_got == n_want,
 			 "all of them when nothing fails");

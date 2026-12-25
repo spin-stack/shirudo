@@ -90,6 +90,7 @@ static void forgotten(const struct upatch *u)
 			 !u->nr_decoders &&
 			 !u->signed_policy_map_idx &&
 			 !u->signed_socket_policy_map_idx &&
+			 !u->signed_slot_map_idx &&
 			 !u->signed_jar_len,
 			 "no length, count or map without a section");
 }
@@ -120,6 +121,8 @@ void harness(void)
 		forgotten(&u);
 		return;
 	}
+	__CPROVER_assert(!u.refused_policy_labels_version,
+			 "a refused version only with nothing kept");
 	dir_off = get_le32(&tr->dir_off);
 	nr = get_le32(&tr->nr_sections);
 	__CPROVER_assert(get_le32(&tr->magic) == UPATCH_SIGNED_TRAILER_MAGIC &&

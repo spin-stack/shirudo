@@ -5,7 +5,8 @@
  * The signed attach metadata of a .upatch, for metadata of LEN bytes, each
  * length proofs.list names, with as many programs as it has room for:
  * prog_specs_parse() reads nothing outside it, gives every program a known
- * role and kind with terminated names, every uprobe an absolute path and
+ * role and kind with terminated names, every fentry, fexit, lsm and
+ * tp_btf program a BTF name and no offset, every uprobe an absolute path and
  * rising offsets, every kprobe multi program terminated, strictly rising
  * names in its buffer, every usdt program a spec for each site, every XDP
  * and tcx program known device classes, and frees all it took on refusal,
@@ -110,14 +111,20 @@ static void attach_valid(const struct prog_spec *s)
 {
 	__CPROVER_assert(!s->map[0], "no map");
 	__CPROVER_assert(s->kind <= UPATCH_ATTACH_USDT ||
-			 s->kind == UPATCH_ATTACH_TCX_INGRESS ||
-			 s->kind == UPATCH_ATTACH_TCX_EGRESS, "a known attach kind");
+			 (s->kind >= UPATCH_ATTACH_TCX_INGRESS &&
+			  s->kind <= UPATCH_ATTACH_TP_BTF), "a known attach kind");
 	if (kind_on_device(s->kind))
 		__CPROVER_assert(s->device_classes &&
 				 !(s->device_classes & ~(__u32)UPATCH_XDP_ALL),
 				 "known device classes");
 	if (kind_is_kprobe_multi(s->kind))
 		kprobe_multi_valid(s);
+	if (kind_has_btf_target(s->kind)) {
+		__CPROVER_assert(!s->offset, "no offset for a BTF name");
+		__CPROVER_assert(s->target[0] || s->kind == UPATCH_ATTACH_FMOD_RET,
+				 "a BTF name, which fmod_ret alone may lack");
+		return;
+	}
 	if (!needs_target(s->kind)) {
 		__CPROVER_assert(!s->target[0] && !s->offset,
 				 "no target or offset");

@@ -309,7 +309,7 @@ without the protection.
 
        A12
      - The operator host is trusted: the signing key, clang/LLVM,
-       libbpf, ``veritysetup`` and ``mkfs.ext4``.
+       libbpf, ``veritysetup``, ``mkfs.ext4`` and ``debugfs``.
      - They produce every signature and every image.
      - No.
    * - .. _tm-a13:
@@ -406,13 +406,23 @@ Assets
      - Frozen against ``bpf()`` writes; only the seal's programs set a
        mark (:ref:`T3 <tm-t3>`).
    * - Task policy bits
-     - ``shirudo_task_policy`` task storage, pinned as ``task_policy``
+     - Task storage per policy slot in ``shirudo_task_slots``, pinned as
+       ``task_policy_<slot>``
      - Frozen against userspace writes; exec hooks OR protected inode
-       values and commit only after a successful exec.
+       values and commit only after a successful exec. A load binds its
+       signer's slot alone, so no signer's program writes another's
+       task bits.
    * - Socket policy bits
-     - ``shirudo_sock_policy`` socket storage, pinned as ``socket_policy``
+     - Socket storage per policy slot in ``shirudo_sock_slots``, pinned
+       as ``socket_policy_<slot>``
      - Frozen against userspace writes; socket creation snapshots task
        bits and accepted sockets inherit the listener's value.
+   * - Policy slot numbers
+     - A one-element array per policy slot, pinned as
+       ``policy_slot_<slot>``
+     - Written by ``init``, frozen and created with
+       ``BPF_F_RDONLY_PROG``, so neither userspace nor a BPF program can
+       change the slot a policy-label upatch reads its file labels in.
    * - Device records and expected roots
      - ``shirudo_devices`` (frozen) and ``shirudo_roots`` (not frozen,
        written by authorized tasks for their own config mapping)
@@ -539,9 +549,10 @@ image (:ref:`T3 <tm-t3>`). Direct exec of the image's ELF loader grants
 none.
 
 The operator TCB is the operator host, the signing key, clang/LLVM,
-libbpf, ``veritysetup`` and ``mkfs.ext4`` (:ref:`A12 <tm-a12>`). The
-verifier is a separate party: it trusts the TPM's signatures and the
-values it pinned, and no value the target reports about itself.
+libbpf, ``veritysetup``, ``mkfs.ext4`` and ``debugfs``
+(:ref:`A12 <tm-a12>`). The verifier is a separate party: it trusts the
+TPM's signatures and the values it pinned, and no value the target
+reports about itself.
 
 Outside both are the OCI registries, the network, the collectors, their
 TLS certificates, and whatever remote access an administrator uses. A
@@ -631,13 +642,21 @@ ADV-F, holder of a compromised or revoked signing key
    opening a map by id (T13), so it can attach programs that write
    shirudo's maps: the maps are frozen against ``bpf()`` writes, not
    against programs. A upatch does what its author wrote, disabling
-   enforcement included. Keys it vouched for stay admitted where a
-   config lists them (:ref:`U13 <tm-u13>`). The tree publication a sync
-   starts from, at the tag, requires a non-revoked member of the active
-   config's BPF signer set; the segments it names by digest are taken on
-   that signature, whichever key signed them. A key that signs configs
-   (:ref:`A7 <tm-a7>`) chooses repositories, vouched signers and
-   revocations.
+   enforcement included, but for the label kfuncs, which
+   ``lsm/bpf_prog_load`` refuses in every program it loads (T3). Keys it
+   vouched for stay admitted where a config lists them (:ref:`U13
+   <tm-u13>`). The tree publication a sync starts from, at the tag,
+   requires a non-revoked member of the active config's BPF signer set;
+   the segments it names by digest are taken on that signature,
+   whichever key signed them. A ``.scope`` file beside a vouched key in
+   the config image narrows what shirudo's own commands take from it: the
+   upatch names of its loads and unload directives, upatches with policy
+   labels only with the policy slot it names, and vouches and the tree
+   publication at the tag only when the scope grants them. The kernel
+   does not know scopes, so a root that holds a scoped key's private
+   half loads any loader the key signed with ``BPF_PROG_LOAD`` itself. A
+   key that signs configs (:ref:`A7 <tm-a7>`) chooses repositories,
+   vouched signers, their scopes and revocations.
 
 .. _tm-adv-g:
 
@@ -966,22 +985,43 @@ said: root takes a file system uid that cannot read the inode with
 xattr change needs, so the read fails where the removal would pass
 (``t6111``).
 
-Executables may carry ``security.bpf.shirudo.policy``, an 8-byte
-target-native ``__u64`` bitset. During exec, the seal ORs the value from
-the original file and each interpreter into ``shirudo_task_policy``. Only
+Executables may carry ``security.bpf.shirudo.policy``, an array of
+target-native ``__u64`` bitsets, one per policy slot. During exec, the
+seal ORs each slot's value from the original file and each interpreter
+into that slot's task storage. A upatch binds its signer's slot alone,
+and the seal's record of which slots a task holds is bound to no
+upatch: a signer's program can clear or set its own task and socket
+bits, never another signer's. It can read them, through
+``bpf_probe_read_kernel``. Only
 ``ENODATA`` or ``EOPNOTSUPP`` means no policy; malformed or unreadable
 values refuse exec.
 The candidate starts with the task's committed bits, so successful exec
 accumulates policy bits and an unlabeled exec preserves the existing
 value. Failed exec preserves the previous value, and children inherit
-the committed value. The xattr remains on the inode, and only a task
-with runtime authority may set, update or remove it (``SealLabel``).
+the committed value. The xattr remains on the inode, and through the
+xattr calls only a task with runtime authority may set, update or
+remove it (``SealLabel``). ``bpf_set_dentry_xattr()``,
+``bpf_remove_dentry_xattr()`` and ``bpf_inode_init_xattr()`` write
+``security.bpf.*`` xattrs past those hooks, so a upatch that called them
+could set or clear another signer's slot of a file's label or the
+seal's own label. Only the seal calls them, and it loads before the
+admission gates attach. ``lsm/bpf_prog_load`` then reads the
+instructions of every program before the verifier does, a signed
+loader's own loads included, and refuses one that calls any of them
+(``LoadLabelKfunc``, ``t3128``). A loader cannot route around it: the
+hook sees what the kernel is about to load, not what the signed data
+says the loader will load.
 
 A signed upatch with an ``SHPL`` path-to-policy section opts into the
-shared task and socket policy maps. The builder requires compatible map
-declarations, and the target supplies both pinned map FDs to the
-generated loader. After the load, shirudo ORs each entry's bit into the
-policy xattr of its path. A path whose last component is a pattern
+task and socket policy maps of its signer's policy slot, which the
+config image's scope of that key names (:ref:`signer-scope`). A scoped
+key without a slot cannot load one. The builder requires compatible map
+declarations, and the target supplies the pinned task and socket
+storage of that slot and the read-only map of its number to the
+generated loader. A program reads its slot of a file's label from that
+number with ``policy.h``'s reader, so it never takes another signer's
+bits for its own. After the load, shirudo ORs each entry's bit
+into that slot of the policy xattr of its path. A path whose last component is a pattern
 labels the regular files of its directory that match, and no symbolic
 link among them: root, who owns the directory, could otherwise point a
 matching name at a file the signed pattern does not name. It reads the
@@ -991,8 +1031,9 @@ so a task that writes the artifact during the load cannot have shirudo
 set a label the signature does not cover. The upatch's signed BPF
 programs can inspect task and socket policy values at any supported LSM
 hook. Authors are expected to read these values; the verifier does not
-prevent signed programs from changing them. upatches without ``SHPL``
-receive no binding to these maps.
+prevent signed programs from changing them, in their own slot. Two keys
+the config image gives one slot share it and can clear each other's
+bits. upatches without ``SHPL`` receive no binding to these maps.
 
 A labeled directory takes new entries, by create, mkdir, symlink,
 mknod, hard link or rename, only from authorized tasks (``SealEntry``):
@@ -1175,10 +1216,10 @@ environment or an option points elsewhere (:ref:`U3 <tm-u3>`).
    ``SealCopyUp``, ``KeyringWrite``, ``SealPtrace``, ``SealPerf``,
    ``SealSignal``, ``SealCoreDump``, ``SealUprobe``, ``SealRlimit``,
    ``ExecTraced``, ``ExecShared``, ``XattrHandle``,
-   ``ExeIdentity``
-:Tests: ``t6001``, ``t6006``, ``t6007``, ``t6110``, ``t6111``,
-   ``t6112``, ``t6113``, ``t6114``, ``t6115``, ``t6118``, ``t6123``,
-   ``t6124``, ``t6127``, ``t6129``, ``t6131``, ``t6133``, ``t6134``,
+   ``ExeIdentity``, ``LoadLabelKfunc``
+:Tests: ``t3128``, ``t6001``, ``t6006``, ``t6007``, ``t6110``,
+   ``t6111``, ``t6112``, ``t6113``, ``t6114``, ``t6115``, ``t6118``,
+   ``t6123``, ``t6124``, ``t6127``, ``t6129``, ``t6131``, ``t6133``, ``t6134``,
    ``t6135``, ``t6136``, ``t6137``, ``t6144``, ``t6145``, ``t6146``,
    ``t6149``, ``t6150``, ``t6152``, ``t6153``, ``t6156``, ``t7114``
 :Residual: :ref:`R2 <tm-r2>`, :ref:`R19 <tm-r19>`, :ref:`R22 <tm-r22>`
@@ -1241,7 +1282,11 @@ package removal and the delete of another tree are refused
 ``tree_bound``. A tree add of a payload another tree loaded is refused
 ``already_loaded``, and a load by hand or a ``bpm`` install over the
 archive of a upatch a tree loaded is refused ``tree_bound``: it would
-write the archive anew without the record.
+write the archive anew without the record. A leave of a tree takes
+its list from the archives and unloads only a upatch whose archive
+records that tree, and keeps one loaded by hand or by another tree with
+the same name and payload; the tree's artifact cache, which a mount
+can empty, names nothing there (``t7132``).
 
 The pins live in ``/run`` and the archive with its record on the state
 disk, from which boot restore loads the upatch again. A restore that
@@ -1325,8 +1370,8 @@ payload is (``PinXattr``).
 :Counters: ``PinXattr`` for a forged payload or config binding,
    ``SealXattr`` for a forged tree binding; none for a modified loader,
    which the kernel refuses first
-:Tests: ``t2002``, ``t3104``, ``t3125``, ``t6117``, ``t6138``, ``t7125``,
-   ``t7126``
+:Tests: ``t2002``, ``t3104``, ``t3125``, ``t6117``, ``t6138``, ``t7131``,
+   ``t7132``, ``t7134``
 :Proofs: ``upatch-header``, ``upatch-signed-sections``,
    ``upatch-signed-name``, ``upatch-name``, ``upatch-prog-specs``,
    ``upatch-prog-uprobes``, ``upatch-uprobe-targets``,
@@ -1569,6 +1614,14 @@ for one whose signed publication accepts it, so the service chooses
 among what the operator signed and no more (:ref:`R28 <tm-r28>`,
 :ref:`R29 <tm-r29>`).
 
+A publication can name the one node it is for, by the TPM name of that
+node's attestation key. The signature at the tag covers the name, and a
+sync compares it with the name its own TPM gives before it records or
+applies anything, so neither a registry nor a tree service can hand a
+node the tree of another. With ``node_bound = yes`` in
+``upatch-tree.conf`` a publication that names no node is refused too
+(:ref:`R1 <tm-r1>`).
+
 ``shirudo bpm tree sync`` fetches a signed tree publication at a tag and
 verifies it against the active config's non-revoked BPF signer set, the
 only signature of the tree it checks. Every member must also be present
@@ -1589,40 +1642,63 @@ to the node's history. A node that joined through a snapshot past a
 segment's base has no root there, and the check of the operations alone
 holds that segment: its base root and its operations fold to the root
 the node joined with only when they are the tree's. It takes a
-publication only under the manifest that
-``bpm tree append`` writes for its two layers, byte for byte, or, for a
-segment fetched by digest, for its document layer alone, so that the
-manifest digest it records and a successor names follows from the
-layers: a registry that serves them under a different manifest, which
-would leave a node with one digest refusing the other for good, is
-refused before the node records anything. A node behind the head the
-tag names walks back through the open segment and the sealed segments
-by digest, each held to the digest the publication after it names and
-naming the one before it, up to a limit of 65,536 operations, or
-1,048,576 for a node that has processed none. It checks no signature of
-a segment: the digests carry the signature at the tag down the chain,
-so the registry can serve no segment that the signed publication at the
-tag does not name. Each segment it passes must start before the one
-after it, which a segment without operations cannot, so the walk
+publication only under the manifest that ``bpm tree append`` writes for
+its two layers, byte for byte, or the one it wrote before the RFC 8785
+form, or, for a segment fetched by digest, for its document layer alone,
+so that the manifest digest it records and a successor names is one of
+two that follow from the layers: a registry that serves them under a
+different manifest, which would leave a node with one digest refusing
+the other for good, is refused before the node records anything. A node
+behind the head the tag names walks back through the open segment and
+the sealed segments by digest, each held to the digest the publication
+after it names and naming the one before it, up to a limit of 65,536
+operations, or 1,048,576 for a node that has processed none. It checks
+no signature of a segment: the digests carry the signature at the tag
+down the chain, so the registry can serve no segment that the signed
+publication at the tag does not name. Each segment it passes must start
+before the one after it, which a segment without operations cannot, so
+the walk
 fetches at most one segment per operation of that distance. A registry
 can neither splice another history in nor keep a node walking without
-end. A node that has
-processed no operation walks back to the newest segment that names a
-snapshot, joins through it and fetches no segment before it. The
-publications from the signed one to that segment name the
-snapshot's manifest by digest and its number of operations, and the
-node takes it only under the one canonical manifest, for the tree and
-``seq`` of that segment's base, with the base's ``history_root``
-and with every operation carrying the digest of its canonical form, so a
-registry can serve no other snapshot than the one the operator signed
-for. Nothing the node holds says that those operations are the ones in
-effect in the segments before it (:ref:`R30 <tm-r30>`). A delete applies
+end. Nothing at the tag, or a 404 for a layer the manifest there names,
+is a tree that has not published yet: a node that has processed none
+applies nothing and succeeds, which leaves it where a registry that
+withholds either would leave it anyway, and a node that has processed an
+operation fails the sync. A node that has processed no operation walks
+back to the newest segment that names a snapshot, joins through it and
+fetches no segment before it. The publications from the signed one to
+that segment name the snapshot's manifest by digest and its number of
+operations, and the node takes it only under the one canonical manifest,
+for the tree and ``seq`` of that segment's base, with the base's
+``history_root`` and with every operation carrying the digest of its
+canonical form, so a registry can serve no other snapshot than the one
+the operator signed for. Nothing the node holds says that those
+operations are the ones in effect in the segments before it (:ref:`R30
+<tm-r30>`). A delete applies
 the signed unload directive whose name equals the operation's id, to a
 upatch no tree loaded or one the archive of which records the node's
 tree ID (T4). An
 operation's ``fixes``, which the backend reads and the operation digest
 does not cover, the target's parser skips: a malformed one cannot make
 it refuse a publication.
+
+An operator takes a package another publisher pushed with ``shirudo bpm
+import``, on the operator host. It checks the publisher's index against
+the publisher's index certificate, the manifest and the package against
+the digests the index pins, and the package's ``cert.der`` and every
+upatch and unload directive in it against the publisher's signing
+certificate, and signs nothing until all of that holds. The upatches keep
+their payloads, so the target measures what the publisher built. What
+that code does is not checked: signed again, it runs under the
+operator's key like the operator's own, and the attach points of the
+import report, with the helpers and kfuncs its programs call, are for
+the operator to judge before the package is published. The import reads
+those calls from the programs as the signed data holds them, so a
+publisher's loader that rewrites a program before it loads it can call
+a helper the report does not list. Policy state is kept per signing
+key, not per publisher: the imports signed with one key share its
+policy slot, so each publisher needs a scoped key of its own, with a
+``policy`` line of its own, for its policy state to be its own.
 
 A merged tree is a signed tree like any other to the target: its
 operations are copies ``bpm tree merge`` makes of the operations of its
@@ -1657,16 +1733,18 @@ of the transport (:ref:`U3 <tm-u3>`).
    kernel verifies each loader (:ref:`T1 <tm-t1>`)
 :Refusal: the ``bpm`` command fails and installs no package
 :Counters: none
-:Tests: ``t7005``, ``t7008``, ``t7101``, ``t7102``, ``t7103``, ``t7104``,
-   ``t7105``, ``t7106``, ``t7107``, ``t7108``, ``t7111``, ``t7117``,
-   ``t7118``, ``t7119``, ``t7125``, ``t8005``
+:Tests: ``t7005``, ``t7008``, ``t7017``, ``t7018``, ``t7101``,
+   ``t7102``, ``t7103``, ``t7104``, ``t7105``, ``t7106``, ``t7107``,
+   ``t7108``, ``t7016``, ``t7111``, ``t7117``, ``t7118``, ``t7119``,
+   ``t7131``, ``t7135``, ``t8005``
 :Proofs: ``bpm-tar-header``, ``bpm-tar-octal``, ``bpm-archive-path``,
    ``bpm-oci-challenge``, ``bpm-oci-token``, ``bpm-oci-header``,
    ``bpm-oci-descriptor``, ``bpm-semver-model``, ``Shirudo.SemVer``,
    ``Shirudo.ArchivePath``, ``bpm-archive-path-model``,
    ``Shirudo.JsonString``, ``Shirudo.TreeSync``, ``bpm-tree-follows``,
    ``bpm-tree-sync-model``, ``bpm-tree-sync-application``,
-   ``bpm-tree-sync-pending``, ``bpm-tree-recovery-model``,
+   ``bpm-tree-sync-pending``, ``bpm-tree-sync-unpublished``,
+   ``bpm-tree-recovery-model``,
    ``bpm-tree-chain-signature``, ``bpm-tree-leave-model``,
    ``bpm-tree-leave-point``, ``bpm-tree-state-pending``,
    ``bpm-tree-state-replay``,
@@ -1988,7 +2066,10 @@ calls in kernel context, in the shirudo task that ``lsm/bpf_map``
 admits. Of the routes to a descriptor, ``bpf_sys_bpf()`` offers it only
 ``BPF_MAP_GET_FD_BY_ID``, and ``lsm/bpf`` refuses that command from
 kernel context (``ObjGet``). A upatch, an imported one included, opens
-no map by id, shirudo's policy maps among them.
+no map by id, shirudo's policy maps among them. It reaches every map
+whose descriptor the process holds, so while a loader runs, at a load
+and at boot restore, shirudo holds no map but the loader's own and the
+task, socket and slot maps of its signer's slot.
 
 For a upatch without the confidential mark the boundary is the command
 interface: root can run the runtime binary, ``shirudo upatch map``
@@ -2035,7 +2116,7 @@ that is restored and of a clone.
 :Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open``
 :Refusal: ``EACCES`` from ``bpf()`` and from opening a pin
 :Counters: ``ObjGet``, ``MapFdWrite``, ``MapWrite``, ``ProgRun``
-:Tests: ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
+:Tests: ``t5111``, ``t6107``, ``t6108``, ``t6109``, ``t6110``, ``t6161``
 :Residual: :ref:`R2 <tm-r2>`
 
 For the records of a confidential upatch and the chain of their
@@ -2095,6 +2176,11 @@ device it opens (:ref:`A1 <tm-a1>`, :ref:`A6 <tm-a6>`,
 different session key fails rather than enrolling a replacement.
 ``lsm/tpm_command`` refuses unauthorized extensions that reach the real
 driver; sessions do not prevent denial of service by dropping requests.
+
+``bpm tree sync`` compares the node a publication is for with the name of
+the attestation key (:ref:`R1 <tm-r1>`). The TPM's reply that names the
+key is an authenticated one, so a substituted device cannot give the name
+of another node's.
 
 .. rst-class:: facts
 
@@ -2349,47 +2435,59 @@ R1 Unload runs in userspace, and directives are reusable
    signed, so root cannot aim it at another upatch. A directive is bound
    neither to the signer of the load nor to a tree. For a upatch no tree
    loaded, root can apply any directive ever published, at any time, and
-   any key in the ``.bpf`` keyring that signed a directive with the right
-   name and payload digest, both visible in ``shirudo status`` and the
-   eventlog, unloads it. A upatch a tree loaded is unloaded by a
-   directive only as a delete of a tree with that tree's ID, applied by
-   the node's own tree sync (:ref:`T4 <tm-t4>`), so root chooses only the
-   moment of those deletes, as of every operation a registry withholds
-   (:ref:`R8 <tm-r8>`).
-   It cannot have one count as applied while the upatch's archive stays,
-   nor bring the upatch back once one is: the delete reaches the archive
-   and the tree's state through directories that refuse a mount on the
-   way (:ref:`R22 <tm-r22>`), and the state drops the add in the write
-   that applies the delete. A signed config can unload without a
-   directive in two ways: a revocation purges what the revoked key
+   any key in the ``.bpf`` keyring that signed a directive with the
+   right name and payload digest, both visible in ``shirudo status`` and
+   the eventlog, unloads it, unless the config image gives that key a
+   scope that leaves out the name (``t2104``). A upatch a tree loaded is
+   unloaded by a directive only as a delete of a tree with that tree's
+   ID, applied by the node's own tree sync (:ref:`T4 <tm-t4>`), so root
+   chooses only the moment of those deletes, as of every operation a
+   registry withholds (:ref:`R8 <tm-r8>`). It cannot have one count as
+   applied while the upatch's archive stays, nor bring the upatch back
+   once one is: the delete reaches the archive and the tree's state
+   through directories that refuse a mount on the way (:ref:`R22
+   <tm-r22>`), and the state drops the add in the write that applies the
+   delete. A signed config can unload without a directive in two ways: a
+   revocation purges what the revoked key
    signed, and a config whose ``upatch-tree.conf`` names another tree by
    ``tree_id`` makes the target leave its tree, which unloads what that
    tree loaded (``t7118``). Two reboots take it off without either: one
    onto a state disk root changed (:ref:`R19 <tm-r19>`), and one onto a
    uprobe target root replaced, which leaves it out until the build is
    back and the tree's next sync loads it again (:ref:`R21 <tm-r21>`).
-   The tree ID is all that tells two trees apart, and it is one
-   setting for the whole installation (``upatch-tree.conf``). A tree
-   and a copy forked from it under the same ID share their history up
-   to the fork, and a sync accepts the publications of either until the
-   node has processed an operation of one past the fork that the other
-   does not hold (:ref:`T7 <tm-t7>`). This holds in both directions: root
-   on the source can serve it the clone's publication, and root on the
-   clone the source's. The tenant can bring it about. A control plane
-   that gives a clone the upatch policies of its own size publishes the
-   clone's deletes right after the operations it replays, under the
-   source's ID; root on the source serves that publication from a
-   registry of its own and drops what the clone left out. The window
-   stays open until each side processes an operation of its own past
-   the fork, which for a source happens only when its policies change,
-   and every node made from a shared snapshot or prebuild shares it.
-   Neither the node nor shirudo can tell a copy of a disk from its
-   source: both hold the same sealed state. Closing it takes a tree ID
-   for each node that root cannot change and a signed rebind for a
-   clone, `spin-stack/shirudo#79
-   <https://github.com/spin-stack/shirudo/issues/79>`__. Detection:
-   every application is an unload event in the register, with the
-   reason ``key_revoke`` or ``tree_leave`` when no directive was
+   A clone of a node and its source hold the same sealed state and
+   follow the same tree ID, which is one setting for the whole
+   installation (``upatch-tree.conf``), so the state does not tell the
+   two apart. The attestation key does: a publication that names a node
+   in ``node`` is refused by every other node, in a sync, a join and
+   the check before a leave, before any of it is applied (``t7018``).
+   For such publications the exposure is closed in both directions, on
+   the source and on the clone, whatever registry or tree service root
+   points the node at and whatever the config says: the operator's
+   signature covers the name, and the TPM reply the node compares it
+   with is authenticated (:ref:`T14 <tm-t14>`). What remains:
+
+   - A publication without ``node`` is taken by a node whose config does
+     not say ``node_bound = yes``. For a tree and a copy forked from it
+     under the same ID, a sync then accepts the publications of either
+     until the node has processed an operation of one past the fork that
+     the other does not hold (:ref:`T7 <tm-t7>`). Root on the source can
+     serve it the clone's publication, and drop what the clone left out,
+     and root on the clone the source's.
+   - With ``node_bound = yes`` every publication signed without
+     ``node`` is refused, those from before the tree named a node
+     included. Root can activate an older signed config that lacks the
+     key (:ref:`R14 <tm-r14>`), which exposes the node to those
+     publications again and to none that names another node.
+   - A clone made with its source's TPM state, a copied virtual TPM, has
+     the source's attestation key. Nothing on the node tells the two
+     apart, and each takes the other's publications.
+   - Root can still withhold: it can keep a node from the publication
+     meant for it, which leaves the node on what it has loaded
+     (:ref:`R8 <tm-r8>`).
+
+   Detection: every application is an unload event in the register, with
+   the reason ``key_revoke`` or ``tree_leave`` when no directive was
    applied, a leave adds a ``tree_leave`` event, and every tree
    operation applied a ``tree_op`` event with its sequence number and
    digest. Mitigation: :ref:`D5 <tm-d5>`.
@@ -2637,14 +2735,25 @@ R13 Revocation reaches a target only through a config
    measures a ``key_revoke`` event and then purges the key's upatches,
    each with an unload event. If that extension fails, the key stays
    unlinked, the revocation is unmeasured and the purge does not run.
-   The archive scan checks each signer under the register lock. An
-   archive that does not parse, is filed under another name than it
-   signs or carries no signer cannot be purged by key, so an activation
-   with revocation records checks every archive first, before it extends
-   the config PCR and again before it unlinks the first key, and refuses
-   without changing anything while one is there. An error that the check
-   could not foresee still fails the purge part-way, and the activation
-   stays pending. A boot activation does not make that check: it enrolls
+   The archive scan checks each signer under the register lock. The
+   scan lists, reads and removes the archives through the archive
+   directory opened below the state root, each lookup on its parent's
+   mount (R22), so a mount over the directory or an archive fails the
+   check with ``EXDEV`` before anything changes (``t5104``). A state
+   root that does not resolve fails it too, where the scan would
+   otherwise find no archive to purge. The purge detaches what runs
+   under a name only when it is the payload of the archive whose signer
+   it checked. The check first undoes the pins a stopped load left, as
+   every upatch command does, so pins of another payload fail the purge
+   only when they appear after it, with nothing changed; a Java jar that
+   is missing or another leaves the archive to go alone. The jar is read
+   by path (R22). An archive that does not parse, is filed under another
+   name than it signs or carries no signer cannot be purged by key, so
+   an activation with revocation records checks every archive first,
+   before it extends the config PCR and again before it unlinks the
+   first key, and refuses without changing anything while one is there.
+   An error that the check could not foresee still fails the purge
+   part-way, and the activation stays pending. A boot activation does not make that check: it enrolls
    no revoked key, so nothing such a key signed passes the signature
    check of a restore, and an archive the purge cannot attribute is left
    for the restore to ignore as long as nothing runs under its name. A
@@ -2668,7 +2777,9 @@ R14 Configs roll back
    tree by ``tree_id`` takes the target back to that tree: the target
    leaves the one it follows, unloads what it loaded and joins the older
    one again, at no publication older than the one it left that tree
-   at while that tree is among the 64 it left last. The selection journal under
+   at while that tree is among the 64 it left last. An older config
+   without ``node_bound`` lets the target take publications that name no
+   node again (:ref:`R1 <tm-r1>`). The selection journal under
    ``/var/lib/shirudo/config-update`` is not authenticated, so a change
    to it between boots selects any config in the cache under
    ``/var/lib/shirudo/images``, its trusted set included. The config
@@ -2817,7 +2928,7 @@ R21 upatches can be neutralized by changing their targets
    debugfs cases are readings of the kernel source and are not tested;
    ``t5108`` replaces a probed binary, ``t3122`` reads the condition,
    ``t5109`` reboots with one probed binary gone and another replaced by
-   another build, and ``t7126`` reboots a tree's upatch onto another
+   another build, and ``t7134`` reboots a tree's upatch onto another
    build and has the tree's sync load it again.
 
    XDP coverage is reconciled, not continuous. A device added after load
@@ -2920,17 +3031,28 @@ R22 Labeled inodes are interchangeable
    (T4) is looked up the same way: a load writes the archive and its
    tree record, an unload reads and removes the archive and the held
    archive, boot restore holds an archive and marks a held one, and
-   ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json`` and
-   loads a held archive again, each relative to directories opened below
-   the verified state root that reject a mount crossing. A mount over
+   ``bpm tree sync`` reads and writes ``bpm/upatch-tree/state.json``
+   and ``pending.json``, appends to ``tree-eventlog`` and ``outcomes``,
+   reads ``bpm/tree-leaving.json``, and the ``pending.json`` and
+   ``tree-eventlog`` its recovery of a stopped operation reads, lists
+   the archives that record the tree a leave takes away, and
+   loads a held archive again, each
+   relative to directories opened below the verified state root that
+   reject a mount crossing. A mount over
    the archive directory, over a file in it or over the held archive
    then fails the lookup with ``EXDEV``, and an entry counts as gone
-   only when the sealed directory holds none of its name (``t7126``).
+   only when the sealed directory holds none of its name (``t7132``,
+   ``t7133``, ``t7134``).
    Some reads of the archive directory still go by path: boot restore's
    scan of the archives, ``shirudo upatch list``, the archive count in
-   ``status``, a revocation purge and a Java agent's jar, and of the
-   tree's files ``pending.json``, ``tree-eventlog``, ``outcomes``, the
-   status files and the artifact cache.
+   ``status`` and a Java agent's jar, and of the
+   tree's files ``outcomes``, the status files and the artifact cache.
+   The boot eventlog is read below the verified state root as well
+   wherever its records are replayed or searched, the recovery's
+   fallback included: a labeled file bound over it fails the read with
+   ``EXDEV``, and an operation is not taken for one this boot never
+   measured (``t7133``). ``status`` still reads it by path for display,
+   and its size check and the appends still name it by path.
 
 .. _tm-r23:
 
@@ -3083,10 +3205,13 @@ R28 A tree service is trusted with the choice of a tree
    set as any tree is, the tree ID it names is held against the
    publication, and a target that follows a tree leaves it only for a
    tree whose signed publication lists that tree in ``accepts``
-   (``t7119``). A leave records the tree it joins as the target's tree
-   before it applies anything of it, so a join that stops or fails
-   leaves no target without a tree for the service to place anywhere,
-   and none on an older generation than the leave checked. Within
+   (``t7119``). A target refuses a tree published for another target,
+   and with ``node_bound = yes`` one published for none, so the service
+   cannot give a clone a tree bound to its source (:ref:`R1 <tm-r1>`). A
+   leave records the tree it joins as the target's tree before it
+   applies anything of it, so a join that stops or fails leaves no
+   target without a tree for the service to place anywhere, and none on
+   an older generation than the leave checked. Within
    that, the service decides. A target that follows
    no tree yet takes whichever signed tree it names, an old or an empty
    one included. Between trees that accept each other it can move a
@@ -3133,16 +3258,8 @@ R29 Tree sync takes an answer from the network with runtime authority
    the answer the sync keeps the repository and the reference, in
    ``state.json``, after it has fetched and verified the tree there.
    The tree ID a target records is the one of the signed publication.
-   A leave that finds a damaged artifact in its cache reads the tree
-   again at the recorded repository, even after the config has stopped
-   naming the service that gave it, and presents the registry
-   credentials there as a sync does (:ref:`R28 <tm-r28>`). What it takes
-   from that registry is held to the recorded tree ID, to the signer set
-   and, for each artifact, to the digest in the name of its cached file,
-   as :doc:`/reference/formats/upatch-tree` describes for a leave.
    Detection: the ``assignment_`` phases of a failed sync in the
-   journal, and the warning of a leave that reads its tree again,
-   which names the repository.
+   journal.
 
 .. _tm-r30:
 

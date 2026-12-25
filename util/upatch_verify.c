@@ -37,9 +37,15 @@
 #include "upatch_verify.h"
 #include "xdp.h"
 
+/*
+ * A check that could not run is not an archive gone stale: no memory or
+ * descriptors, or a mount over the archives, which a caller then refuses
+ * rather than takes for no archive at all.
+ */
 static int stale_unless_resources(int err)
 {
-	return err == -ENOMEM || err == -EMFILE || err == -ENFILE ? err : -ESTALE;
+	return err == -ENOMEM || err == -EMFILE || err == -ENFILE ||
+	       err == -EXDEV ? err : -ESTALE;
 }
 
 int upatch_payload_digest(const struct upatch *u,
@@ -104,7 +110,7 @@ static int java_signature_verify(const struct upatch *u)
 	set = xcalloc(1, sizeof(*set));
 	if (!set)
 		return -ENOMEM;
-	ret = keys_load(RUNTIME_DIR "/keys", KEYS_REVOKED_DIR, true, set);
+	ret = keys_load_enforced(true, set);
 	if (!ret && !set->n)
 		ret = -EKEYREJECTED;
 	if (!ret)
@@ -131,6 +137,56 @@ int java_upatch_verify(const struct upatch *u)
 	if (memneq_explicit(digest, u->hdr.payload_sha256, sizeof(digest)))
 		return -EBADMSG;
 	return java_signature_verify(u);
+}
+
+/* The bytes the signature covers, loader and data, in one buffer. */
+static int signed_bytes(const struct upatch *u, __u8 **out, size_t *len)
+{
+	size_t loader_len = u->hdr.loader_insns_len;
+
+	*len = size_add(loader_len, u->hdr.data_len);
+	*out = xmalloc(*len);
+	if (!*out)
+		return -ENOMEM;
+	memcpy(*out, upatch_loader(u), loader_len);
+	memcpy(*out + loader_len, upatch_data(u), u->hdr.data_len);
+	return 0;
+}
+
+int upatch_signer_scope(const struct upatch *u, const char *name,
+			__u8 signer[32], int *slot)
+{
+	const struct trusted_cert *member;
+	struct trusted_set *set;
+	__u8 *bytes = NULL;
+	size_t len = 0;
+	int ret;
+
+	*slot = -ENOENT;
+	set = xcalloc(1, sizeof(*set));
+	if (!set)
+		return -ENOMEM;
+	ret = keys_load_enforced(true, set);
+	if (ret)
+		goto out;
+	if (!keys_set_scoped(set)) {
+		*slot = 0;
+		goto out;
+	}
+	ret = signed_bytes(u, &bytes, &len);
+	if (!ret)
+		ret = keys_verify_signature(set, bytes, len,
+					    upatch_signature(u),
+					    u->hdr.signature_len, signer);
+	member = ret ? NULL : keys_member(set, signer);
+	if (!ret && !keys_may_sign_name(member, name))
+		ret = -EACCES;
+	if (!ret)
+		*slot = keys_policy_slot(member);
+	xfree(bytes, len);
+out:
+	xfree(set, sizeof(*set));
+	return ret;
 }
 
 int upatch_verify_fd(int fd, const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
@@ -660,6 +716,20 @@ static int note_uncovered_binary(const char *path, const char *why, void *ctx)
 				      w->c->uncovered_binary_ctx);
 }
 
+/* The slot a load of u labels in, from the scope of its signer now. */
+static int labels_slot(const struct upatch *u, const char *name, __u32 *slot)
+{
+	__u8 signer[32];
+	int ret, signer_slot;
+
+	ret = upatch_signer_scope(u, name, signer, &signer_slot);
+	if (!ret && signer_slot < 0)
+		ret = -EACCES;
+	if (!ret)
+		*slot = (__u32)signer_slot;
+	return ret;
+}
+
 /* The files u probes and labels, against what its load recorded. */
 static int check_binaries(struct checks_walk *w, const char *name,
 			  const struct upatch *u, const struct prog_spec *specs)
@@ -685,8 +755,12 @@ static int check_binaries(struct checks_walk *w, const char *name,
 		files.nr_probed = (size_t)ret;
 		files.labels = upatch_signed_policy_labels(u,
 							   &files.labels_len);
-		ret = upatch_files_each_uncovered(&files, note_uncovered_binary,
-						  w);
+		ret = files.labels ? labels_slot(u, name, &files.policy_slot) :
+				     0;
+		if (!ret)
+			ret = upatch_files_each_uncovered(&files,
+							  note_uncovered_binary,
+							  w);
 	}
 	xfree(probed, size_mul(files.nr_progs, sizeof(*probed)));
 	note_err(&w->c->binary_coverage_err, ret);

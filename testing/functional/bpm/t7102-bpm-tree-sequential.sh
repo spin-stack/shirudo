@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# t7102 -- re-sync the publication t7101 applied, then follow the tree to
-# the next generation and apply only the operation it appends.
+# t7102 -- re-sync the publication t7101 applied, fail where the registry
+# holds nothing at the tag, then follow the tree to the next generation and
+# apply only the operation it appends.
 
 cd "$(dirname "$0")/../.."
 . ./integration-lib.sh
@@ -57,6 +58,23 @@ test_expect_success 'a re-sync of the applied publication changes nothing' '
 	[ ! -e "$SKIP_PIN" ] &&
 	! grep -q "/v2/shirudo/tree-" "$WORK/requests.log"
 '
+
+# Here and not in the test: a test runs in a subshell, which would lose the
+# PID of a registry it starts, and the registry would hold the port for every
+# test after this one.
+tree_registry_stop
+mkdir "$WORK/empty"
+tree_registry_start "$WORK/empty" "$WORK/empty"
+
+test_expect_success 'nothing at the tag fails the sync of a node that has processed operations' '
+	! tree_sync "$WORK/gone.json" &&
+	[ "$(tree_state_field last_seq)" = 2 ]
+'
+
+tree_registry_stop
+# The first start's ready file would have the second wait for nothing.
+rm -f "$WORK/ready"
+tree_registry_start "$REGISTRY" "$WORK"
 
 test_expect_success 'the next generation applies only its appended operation' '
 	tree_configure updated &&

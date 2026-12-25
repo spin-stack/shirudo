@@ -64,6 +64,117 @@ static void prog_specs_refuse_another_header_count(void)
 	EXPECT_FALSE(specs);
 }
 
+/* Metadata of one program of kind, at a target shorter than its field. */
+static void one_attach(__u8 *buf, __u32 kind, const char *target,
+		       __u64 offset)
+{
+	struct upatch_prog_entry prog;
+
+	one_raw_tracepoint(buf, 0);
+	memcpy(&prog, buf + sizeof(struct upatch_prog_metadata), sizeof(prog));
+	prog.kind = cpu_to_le32(kind);
+	prog.offset = cpu_to_le64(offset);
+	memcpy(prog.target, target, strlen(target));
+	memcpy(buf + sizeof(struct upatch_prog_metadata), &prog, sizeof(prog));
+}
+
+static void btf_hooks_carry_their_name(void)
+{
+	static const __u32 kinds[] = {
+		UPATCH_ATTACH_FENTRY, UPATCH_ATTACH_FEXIT,
+		UPATCH_ATTACH_FMOD_RET, UPATCH_ATTACH_LSM,
+		UPATCH_ATTACH_TP_BTF,
+	};
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(kinds); i++) {
+		one_attach(buf, kinds[i], "do_nanosleep", 0);
+		ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+		EXPECT_UEQ(specs[0].kind, kinds[i]);
+		EXPECT_STREQ(specs[0].target, "do_nanosleep");
+		prog_specs_free(specs, 1);
+		specs = NULL;
+	}
+}
+
+static void btf_hooks_refuse_no_name_and_an_offset(void)
+{
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+
+	one_attach(buf, UPATCH_ATTACH_FENTRY, "", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, UPATCH_ATTACH_LSM, "file_open", 8);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "", 8);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, UPATCH_ATTACH_TP_BTF, "", 0);
+	memset(buf + sizeof(struct upatch_prog_metadata) +
+	       offsetof(struct upatch_prog_entry, target), 'a',
+	       UPATCH_ATTACH_TARGET_MAX);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	EXPECT_FALSE(specs);
+}
+
+/* An archived upatch is restored with the numbers it was signed with. */
+static void earlier_kind_numbers_still_parse(void)
+{
+	static const struct {
+		const char *target;
+		__u64 offset;
+		__u32 number, kind;
+	} earlier[] = {
+		{ "", UPATCH_XDP_VIRTUAL, 14, UPATCH_ATTACH_TCX_INGRESS },
+		{ "", UPATCH_XDP_VM, 15, UPATCH_ATTACH_TCX_EGRESS },
+		{ "do_nanosleep", 0, 16, UPATCH_ATTACH_FENTRY },
+		{ "do_nanosleep", 0, 17, UPATCH_ATTACH_FEXIT },
+		{ "file_open", 0, 18, UPATCH_ATTACH_LSM },
+		{ "sched_switch", 0, 19, UPATCH_ATTACH_TP_BTF },
+	};
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(earlier); i++) {
+		one_attach(buf, earlier[i].number, earlier[i].target, earlier[i].offset);
+		ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+		EXPECT_UEQ(specs[0].kind, earlier[i].kind);
+		EXPECT_STREQ(specs[0].target, earlier[i].target);
+		prog_specs_free(specs, 1);
+		specs = NULL;
+	}
+	/* A usdt entry without its record, and a number neither set has. */
+	one_attach(buf, UPATCH_ATTACH_USDT, "libc:setjmp", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, 14, "", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, 20, "do_nanosleep", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+}
+
+/* What a build that recorded no BTF name wrote still parses, as it did. */
+static void earlier_btf_hooks_name_none(void)
+{
+	struct prog_spec *specs = NULL;
+	__u8 buf[ONE_PROG_LEN];
+
+	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "", 0);
+	ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+	EXPECT_UEQ(specs[0].kind, UPATCH_ATTACH_FMOD_RET);
+	EXPECT_STREQ(specs[0].target, "");
+	prog_specs_free(specs, 1);
+	specs = NULL;
+	one_attach(buf, UPATCH_ATTACH_RAW_TRACEPOINT, "", 0);
+	ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
+	EXPECT_STREQ(specs[0].target, "");
+	prog_specs_free(specs, 1);
+	specs = NULL;
+	one_attach(buf, UPATCH_ATTACH_RAW_TRACEPOINT, "do_nanosleep", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+}
+
 #define KPROBE_BLOCK_LEN \
 	(sizeof(struct upatch_kprobe_targets) + \
 	 sizeof(struct upatch_kprobe_target))
@@ -1030,9 +1141,98 @@ static void configs_go_last_to_load_and_first_to_unload(void)
 	unit_tmpdir_leave(&tmp);
 }
 
+/* A BPF upatch with its name and the first bytes of policy labels. */
+struct labels_fixture {
+	struct upatch_header header;
+	__u8 signature[8];
+	__u8 insns[8];
+	char name[UPATCH_NAME_MAX];
+	__le32 labels[2];
+	struct upatch_signed_section dir[2];
+	struct upatch_signed_trailer trailer;
+};
+
+#define LABELS_DATA_OFF	offsetof(struct labels_fixture, name)
+
+static void labels_load(struct labels_fixture *f, __u32 magic, __u32 version)
+{
+	memset(f, 0, sizeof(*f));
+	f->header.magic = cpu_to_le64(UPATCH_MAGIC);
+	f->header.version = cpu_to_le32(UPATCH_VERSION);
+	f->header.type = cpu_to_le32(UPATCH_TYPE_SIGNED_BPF);
+	memcpy(f->header.name, "fix", sizeof("fix"));
+	f->header.signature_off =
+		cpu_to_le32(offsetof(struct labels_fixture, signature));
+	f->header.signature_len = cpu_to_le32(sizeof(f->signature));
+	f->header.loader_insns_off =
+		cpu_to_le32(offsetof(struct labels_fixture, insns));
+	f->header.loader_insns_len = cpu_to_le32(sizeof(f->insns));
+	f->header.data_off = cpu_to_le32(LABELS_DATA_OFF);
+	f->header.data_len = cpu_to_le32(sizeof(*f) - LABELS_DATA_OFF);
+	memcpy(f->name, "fix", sizeof("fix"));
+	f->labels[0] = cpu_to_le32(magic);
+	f->labels[1] = cpu_to_le32(version);
+	f->dir[0].tag = cpu_to_le32(UPATCH_SECTION_NAME);
+	f->dir[0].len = cpu_to_le32(sizeof(f->name));
+	f->dir[1].tag = cpu_to_le32(UPATCH_SECTION_POLICY_LABELS);
+	f->dir[1].off = cpu_to_le32(sizeof(f->name));
+	f->dir[1].len = cpu_to_le32(sizeof(f->labels));
+	f->trailer.magic = cpu_to_le32(UPATCH_SIGNED_TRAILER_MAGIC);
+	f->trailer.version = cpu_to_le32(UPATCH_SIGNED_VERSION);
+	f->trailer.dir_off =
+		cpu_to_le32(offsetof(struct labels_fixture, dir) -
+			    LABELS_DATA_OFF);
+	f->trailer.nr_sections = cpu_to_le32(2);
+}
+
+static void refused_labels_version(__u32 magic, __u32 version, __u32 want)
+{
+	struct labels_fixture f;
+	struct upatch u;
+
+	labels_load(&f, magic, version);
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_TRUE(!upatch_signed_name(&u));
+	EXPECT_EQ(upatch_refused_policy_labels_version(&u), want);
+	upatch_close(&u);
+}
+
+static void refused_labels_keep_only_their_version(void)
+{
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC, 1, 1);
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC, 3, 3);
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC,
+			       UPATCH_POLICY_LABELS_VERSION, 0);
+	refused_labels_version(UPATCH_POLICY_LABELS_MAGIC + 1, 1, 0);
+}
+
+static void attach_kinds_have_the_names_upatch_get_prints(void)
+{
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_RAW_TRACEPOINT),
+		     "raw_tracepoint");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_KPROBE_MULTI),
+		     "kprobe.multi");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_URETPROBE),
+		     "uretprobe");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_INGRESS),
+		     "tcx/ingress");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TCX_EGRESS),
+		     "tcx/egress");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_FENTRY), "fentry");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_FEXIT), "fexit");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_LSM), "lsm");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TP_BTF), "tp_btf");
+	EXPECT_STREQ(upatch_attach_kind_name(UPATCH_ATTACH_TP_BTF + 1),
+		     "unknown");
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(prog_specs_take_the_signed_counts),
 	UNIT_CASE(prog_specs_refuse_another_header_count),
+	UNIT_CASE(btf_hooks_carry_their_name),
+	UNIT_CASE(btf_hooks_refuse_no_name_and_an_offset),
+	UNIT_CASE(earlier_kind_numbers_still_parse),
+	UNIT_CASE(earlier_btf_hooks_name_none),
 	UNIT_CASE(kprobe_multi_names_are_parsed_in_order),
 	UNIT_CASE(kprobe_multi_refuses_a_malformed_list),
 	UNIT_CASE(kprobe_multi_block_is_exact),
@@ -1067,6 +1267,8 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(config_binding_names_a_upatch_and_a_pinned_map),
 	UNIT_CASE(config_section_names_its_own_map_and_no_program),
 	UNIT_CASE(configs_go_last_to_load_and_first_to_unload),
+	UNIT_CASE(refused_labels_keep_only_their_version),
+	UNIT_CASE(attach_kinds_have_the_names_upatch_get_prints),
 	{}
 };
 
