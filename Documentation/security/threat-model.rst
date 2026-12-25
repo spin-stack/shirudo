@@ -1081,8 +1081,10 @@ An authorized process is protected against being taken over:
   access ``mm_access()`` would otherwise grant ``CAP_PERFMON`` past that
   refusal (carried patch 0024, :ref:`A3 <tm-a3>`).
 - ``lsm/perf_event_alloc`` refuses a perf event bound to a marked task
-  (``SealPerf``). Events on all tasks of a CPU, and events opened on a
-  task before the exec that marks it, are not checked (:ref:`D9 <tm-d9>`).
+  (``SealPerf``), and one that samples user registers or the user stack
+  whatever its target (:ref:`T13 <tm-t13>`). Other events on all tasks
+  of a CPU, and those opened on a task before the exec that marks it,
+  are not refused (:ref:`D9 <tm-d9>`).
 - ``lsm/task_kill`` counts a signal to a marked task from a task
   without authority (``SealSignal``) and lets it through: root can stop
   a command (:ref:`R2 <tm-r2>`, :ref:`U17 <tm-u17>`), and the count
@@ -1462,24 +1464,25 @@ either system call (``Kexec``).
 
 The kernel that runs this boot has other ways in: ``/dev/mem``, MSRs,
 port I/O, PCI resources, debugfs writes and ACPI table overrides change
-it, an unsigned module joins it, and ``/proc/kcore`` reads it.
-``lsm/locked_down`` refuses what lockdown in integrity mode refuses, an
-unsigned module the kernel asks about included (:ref:`A4 <tm-a4>`), and
-``/proc/kcore`` with it, to every task, whatever the command line says,
-and counts each refusal on the integrity counter of its reason. A
-kernel that does not ask about an unsigned module, one without
-``CONFIG_MODULE_SIG``, fails the pre-flight check
+it, an unsigned module joins it, and ``/proc/kcore`` and the kernel
+debugger read it. ``lsm/locked_down`` refuses what lockdown in integrity
+mode refuses, an unsigned module the kernel asks about included
+(:ref:`A4 <tm-a4>`), and both reads with it, to every task, whatever the
+command line says, and counts each refusal on the integrity counter of
+its reason. A kernel that does not ask about an unsigned module, one
+without ``CONFIG_MODULE_SIG``, fails the pre-flight check
 ``module_signatures``.
 Hibernation is refused too, but a resume runs in the initrd before
 ``init``: ``lsm/file_open`` refuses the write of a ``HibernateLocation``
 EFI variable, which would have the next boot's initrd resume from a
 device root chose (``HibernateLocation``), and :ref:`A9 <tm-a9>` keeps
 the UKI from naming one. :doc:`integrity-counters` lists the counters.
-The same hook refuses two reasons integrity mode leaves open,
-``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``, to close the kernel-memory
-read that tracing gives root over a confidential upatch's maps, and lets
-a task with runtime authority through so shirudo's own probes still
-attach (:ref:`T13 <tm-t13>`); both count on ``Other``.
+The same hook refuses three reasons integrity mode leaves open,
+``LOCKDOWN_KPROBES``, ``LOCKDOWN_PERF`` and ``LOCKDOWN_TRACEFS``, to
+close the read of kernel memory and registers that tracing gives root
+over a confidential upatch's maps, and lets a task with runtime
+authority through so shirudo's own probes still attach
+(:ref:`T13 <tm-t13>`); each counts on ``Other``.
 
 .. rst-class:: facts
 
@@ -1904,10 +1907,35 @@ open. ``lsm/locked_down`` refuses the reasons that gate it,
 ``LOCKDOWN_TRACEFS`` for every tracefs open, to a task without runtime
 authority, and counts each on ``Other``. shirudo attaches its own single
 kprobe through the perf PMU, which reaches ``LOCKDOWN_KPROBES``, so a
-task with authority is let through. Root can still watch those events
-for itself with its own tools where the kernel leaves that open; what
-shirudo keeps from it is what a confidential upatch recorded, not that
-the events happened on its own machine.
+task with authority is let through.
+
+A perf event with ``PERF_SAMPLE_REGS_INTR`` needs no address: each
+sample carries the registers at the interrupt, which hold what a
+upatch's program or serializer works on. ``lsm/locked_down`` refuses its
+reason, ``LOCKDOWN_PERF``, the same way. On an Intel processor an event
+with ``aux_output`` writes those registers into a Processor Trace buffer
+without a lockdown check, so ``lsm/perf_event_alloc`` refuses it, also
+counted on ``Other``.
+
+The shirudo process that seals those records holds them, and the keys of
+the envelope, in its own registers and on its stack, and a perf event on
+all tasks of a CPU samples it like any other task.
+``lsm/perf_event_alloc`` refuses ``PERF_SAMPLE_REGS_USER`` and
+``PERF_SAMPLE_STACK_USER`` to a task without runtime authority, counted
+on ``Other``. It does so whatever the event's target, because an event
+that a task opens on itself survives its exec of shirudo.
+
+The perf events that stay open carry addresses, counts and times, and
+the fields the kernel's tracepoints name. The user part of a call chain
+can carry more: on x86-64 the kernel follows the frame pointer register,
+and shirudo is built without frame pointers, so an entry can be eight
+bytes of the process's memory instead of a return address
+(:ref:`D9 <tm-d9>`).
+
+Root can still watch those events for itself with its own tools where
+the kernel leaves that open; what shirudo keeps from it is what a
+confidential upatch recorded, not that the events happened on its own
+machine.
 
 A signed loader, or the test-run program of a load, runs its ``bpf()``
 calls in kernel context, in the shirudo task that ``lsm/bpf_map``
@@ -1931,7 +1959,8 @@ marked one only to a caller that seals what it shows. ``upatch map``,
 envelope to the public key in the signed config image, over OTLP too,
 and refuse without one (:doc:`/reference/formats/sealed-records`). The
 records are in the clear in the kernel and in the memory of the shirudo
-process that seals them, which root cannot read (:ref:`T3 <tm-t3>`).
+process that seals them, which root cannot read (:ref:`T3 <tm-t3>`),
+except for the words a user call chain can carry (:ref:`D9 <tm-d9>`).
 
 Root still carries the envelopes, so each export of a marked map is
 recorded in the TPM. shirudo extends the records index, NV index
@@ -1968,13 +1997,14 @@ envelopes:
 
 .. rst-class:: facts
 
-:Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open`` and
-   ``lsm/locked_down`` for the maps, ``lsm/inode_setxattr`` and
-   ``lsm/inode_removexattr`` for the mark, ``lsm/tpm_command`` for the
-   records index
+:Enforced at: ``lsm/bpf``, ``lsm/bpf_map``, ``lsm/file_open``,
+   ``lsm/locked_down`` and ``lsm/perf_event_alloc`` for the maps,
+   ``lsm/inode_setxattr`` and ``lsm/inode_removexattr`` for the mark,
+   ``lsm/tpm_command`` for the records index
 :Refusal: ``EACCES`` from ``write(2)`` on the TPM device; ``EPERM`` from
-   the tracefs open or the kprobe event that would read the maps; exit 1
-   from a command without a records key
+   the tracefs open, the kprobe event or the perf event that would read
+   the maps, the registers or the user stack; exit 1 from a command
+   without a records key
 :Counters: ``PinXattr``, ``TpmWrite``, ``Other``
 :Tests: ``t0057``, ``t4011``, ``t4103``, ``t6163``, ``t8107``
 :Residual: :ref:`R2 <tm-r2>`, :ref:`R14 <tm-r14>`,
@@ -2412,7 +2442,8 @@ R7 The boot window before init
    process before it, reads its settings from the root file system's
    ``/etc/shirudo/shirudo.conf`` and binds the register after
    ``leave-initrd``. ``--expect-bind-pcr`` with the initrd's values
-   rejects such a binding.
+   rejects such a binding. A perf event opened in that window stays
+   open too, whatever it samples.
 
 .. _tm-r8:
 
@@ -3330,10 +3361,15 @@ D7 Pins without the mount tree
 D9 Perf events across exec
    Refuse task-bound perf events that a task opened before the exec
    that marks it (:ref:`T3 <tm-t3>`), tracked in `issue 11
-   <https://github.com/shirudo-dev/shirudo/issues/11>`__. A perf event
-   that opens a kprobe reaches ``LOCKDOWN_KPROBES`` and is already
-   refused to a task without authority (:ref:`T13 <tm-t13>`); the uprobe
-   and software events that no lockdown reason gates are what remains.
+   <https://github.com/shirudo-dev/shirudo/issues/11>`__. Such an event
+   samples a marked task, and so does one on all tasks of a CPU. One
+   that opens a kprobe, samples registers or samples the user stack is
+   already refused to a task without authority (:ref:`T13 <tm-t13>`).
+   What remains carries addresses, counts and times, except for the user
+   part of a call chain, whose entries on x86-64 can be words of the
+   task's memory. The hook sees an event when it opens, not the task
+   each sample is taken from, so keeping marked tasks out of user call
+   chains takes a change to the kernel.
 
 .. _tm-d10:
 

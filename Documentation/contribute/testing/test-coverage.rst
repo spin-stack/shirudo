@@ -1029,8 +1029,11 @@ unit tests offline with the pinned Rust toolchain.
      - With a confidential upatch loaded, opening the trace buffer,
        ``uprobe_events``, ``dynamic_events`` or ``kprobe_events`` fails
        with ``EPERM`` and counts on ``Other``, so the kernel's tracing
-       reads none of its maps; a kprobe, a uprobe and a tracepoint upatch
-       still load and unload
+       reads none of its maps, and so does a perf event, on a CPU or on
+       the calling task, that asks for ``PERF_SAMPLE_REGS_INTR``,
+       ``PERF_SAMPLE_REGS_USER`` or ``PERF_SAMPLE_STACK_USER``; a perf
+       event that samples or counts without them opens, and a kprobe, a
+       uprobe and a tracepoint upatch still load and unload
 
 ``bpm`` (7)
 ~~~~~~~~~~~
@@ -2360,10 +2363,11 @@ Coverage of integrity counters
 ``t6154`` asserts that a refusal moves ``ModuleSignature``, ``Kcore``
 and ``PciAccess``, the last two where the kernel has them, and that
 ``status``, its JSON and the keepalive report the counters. ``t6163``
-moves ``Other`` by opening the tracefs that reads kernel memory. No test
-moves the rest. The test guest boots without UEFI firmware, so it has
-no efivarfs for ``HibernateLocation``, and ``KexecSignature`` cannot
-move while the ``Kexec`` guard refuses every kexec image first.
+moves ``Other`` by opening the tracefs that reads kernel memory and a
+perf event that samples registers or the user stack. No test moves the
+rest. The test guest boots without UEFI firmware, so it has no efivarfs
+for ``HibernateLocation``, and ``KexecSignature`` cannot move while the
+``Kexec`` guard refuses every kexec image first.
 
 Not covered
 -----------
@@ -2408,6 +2412,9 @@ Most of these attacks are open threats in
   ``i2c-dev`` or ``spidev``.
 - A write of the ``HibernateLocation`` EFI variable: the test guest
   boots without UEFI firmware and has no efivarfs.
+- A perf event with ``aux_output``, which needs an Intel processor that
+  writes PEBS records into a Processor Trace buffer, and a read by the
+  kernel debugger, which the test kernel does not have.
 
 Tests that assert behavior the threat model lists as a threat to
 resolve. They change when that threat is resolved:

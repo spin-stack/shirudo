@@ -274,18 +274,22 @@ Kexec
 Lockdown
     ``lsm/locked_down`` refuses, to every caller, what the kernel's
     lockdown in integrity mode refuses, the ways root has to change the
-    running kernel, and ``/proc/kcore``, which that mode leaves
-    readable, an unsigned module among them. It also refuses two reasons
-    that mode leaves open, ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``,
-    to callers without runtime authority, which closes the kernel-memory
+    running kernel, an unsigned module among them, and two that mode
+    leaves open, ``/proc/kcore`` and a read by the kernel debugger. It
+    also refuses three reasons that mode leaves open,
+    ``LOCKDOWN_KPROBES``, ``LOCKDOWN_PERF`` and ``LOCKDOWN_TRACEFS``, to
+    callers without runtime authority, which closes the kernel-memory
     read a kprobe or a tracefs event gives root over a confidential
-    upatch's maps (:ref:`T13 <tm-t13>`); shirudo's own probes, which
-    reach ``LOCKDOWN_KPROBES`` through the perf PMU, still attach. The
+    upatch's maps, and the kernel's registers a perf event samples with
+    ``PERF_SAMPLE_REGS_INTR`` (:ref:`T13 <tm-t13>`). ``seal`` refuses
+    the perf events that sample user registers or the user stack, which
+    no lockdown reason gates. shirudo's own probes, which reach
+    ``LOCKDOWN_KPROBES`` through the perf PMU, still attach. The
     hibernation check is refused without a count, because every read of
-    ``/sys/power/state`` makes one, and ``lsm/file_open`` refuses a write
-    of the ``HibernateLocation`` EFI variable, from which the next boot's
-    initrd would resume. The kernel's lockdown LSM, where it runs,
-    decides first, and covers the boot before ``init``.
+    ``/sys/power/state`` makes one, and ``lsm/file_open`` refuses a
+    write of the ``HibernateLocation`` EFI variable, from which the next
+    boot's initrd would resume. The kernel's lockdown LSM, where it
+    runs, decides first, and covers the boot before ``init``.
 
 Writable state
     ``seal`` refuses changes to labeled inodes under
@@ -563,13 +567,14 @@ Hooks in bpf2
      - Unconditional.
    * - ``lsm/locked_down``
      - Every lockdown reason of integrity mode, an unsigned module
-       included, and ``LOCKDOWN_KCORE``, to every caller;
-       ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS`` to a caller without
-       runtime authority (T13).
-     - ``EPERM``: the integrity counter of the reason, the two tracing
-       reasons on ``Other``; hibernation uncounted.
-     - The kernel's lockdown LSM decides first; the two tracing reasons
-       let a task with runtime authority through, the rest to everyone.
+       included, ``LOCKDOWN_KCORE`` and ``LOCKDOWN_DBG_READ_KERNEL``, to
+       every caller; ``LOCKDOWN_KPROBES``, ``LOCKDOWN_PERF`` and
+       ``LOCKDOWN_TRACEFS`` to a caller without runtime authority (T13).
+     - ``EPERM``: the integrity counter of the reason, the debugger's
+       read and the three tracing reasons on ``Other``; hibernation
+       uncounted.
+     - The kernel's lockdown LSM decides first. A task with runtime
+       authority passes the three tracing reasons and no other.
 
 Hooks in seal
 ~~~~~~~~~~~~~
@@ -643,9 +648,15 @@ Hooks in seal
      - ``EACCES``, uncounted
      - Closed, with carried patch 0024.
    * - ``lsm/perf_event_alloc``
-     - A perf event bound to a marked task. CPU-wide events have no task
-       and are not checked.
-     - ``EACCES``: ``SealPerf``
+     - A perf event bound to a marked task. By a caller without runtime
+       authority, an event on any task or CPU with
+       ``PERF_SAMPLE_REGS_USER`` or ``PERF_SAMPLE_STACK_USER``, which
+       copies the registers or the stack of the task it samples, a marked
+       one included, or with ``aux_output``, which has an Intel processor
+       write the kernel's registers into a trace buffer without a
+       lockdown check (T13).
+     - ``EACCES``: ``SealPerf``; for the sample types and ``aux_output``,
+       ``EPERM``: the integrity counter ``Other``
      - Not applicable.
    * - ``lsm/mmap_file``
      - An executable mapping in a task with runtime authority, other
@@ -742,7 +753,9 @@ The hooks decide only what reaches them. These paths do not:
   ``lsm/sb_mount``, which refuses the legacy move for that reason.
 - A perf event bound to a task before that task execs the runtime image
   survives the exec, and CPU-wide events and probes on the runtime
-  binary are not checked.
+  binary are not refused, unless they sample registers or the user
+  stack. The user call chain they may take can carry words of a marked
+  task's memory on x86-64 (D9 in :doc:`/security/threat-model`).
 - ``lsm/tpm_command`` sees commands written to ``/dev/tpm0`` and
   ``/dev/tpmrm0``. A TPM reached around the kernel's TPM character
   devices is outside it. The hook is not in bpf-next;

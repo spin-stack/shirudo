@@ -24,9 +24,9 @@ Counters
 --------
 
 The name and the meaning are what ``shirudo status`` prints. Each
-counter but ``HibernateLocation`` is a lockdown reason the kernel asks
-``lsm/locked_down`` about, refused with ``EPERM`` to every caller,
-shirudo's own tasks included.
+counter but ``HibernateLocation`` and ``Other`` is a lockdown reason the
+kernel asks ``lsm/locked_down`` about, refused with ``EPERM`` to every
+caller, shirudo's own tasks included.
 
 .. list-table::
    :header-rows: 1
@@ -113,10 +113,14 @@ shirudo's own tasks included.
        resume
    * - ``Other``
      - lockdown reason without a counter of its own
-     - ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``, the tracing reasons
-       shirudo refuses to a caller without runtime authority
-       (:ref:`T13 <tm-t13>`), and a reason of integrity mode that a later
-       kernel adds
+     - ``LOCKDOWN_KPROBES``, ``LOCKDOWN_PERF`` and ``LOCKDOWN_TRACEFS``,
+       the tracing reasons shirudo refuses to a caller without runtime
+       authority (:ref:`T13 <tm-t13>`), and with them a perf event that
+       samples user registers or the user stack, as ``perf record
+       --call-graph dwarf`` does, or has ``aux_output``, which
+       ``lsm/perf_event_alloc`` refuses;
+       ``LOCKDOWN_DBG_READ_KERNEL``, a read by the kernel debugger, and a
+       reason of integrity mode that a later kernel adds, to every caller
 
 The hibernation check, ``LOCKDOWN_HIBERNATION``, is refused without a
 count: every read of ``/sys/power/state`` makes it.

@@ -234,7 +234,17 @@ int BPF_PROG(shirudo_seal_task_alloc, struct task_struct *child,
 	return 0;
 }
 
-/* Protect tasks marked by successful exec from the runtime image. */
+/*
+ * Protect tasks marked by successful exec from the runtime image, and
+ * the registers and memory a perf event copies from whatever runs on its
+ * CPU, a marked task included. PERF_SAMPLE_REGS_USER and
+ * PERF_SAMPLE_STACK_USER are refused whatever the target: an event a
+ * task opens on itself survives its exec of a runtime file. An Intel
+ * event whose record goes into a Processor Trace buffer (aux_output)
+ * carries the kernel's registers there even without
+ * PERF_SAMPLE_REGS_INTR, the one case the kernel asks lsm/locked_down
+ * about.
+ */
 SEC("lsm/perf_event_alloc")
 int BPF_PROG(shirudo_seal_perf_event_alloc,
 	     struct perf_event *event, int ret)
@@ -243,6 +253,12 @@ int BPF_PROG(shirudo_seal_perf_event_alloc,
 
 	if (ret)
 		return ret;
+
+	if (((event->attr.sample_type &
+	      (PERF_SAMPLE_REGS_USER | PERF_SAMPLE_STACK_USER)) ||
+	     BPF_CORE_READ_BITFIELD(event, attr.aux_output)) &&
+	    !shirudo_task_is_self())
+		return shirudo_integrity_deny(INTEGRITY_OTHER, -EPERM);
 
 	target = event->hw.target;
 	if (!target)
