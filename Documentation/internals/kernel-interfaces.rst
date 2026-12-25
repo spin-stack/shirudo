@@ -222,8 +222,9 @@ where the caller is the loader.
        ``[A-Za-z0-9_.]`` replaced by ``_``, cut to 15, ``signature``,
        ``signature_size``, ``keyring_id`` ``KEY_SPEC_BPF_KEYRING``,
        ``fd_array`` holding the map, ``fd_array_cnt`` 1. No log on the
-       first pass. After a failure, a second pass starts again from the
-       map with ``log_level`` 1, ``log_size`` 16 MiB and ``log_buf``.
+       first pass. After a failure that no shirudo gate counted as its
+       refusal, a second pass starts again from the map with
+       ``log_level`` 1, ``log_size`` 16 MiB and ``log_buf``.
    * - ``BPF_PROG_TEST_RUN``
      - ``prog_fd`` the loader, ``ctx_in`` and ``ctx_size_in``: a context
        of ``sz``, ``flags`` and the ``log_level``, ``log_size`` and

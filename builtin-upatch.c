@@ -56,6 +56,7 @@
 #include "util/kernel_btf.h"
 #include "util/identity.h"
 #include "util/keyring.h"
+#include "util/tamper.h"
 #include "util/tpm.h"
 #include "util/log.h"
 #include "util/measured.h"
@@ -2828,6 +2829,7 @@ struct signed_load {
 	key_serial_t		serial;
 	struct prog_spec	*prog_specs;
 	char			*vlog;		/* the verifier's, NULL for none */
+	__u64			refusals;	/* the gates' before the load */
 	int			map_fd;
 	int			prog_fd;
 	struct loader_ctx	*cx;
@@ -3023,6 +3025,24 @@ static int loader_map_prepare(struct signed_load *sl)
 	return 0;
 }
 
+/* The refusals the gates counted so far, 0 when they cannot be read. */
+static __u64 gate_refusals(void)
+{
+	struct tamper_counts counts;
+
+	return tamper_read(&counts) ? 0 : counts.total;
+}
+
+/*
+ * Whether a failed pass is to run again for the verifier's log. Not one
+ * a gate refused: the log says nothing of that, and the gate would count
+ * one load twice.
+ */
+static bool wants_verifier_log(const struct signed_load *sl)
+{
+	return !sl->vlog && gate_refusals() == sl->refusals;
+}
+
 static int loader_prog_load(struct signed_load *sl)
 {
 	char prog_name[BPF_OBJ_NAME_LEN];
@@ -3056,11 +3076,11 @@ static int loader_prog_load(struct signed_load *sl)
 	if (sl->prog_fd < 0) {
 		int e = errno;
 
-		if (!vlog)
+		if (wants_verifier_log(sl))
 			return -EAGAIN;
 		pr_err("upatch: BPF_PROG_LOAD of the signed loader failed: %s",
 		       strerror(e));
-		if (vlog[0])
+		if (vlog && vlog[0])
 			fprintf(stderr, "upatch: verifier log of the signed loader:\n%s\n",
 				vlog);
 		rep_fail(rep, "signed_loader_load", cat_from_load_errno(e), e,
@@ -3190,11 +3210,11 @@ static int loader_run(struct signed_load *sl)
 	if (ret) {
 		int err = errno;
 
-		if (!vlog)
+		if (wants_verifier_log(sl))
 			return -EAGAIN;
 		pr_err("upatch: BPF_PROG_TEST_RUN of the signed loader failed: %s",
 		       strerror(err));
-		if (vlog[0])
+		if (vlog && vlog[0])
 			fprintf(stderr, "upatch: runtime log of the signed loader:\n%s\n",
 				vlog);
 		rep_fail(rep, "payload_load", "verifier_rejected", err,
@@ -3212,12 +3232,13 @@ static int loader_run(struct signed_load *sl)
 		 * numbers left in the context name nothing of ours now.
 		 */
 		memset(cx->maps, 0, ctx_sz - sizeof(*cx));
-		if (!vlog)
+		if (wants_verifier_log(sl))
 			return -EAGAIN;
 		pr_err("upatch: the signed loader returned %d",
 		       (__s32)retval);
-		fprintf(stderr, "upatch: runtime log of the signed loader, %zu bytes, the first 4096:\n%.4096s\n",
-			strnlen(vlog, VERIFIER_LOG_MAX), vlog);
+		if (vlog)
+			fprintf(stderr, "upatch: runtime log of the signed loader, %zu bytes, the first 4096:\n%.4096s\n",
+				strnlen(vlog, VERIFIER_LOG_MAX), vlog);
 		rep_fail(rep, "payload_load", "verifier_rejected",
 			 -(__s32)retval, "inner loader returned error");
 		if (rep)
@@ -3274,6 +3295,7 @@ static int loader_execute(struct signed_load *sl)
 {
 	int ret;
 
+	sl->refusals = gate_refusals();
 	ret = loader_load_and_run(sl);
 	if (ret != -EAGAIN)
 		return ret;
