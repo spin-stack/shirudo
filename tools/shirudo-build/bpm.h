@@ -89,6 +89,7 @@ struct bpm_build_upatch {
 	bool config_present;	/* [upatches.config] */
 	bool config_key_set;
 	struct upatch_config config;
+	bool confidential;
 };
 
 struct bpm_build_spec {

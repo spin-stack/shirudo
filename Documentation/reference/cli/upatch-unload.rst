@@ -47,6 +47,12 @@ both in signed sections (see :doc:`build`). ``unload``:
 #. Loads the directive's loader with ``BPF_PROG_LOAD`` against the
    ``.bpf`` keyring, so that the kernel verifies its signature before
    anything is removed.
+#. Refuses with ``tree_bound`` a upatch whose archive records the tree
+   ``bpm tree sync`` loaded it from, in its ``security.bpf.shirudo.tree``
+   attribute: only a delete of that tree, which the node's own tree sync
+   applies, unloads it, and never this command by hand. This holds for a
+   Java upatch too, and for the archive boot restore holds as
+   ``<name>.upatch.held``, which that delete removes with the rest.
 #. Reads the payload digest that ``load`` recorded on the upatch's pin
    directory and compares it with the signed one. A difference, or a
    digest that cannot be read, is refused with ``payload_mismatch``. A
@@ -54,20 +60,26 @@ both in signed sections (see :doc:`build`). ``unload``:
 #. Refuses a base upatch that loaded config upatches still name
    (``base_in_use``): their slots are in its outer map.
 #. When the upatch has no pin, it removes the archive copy if it holds
-   the directive's payload and is a BPF upatch, reports
-   ``already_unloaded`` and exits with 0 without measuring. An archive of
-   another payload or of a Java upatch stays, and the unload is refused
-   with ``payload_mismatch``.
+   the directive's payload and is a BPF upatch, and so the held archive,
+   reports ``already_unloaded`` and exits with 0 without measuring. An
+   archive of another payload or of a Java upatch stays, and the unload
+   is refused with ``payload_mismatch``, as it is for a held archive
+   that is not shirudo's own. A file that cannot be reached or removed,
+   such as one a mount covers, is refused ``detach_failed``, nothing
+   measured. The archive directory is opened below the verified state
+   root and each file in it on the directory's mount, so a mount over
+   either is not followed and refuses the unload.
 #. It extends the register with the ``upatch_unload`` event and appends
    it to the eventlog. The event comes first: a failed extend leaves the
    upatch attached.
 #. It removes the pin directory, which detaches the links, and then
-   ``/var/lib/shirudo/upatches/<name>.upatch``. For a config upatch it
-   first puts an empty map of the config's shape, all zeros, into the
-   slot of the base's outer map when the slot still holds the config's
-   map. When the pin cannot be
-   removed after the event was measured, the report says
-   ``detach_failed``. Repeat the unload.
+   ``/var/lib/shirudo/upatches/<name>.upatch`` and the held archive.
+   For a config upatch it first puts an empty map of the config's shape,
+   all zeros, into the slot of the base's outer map when the slot still
+   holds the config's map.
+   When the pin, the archive or the held archive cannot be removed
+   after the event was measured, the report says ``detach_failed``.
+   Repeat the unload, which finds no pin and removes the files.
 
 The directive of a Java upatch (see :doc:`/upatches/write/java-agents`)
 has no loader. ``unload`` checks its signature over the signed data
@@ -135,15 +147,16 @@ Exit status and failure categories
 ``kernel_abi_unsupported``, ``keyring_missing``, ``tampered``,
 ``eventlog_full``, ``parser_rejected``, ``signature_rejected``,
 ``signature_unsupported``, ``lsm_denied``, ``verifier_rejected``,
-``payload_mismatch``, ``base_in_use``, ``detach_failed``, ``tpm_error``,
-``already_unloaded`` and ``unknown``. See
+``tree_bound``, ``payload_mismatch``, ``base_in_use``,
+``detach_failed``, ``tpm_error``, ``already_unloaded`` and ``unknown``. See
 :doc:`/reference/failure-categories`.
 
 Files and environment
 ---------------------
 
-- Reads the directive, the pin directory's
-  ``security.bpf.shirudo.payload`` attribute and
+- Reads the directive, the archive's ``security.bpf.shirudo.tree``
+  attribute, the pin directory's ``security.bpf.shirudo.payload``
+  attribute and
   ``/var/lib/shirudo/eventlog``
 - Removes ``/run/shirudo/bpffs/upatches/<name>/`` and
   ``/var/lib/shirudo/upatches/<name>.upatch``. Extends the register and

@@ -78,7 +78,9 @@ BUILD_BUG_ON(sizeof(struct upatch_header) != UPATCH_HEADER_SIZE);
  * carries decoders when its programs declare any. A Java upatch carries
  * its payload type, which the header's type must match, and a Java LOAD
  * its agent .jar. A config LOAD carries its binding to the base whose
- * outer map takes its .rodata, and no programs.
+ * outer map takes its .rodata, and no programs. A BPF LOAD that is no
+ * config may carry a mark that its maps' contents are confidential, and
+ * one that its programs only observe.
  */
 #define UPATCH_SIGNED_TRAILER_MAGIC	0x52544753u	/* "SGTR" le */
 #define UPATCH_SIGNED_VERSION		1u
@@ -93,7 +95,15 @@ enum upatch_section_tag {
 	UPATCH_SECTION_TYPE	= 0x50595450u,	/* "PTYP" le */
 	UPATCH_SECTION_JAR	= 0x4156414au,	/* "JAVA" le */
 	UPATCH_SECTION_CONFIG	= 0x47464355u,	/* "UCFG" le */
+	UPATCH_SECTION_CONFIDENTIAL	= 0x464e4f43u,	/* "CONF" le */
+	UPATCH_SECTION_OBSERVER	= 0x5653424fu,	/* "OBSV" le */
 };
+
+/* The one value of the CONFIDENTIAL section, a __le32. */
+#define UPATCH_CONFIDENTIAL_VERSION	1u
+
+/* The one value of the OBSERVER section, a __le32. */
+#define UPATCH_OBSERVER_VERSION		1u
 
 #define UPATCH_POLICY_LABELS_MAGIC	0x4c504853u	/* "SHPL" le */
 #define UPATCH_POLICY_LABELS_VERSION	1u
@@ -183,6 +193,20 @@ struct decoder_manifest {
 	char	entrypoint[32];
 };
 
+/*
+ * A upatch whose programs only observe declares one of these in .rodata.
+ * shirudo-build signs the OBSERVER section for it, or refuses an object
+ * it can tell does more. A target may load a upatch with that section
+ * after the root file system's init started, and any other before.
+ */
+#define OBSERVER_MANIFEST_MAGIC	0x524556524553424full	/* "OBSERVER" le */
+
+struct observer_manifest {
+	__le64		magic;
+	__le32		version;	/* UPATCH_OBSERVER_VERSION */
+	__le32		reserved;	/* zero */
+};
+
 struct upatch_decoder_entry {
 	__le32		language;
 	__le32		api_version;
@@ -210,8 +234,8 @@ struct upatch_decoder_blob {
  * Programs without a special attach kind use RAW_TRACEPOINT, preserving
  * the original attach_btf_id behavior. The program bytes are hash-locked
  * by the signed loader; the site a kprobe, uprobe, cgroup or netfilter
- * program attaches at, and the classes XDP may attach to, come from
- * here, which is why it is signed.
+ * program attaches at, and the device classes an XDP or tcx program may
+ * attach to, come from here, which is why it is signed.
  */
 #define UPATCH_ATTACH_TARGET_MAX	128u
 #define UPATCH_PROG_MAGIC	0x4d475055u	/* "UPGM" le */
@@ -247,6 +271,12 @@ enum upatch_attach_kind {
 	UPATCH_ATTACH_KPROBE_MULTI = 12,
 	UPATCH_ATTACH_KRETPROBE_MULTI = 13,
 	UPATCH_ATTACH_USDT = 14,
+	/*
+	 * spin-stack's own kinds, from 128 so that a kind upstream adds never
+	 * takes one's number: the number is signed into every upatch.
+	 */
+	UPATCH_ATTACH_TCX_INGRESS = 128,
+	UPATCH_ATTACH_TCX_EGRESS = 129,
 };
 
 /* Bit 4 is not a class: loopback has no native XDP, so nothing selects it. */
@@ -269,10 +299,11 @@ struct upatch_prog_entry {
 	__le32		kind;		/* enum upatch_attach_kind */
 	union {
 		__le64 offset;		/* kprobe or uprobe offset in the function */
+		/* XDP and tcx: the classes of the devices it attaches to. */
 		struct {
 			__le32 device_classes;
 			__le32 reserved;
-		} xdp;
+		} device;
 	};
 	char		target[UPATCH_ATTACH_TARGET_MAX]; /* probe symbol or glob */
 	char		map[UPATCH_PROG_MAP_MAX];

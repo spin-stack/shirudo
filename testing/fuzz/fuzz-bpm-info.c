@@ -28,12 +28,12 @@ struct data_members {
 };
 
 /* bpm info installs, removes, revokes and forwards nothing. */
-int upatch_install(const char *path)
+int upatch_install(const char *path, const char *tree)
 {
 	abort();
 }
 
-int upatch_remove(const char *path)
+int upatch_remove(const char *path, const char *tree)
 {
 	abort();
 }
@@ -62,6 +62,13 @@ int upatch_loaded_as(const char *name, __u32 type,
 
 int upatch_archived_as(const char *name,
 		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
+{
+	abort();
+}
+
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+		       bool configs)
 {
 	abort();
 }

@@ -93,6 +93,16 @@ test_expect_success 'an unrelated NV index passes the LSM check' '
 	./helper/test-nv-writer raw-extend-other /dev/tpm0
 '
 
+test_expect_success 'untrusted root cannot change the records index' '
+	./helper/test-nv-writer records-refused /dev/tpmrm0 &&
+	./helper/test-nv-writer records-refused /dev/tpm0
+'
+
+test_expect_success 'the same commands on the next index reach the TPM' '
+	./helper/test-nv-writer records-neighbor /dev/tpmrm0 &&
+	./helper/test-nv-writer records-neighbor /dev/tpm0
+'
+
 test_expect_success 'trusted loads still measure around a denied extension' '
 	before=$(writer_chain) &&
 	"$SHIRUDO_BIN" upatch load "$LOAD" &&

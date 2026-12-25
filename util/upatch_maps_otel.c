@@ -1481,6 +1481,18 @@ int otel_send_log_string(const struct otel_opts *opts,
 	return ret;
 }
 
+int upatch_maps_otel_send_sealed(const struct otel_opts *opts,
+				 const char *upatch, const char *line,
+				 size_t len)
+{
+	if (len > (opts->log_record_max_bytes ? opts->log_record_max_bytes :
+		   MAP_EXPORT_LOG_RECORD_MAX_DEFAULT))
+		return -E2BIG;
+	return otel_send_log_string(opts, "shirudo.upatch.maps",
+				    "shirudo.bpf.map.sealed", 9, "INFO",
+				    line, len, "shirudo.upatch.name", upatch);
+}
+
 struct snapshot_writer {
 	FILE		*file;
 	z_stream	z;

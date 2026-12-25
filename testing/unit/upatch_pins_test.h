@@ -10,5 +10,6 @@ ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
 			size_t size);
 ssize_t __real_getxattr(const char *path, const char *name, void *value,
 			size_t size);
+ssize_t __wrap_fgetxattr(int fd, const char *name, void *value, size_t size);
 
 #endif /* SHIRUDO_TEST_UPATCH_PINS_H */

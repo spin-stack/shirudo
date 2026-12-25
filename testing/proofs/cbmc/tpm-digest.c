@@ -184,7 +184,7 @@ static void policies(void)
 	__u32 cc, index, attrs, hierarchy, mask;
 	__u16 data_size;
 	size_t n_values;
-	bool written;
+	bool written, has_policy;
 
 	__CPROVER_assume(n_values <= 24);
 
@@ -195,7 +195,8 @@ static void policies(void)
 	    tpm_policy_pcr(prev, mask, a, out) ||
 	    tpm_register_policy(mask, any_bytes(32 * n_values), n_values, pub,
 				digest(), digest(), out) ||
-	    tpm_nv_name(index, attrs, prev, data_size, name) ||
+	    tpm_nv_name(index, attrs, has_policy ? prev : NULL, data_size,
+			name) ||
 	    tpm_qualified_name(hierarchy, name, any_bytes(TPM_NAME_LEN)) ||
 	    tpm_nv_extend_cphash(name, prev, out))
 		return;

@@ -7,27 +7,31 @@ loaded, each with the payload of its load. `eventlog_upatches()` and
 `eventlog_boot_upatches()` of util/eventlog.c walk the records in order
 and call `measured_event()` for each load and unload they measure: an
 init record gives `EVENTLOG_UPATCH_INIT`, which starts the set over, then
-a load for each upatch of its set, an `upatch_load` record a load and an
+a load for each upatch of its set and `EVENTLOG_UPATCH_DEFERRED` for each
+one it left for the tree's sync, an `upatch_load` record a load and an
 `upatch_unload` record an unload. The walk stops at the first error, and
 `measured_set_log()` and `measured_set_boot()` fail with it.
 
-`measured_event()` keeps the set in an array: a load overwrites the
-payload of the entry of its name, or appends one and refuses a 4097th
-with `-ENOSPC`, and refuses with `-EINVAL` what does not fit an entry; an
-unload moves the last entry into the place of the one of its name.
-`measured_holds()` looks for an entry of a name and payload. `init`
-restores an archive only when the set holds its name and payload, and
-`status` and the next upatch command undo a pin or an archive it does
-not hold.
+`measured_event()` keeps the set in an array: a load or a deferral
+overwrites the payload of the entry of its name and whether it is
+deferred, or appends one and refuses a 4097th with `-ENOSPC`, and refuses
+with `-EINVAL` what does not fit an entry; an unload moves the last entry
+into the place of the one of its name. `measured_holds()` looks for an
+entry of a name and payload that is not deferred, `measured_deferred()`
+for one that is. `init` restores an archive only when the set holds its
+name and payload, and `status` and the next upatch command undo a pin or
+an archive it does not hold.
 
 The model follows `measured_event()` statement by statement on a list for
 the array, its length for `s->n`. For every sequence of events the fold
-accepts, the set holds each name at most once (`measuredSet_nodup`), and
+accepts, the set has each name at most once (`measuredSet_nodup`), and
 holds a name with a payload exactly when the last event that bears on
-the name, an init or a load or unload of it, is a load of it with that
-payload (`holds_iff`): a upatch is in the set when its last load is
+the name, an init or a load, a deferral or an unload of it, is a load of
+it with that payload (`holds_iff`): a upatch is held when its last load is
 followed by neither an unload of it nor an init record, with that load's
-payload, whatever payload the unload names. An init record starts the
+payload, whatever payload the unload names. It is deferred exactly when
+that last event is its deferral (`deferred_iff`), so never one the set
+holds (`deferred_not_held`), and a load ends it. An init record starts the
 set over (`measuredSet_init`): what comes before it changes the set only
 by failing, so `measured_set_log()` gives the set of the last init on.
 `Record.events` is what `upatches_line()` makes of each record shirudo
@@ -52,12 +56,14 @@ inductive Event where
   | init
   | load (name payloadHex : List UInt8)
   | unload (name payloadHex : List UInt8)
+  | deferred (name payloadHex : List UInt8)
 deriving DecidableEq
 
 /-- `struct measured_entry`. -/
 structure Entry where
   name : List UInt8
   payloadHex : List UInt8
+  deferred : Bool
 deriving DecidableEq
 
 /-- The errors `measured_event()` returns. -/
@@ -77,35 +83,56 @@ def swapRemove (s : List Entry) (i : Nat) : List Entry :=
   | some last => (s.set i last).dropLast
   | none => s
 
+/-- The end of `measured_event()`, for an event that names an entry. -/
+def putEntry (s : List Entry) (name payloadHex : List UInt8)
+    (deferred : Bool) : Except Error (List Entry) :=
+  if find s name = s.length ∧ s.length = measuredMax then .error .nospc
+  else if nameMax < name.length ∨ payloadHexMax < payloadHex.length then
+    .error .inval
+  else if find s name < s.length then
+    .ok (s.set (find s name) ⟨name, payloadHex, deferred⟩)
+  else .ok (s ++ [⟨name, payloadHex, deferred⟩])
+
 /-- `measured_event()`. -/
 def measuredEvent (s : List Entry) : Event → Except Error (List Entry)
   | .init => .ok []
   | .unload name _ =>
     if find s name < s.length then .ok (swapRemove s (find s name))
     else .ok s
-  | .load name payloadHex =>
-    if find s name = s.length ∧ s.length = measuredMax then .error .nospc
-    else if nameMax < name.length ∨ payloadHexMax < payloadHex.length then
-      .error .inval
-    else if find s name < s.length then
-      .ok (s.set (find s name) ⟨name, payloadHex⟩)
-    else .ok (s ++ [⟨name, payloadHex⟩])
+  | .load name payloadHex => putEntry s name payloadHex false
+  | .deferred name payloadHex => putEntry s name payloadHex true
 
 /-- `measured_set_fold()`: the events in order from an empty set, stopping
 at the first error. -/
 def measuredSet (events : List Event) : Except Error (List Entry) :=
   events.foldlM measuredEvent []
 
+/-- `measured_as()`. -/
+def measuredAs (s : List Entry) (name payloadHex : List UInt8)
+    (deferred : Bool) : Bool :=
+  s.any fun e => e.deferred == deferred && e.name == name &&
+    e.payloadHex == payloadHex
+
 /-- `measured_holds()`. -/
 def measuredHolds (s : List Entry) (name payloadHex : List UInt8) : Bool :=
-  s.any fun e => e.name == name && e.payloadHex == payloadHex
+  measuredAs s name payloadHex false
+
+/-- `measured_deferred()`. -/
+def measuredDeferred (s : List Entry) (name payloadHex : List UInt8) : Bool :=
+  measuredAs s name payloadHex true
+
+/-- The event that leaves the entry `⟨name, payloadHex, deferred⟩`. -/
+def Event.put (name payloadHex : List UInt8) : Bool → Event
+  | false => .load name payloadHex
+  | true => .deferred name payloadHex
 
 /-- Whether an event bears on `name`: an init, which starts the set over,
-or a load or an unload of that name. -/
+or a load, a deferral or an unload of that name. -/
 def Event.about (name : List UInt8) : Event → Bool
   | .init => true
   | .load n _ => n == name
   | .unload n _ => n == name
+  | .deferred n _ => n == name
 
 /-- The last of `events` that bears on `name`. -/
 def lastAbout (name : List UInt8) (events : List Event) : Option Event :=
@@ -182,20 +209,86 @@ theorem nodup_split_set {pre post : List Entry} {x v : Entry}
 
 /-! ### One event -/
 
+/-- What an event that names an entry does to the set: names stay
+distinct, its name has that entry alone, and no other name changes. -/
+theorem putEntry_spec {s s' : List Entry} {n q : List UInt8} {b : Bool}
+    (hnd : (s.map Entry.name).Nodup) (h : putEntry s n q b = .ok s') :
+    (s'.map Entry.name).Nodup ∧
+      ∀ name p d, ⟨name, p, d⟩ ∈ s' ↔
+        if n = name then q = p ∧ b = d else ⟨name, p, d⟩ ∈ s := by
+  simp only [putEntry] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  by_cases hf : find s n < s.length
+  · simp only [hf, ite_true, Except.ok.injEq] at h
+    obtain ⟨pre, x, post, hs, hlen, hx⟩ := find_split hf
+    rw [← hlen, hs, set_split] at h
+    subst h
+    subst hs
+    obtain ⟨_, hne⟩ := nodup_split hnd
+    refine ⟨nodup_split_set hnd (by simp [hx]), fun name p d => ?_⟩
+    by_cases hn : n = name
+    · subst hn
+      simp only [ite_true]
+      rw [List.mem_append, List.mem_cons, Entry.mk.injEq]
+      constructor
+      · rintro (hm | ⟨-, rfl, rfl⟩ | hm)
+        · exact absurd hx.symm (hne _ (List.mem_append_left _ hm))
+        · exact ⟨rfl, rfl⟩
+        · exact absurd hx.symm (hne _ (List.mem_append_right _ hm))
+      · rintro ⟨rfl, rfl⟩
+        exact Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)
+    · simp only [hn, ite_false]
+      rw [mem_split_ne (by simp; exact Ne.symm hn),
+        mem_split_ne (by simp; rw [hx]; exact Ne.symm hn)]
+  · simp only [hf, ite_false, Except.ok.injEq] at h
+    subst h
+    have hnone : ∀ x ∈ s, x.name ≠ n := fun x hx hxn =>
+      hf ((find_lt_iff _ _).mpr ⟨x, hx, hxn⟩)
+    refine ⟨?_, fun name p d => ?_⟩
+    · rw [List.map_append, List.nodup_append]
+      refine ⟨hnd, by simp, ?_⟩
+      intro a ha b hb
+      simp only [List.map_cons, List.map_nil, List.mem_singleton] at hb
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+      rw [hb]
+      exact hnone x hx
+    · rw [List.mem_append, List.mem_singleton]
+      by_cases hn : n = name
+      · subst hn
+        have : (⟨n, p, d⟩ : Entry) ∉ s := fun hm => hnone _ hm rfl
+        simp [this, eq_comm]
+      · simp [hn, Ne.symm hn]
+
 /-- What `measured_event()` does to the set: names stay distinct, and the
-set holds a name with a payload afterwards exactly when the event bears
-on the name and is a load of it with that payload, or does not bear on
-it and the set held them before. -/
+set has a name with a payload afterwards, deferred or not, exactly when
+the event bears on the name and is its deferral or its load with that
+payload, or does not bear on it and the set had them so before. -/
 theorem measuredEvent_spec {s s' : List Entry} {e : Event}
     (hnd : (s.map Entry.name).Nodup) (h : measuredEvent s e = .ok s') :
     (s'.map Entry.name).Nodup ∧
-      ∀ name p, ⟨name, p⟩ ∈ s' ↔
-        if e.about name then e = .load name p else ⟨name, p⟩ ∈ s := by
+      ∀ name p d, ⟨name, p, d⟩ ∈ s' ↔
+        if e.about name then e = .put name p d else ⟨name, p, d⟩ ∈ s := by
+  have hput : ∀ n q b, putEntry s n q b = .ok s' → e = .put n q b →
+      (s'.map Entry.name).Nodup ∧
+        ∀ name p d, ⟨name, p, d⟩ ∈ s' ↔
+          if e.about name then e = .put name p d else ⟨name, p, d⟩ ∈ s := by
+    rintro n q b hp rfl
+    obtain ⟨hnd', hm⟩ := putEntry_spec hnd hp
+    refine ⟨hnd', fun name p d => ?_⟩
+    rw [hm]
+    by_cases hn : n = name
+    · subst hn
+      cases b <;> cases d <;> simp [Event.put, Event.about]
+    · have hb : (n == name) = false := by simpa using hn
+      cases b <;> simp [Event.put, Event.about, hb, hn]
   cases e with
   | init =>
     simp only [measuredEvent, Except.ok.injEq] at h
     subst h
-    simp [Event.about]
+    simp [Event.about, Event.put]
   | unload n q =>
     simp only [measuredEvent] at h
     by_cases hf : find s n < s.length
@@ -206,75 +299,30 @@ theorem measuredEvent_spec {s s' : List Entry} {e : Event}
       subst hs
       have hp := swapRemove_split pre post x
       obtain ⟨hnd', hne⟩ := nodup_split hnd
-      refine ⟨(hp.map Entry.name).nodup_iff.mpr hnd', fun name p => ?_⟩
+      refine ⟨(hp.map Entry.name).nodup_iff.mpr hnd', fun name p d => ?_⟩
       rw [hp.mem_iff]
       by_cases hn : n = name
       · subst hn
-        simp only [Event.about, beq_self_eq_true, ite_true, reduceCtorEq,
-          iff_false]
+        have : (Event.unload n q = .put n p d) = False := by
+          cases d <;> simp [Event.put]
+        simp only [Event.about, beq_self_eq_true, ite_true, this, iff_false]
         exact fun hm => hne _ hm hx.symm
       · have hb : (n == name) = false := by simpa using hn
         simp only [Event.about, hb, Bool.false_eq_true, ite_false]
         exact (mem_split_ne (by simp; rw [hx]; exact Ne.symm hn)).symm
     · simp only [hf, ite_false, Except.ok.injEq] at h
       subst h
-      refine ⟨hnd, fun name p => ?_⟩
+      refine ⟨hnd, fun name p d => ?_⟩
       by_cases hn : n = name
       · subst hn
-        simp only [Event.about, beq_self_eq_true, ite_true, reduceCtorEq,
-          iff_false]
+        have : (Event.unload n q = .put n p d) = False := by
+          cases d <;> simp [Event.put]
+        simp only [Event.about, beq_self_eq_true, ite_true, this, iff_false]
         exact fun hm => hf ((find_lt_iff _ _).mpr ⟨_, hm, rfl⟩)
       · have hb : (n == name) = false := by simpa using hn
         simp [Event.about, hb]
-  | load n q =>
-    simp only [measuredEvent] at h
-    split at h
-    · cases h
-    split at h
-    · cases h
-    by_cases hf : find s n < s.length
-    · simp only [hf, ite_true, Except.ok.injEq] at h
-      obtain ⟨pre, x, post, hs, hlen, hx⟩ := find_split hf
-      rw [← hlen, hs, set_split] at h
-      subst h
-      subst hs
-      obtain ⟨_, hne⟩ := nodup_split hnd
-      refine ⟨nodup_split_set hnd (by simp [hx]), fun name p => ?_⟩
-      by_cases hn : n = name
-      · subst hn
-        simp only [Event.about, beq_self_eq_true, ite_true, Event.load.injEq,
-          true_and]
-        rw [List.mem_append, List.mem_cons, Entry.mk.injEq]
-        constructor
-        · rintro (hm | ⟨-, rfl⟩ | hm)
-          · exact absurd hx.symm (hne _ (List.mem_append_left _ hm))
-          · rfl
-          · exact absurd hx.symm (hne _ (List.mem_append_right _ hm))
-        · rintro rfl
-          exact Or.inr (Or.inl ⟨rfl, rfl⟩)
-      · have hb : (n == name) = false := by simpa using hn
-        simp only [Event.about, hb, Bool.false_eq_true, ite_false]
-        rw [mem_split_ne (by simp; exact Ne.symm hn),
-          mem_split_ne (by simp; rw [hx]; exact Ne.symm hn)]
-    · simp only [hf, ite_false, Except.ok.injEq] at h
-      subst h
-      have hnone : ∀ x ∈ s, x.name ≠ n := fun x hx hxn =>
-        hf ((find_lt_iff _ _).mpr ⟨x, hx, hxn⟩)
-      refine ⟨?_, fun name p => ?_⟩
-      · rw [List.map_append, List.nodup_append]
-        refine ⟨hnd, by simp, ?_⟩
-        intro a ha b hb
-        simp only [List.map_cons, List.map_nil, List.mem_singleton] at hb
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
-        rw [hb]
-        exact hnone x hx
-      · rw [List.mem_append, List.mem_singleton]
-        by_cases hn : n = name
-        · subst hn
-          have : (⟨n, p⟩ : Entry) ∉ s := fun hm => hnone _ hm rfl
-          simp [Event.about, this, eq_comm]
-        · have hb : (n == name) = false := by simpa using hn
-          simp [Event.about, hb, Ne.symm hn]
+  | load n q => exact hput n q false h rfl
+  | deferred n q => exact hput n q true h rfl
 
 /-! ### The fold -/
 
@@ -289,14 +337,15 @@ theorem lastAbout_append (name : List UInt8) (es : List Event) (e : Event) :
   rw [List.filter_append]
   by_cases h : e.about name <;> simp [h, List.getLast?_append]
 
-/-- For every sequence of events the fold accepts, the set it gives holds
-each name at most once, and holds a name with a payload exactly when the
-last event bearing on the name is a load of it with that payload. -/
+/-- For every sequence of events the fold accepts, the set it gives has
+each name at most once, and has a name with a payload, deferred or not,
+exactly when the last event bearing on the name is its deferral or its
+load with that payload. -/
 theorem measuredSet_spec :
     ∀ (events : List Event) (s : List Entry), measuredSet events = .ok s →
       (s.map Entry.name).Nodup ∧
-        ∀ name p, ⟨name, p⟩ ∈ s ↔ lastAbout name events = some (.load name p)
-  := by
+        ∀ name p d, ⟨name, p, d⟩ ∈ s ↔
+          lastAbout name events = some (.put name p d) := by
   intro events
   rw [← List.reverse_reverse events]
   induction events.reverse with
@@ -317,7 +366,7 @@ theorem measuredSet_spec :
       simp only [hes] at h
       obtain ⟨hnd0, hmem0⟩ := ih s0 hes
       obtain ⟨hnd, hstep⟩ := measuredEvent_spec hnd0 h
-      refine ⟨hnd, fun name p => ?_⟩
+      refine ⟨hnd, fun name p d => ?_⟩
       rw [hstep, lastAbout_append]
       by_cases ha : e.about name
       · simp [ha]
@@ -328,25 +377,44 @@ theorem measuredSet_nodup {events : List Event} {s : List Entry}
     (h : measuredSet events = .ok s) : (s.map Entry.name).Nodup :=
   (measuredSet_spec events s h).1
 
-theorem measuredHolds_iff (s : List Entry) (name p : List UInt8) :
-    measuredHolds s name p = true ↔ ⟨name, p⟩ ∈ s := by
-  simp only [measuredHolds, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+theorem measuredAs_iff (s : List Entry) (name p : List UInt8) (d : Bool) :
+    measuredAs s name p d = true ↔ ⟨name, p, d⟩ ∈ s := by
+  simp only [measuredAs, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
   constructor
-  · rintro ⟨⟨n, q⟩, hm, rfl, rfl⟩
+  · rintro ⟨⟨n, q, b⟩, hm, ⟨rfl, rfl⟩, rfl⟩
     exact hm
   · intro hm
-    exact ⟨_, hm, rfl, rfl⟩
+    exact ⟨_, hm, ⟨rfl, rfl⟩, rfl⟩
 
 /-- What `init` relies on to restore an archive: `measured_holds()` finds a
 name and payload in the set exactly when the last event that bears on the
-name, a load or an unload of it or an init record, is a load of it with
-that payload. -/
+name, a load, a deferral or an unload of it or an init record, is a load
+of it with that payload. -/
 theorem holds_iff {events : List Event} {s : List Entry}
     (h : measuredSet events = .ok s) (name p : List UInt8) :
     measuredHolds s name p = true ↔
-      lastAbout name events = some (.load name p) := by
-  rw [measuredHolds_iff]
-  exact (measuredSet_spec events s h).2 name p
+      lastAbout name events = some (.load name p) :=
+  (measuredAs_iff _ _ _ _).trans ((measuredSet_spec events s h).2 name p false)
+
+/-- What `status` lists as deferred: `measured_deferred()` finds a name and
+payload exactly when the last event that bears on the name is its deferral
+with that payload, so none since loaded or unloaded it. -/
+theorem deferred_iff {events : List Event} {s : List Entry}
+    (h : measuredSet events = .ok s) (name p : List UInt8) :
+    measuredDeferred s name p = true ↔
+      lastAbout name events = some (.deferred name p) :=
+  (measuredAs_iff _ _ _ _).trans ((measuredSet_spec events s h).2 name p true)
+
+/-- What is deferred is not held, with any payload. -/
+theorem deferred_not_held {events : List Event} {s : List Entry}
+    (h : measuredSet events = .ok s) {name p : List UInt8}
+    (hd : measuredDeferred s name p = true) (q : List UInt8) :
+    measuredHolds s name q = false := by
+  rw [deferred_iff h] at hd
+  cases hh : measuredHolds s name q
+  · rfl
+  · rw [holds_iff h, hd] at hh
+    cases hh
 
 theorem lastAbout_tail (name : List UInt8) (pre post : List Event) (e : Event)
     (he : e.about name = true) (hpost : ∀ x ∈ post, x.about name = false) :
@@ -389,13 +457,15 @@ theorem measuredSet_init (pre post : List Event) :
 
 /-- The events `upatches_line()` gives for each record shirudo writes. -/
 inductive Record where
-  | init (set : List (List UInt8 × List UInt8))
+  | init (set deferred : List (List UInt8 × List UInt8))
   | upatchLoad (name payloadHex : List UInt8)
   | upatchUnload (name payloadHex : List UInt8)
   | other
 
 def Record.events : Record → List Event
-  | .init set => .init :: set.map fun m => .load m.1 m.2
+  | .init set deferred =>
+    .init :: (set.map fun m => .load m.1 m.2) ++
+      deferred.map fun m => .deferred m.1 m.2
   | .upatchLoad n p => [.load n p]
   | .upatchUnload n p => [.unload n p]
   | .other => []

@@ -254,8 +254,10 @@ unit tests offline with the pinned Rust toolchain.
      - Covers
    * - ``t3001-upatch-parse``
      - Malformed ``.upatch`` containers are refused, files over 16 MiB
-       without mapping them, and a load refused for a name that is no
-       UTF-8 still writes its report.
+       without mapping them, a load refused for a name that is no
+       UTF-8 still writes its report and no ``--get`` document, and
+       ``--get`` naming the ``--report`` file or the upatch loaded is a
+       usage error.
    * - ``t3002-upatch-decoders``
      - Decoder metadata, Lua sandbox limits, refusal of bytecode, a
        decoder of a upatch named with 255 characters, one decoder per map.
@@ -307,6 +309,26 @@ unit tests offline with the pinned Rust toolchain.
        the programs of a upatch; a missing probe, a binary without a build
        ID, a relative path, a probe without provider or name, other
        ``usdt`` forms and a program without ``usdt.bpf.h`` are refused.
+   * - ``t3016-confidential-build``
+     - ``build --confidential`` and ``confidential = true`` in a Beefile
+       sign the mark that ``upatch info`` shows, and a build without them
+       signs none; with ``--bpf``, ``--config-base``, ``--unload``, a
+       jar, an ``[upatches.config]`` or a value that is no boolean the
+       build is refused.
+   * - ``t3025-observer-build``
+     - An object that declares it only observes is signed with the mark
+       that ``upatch info`` shows, ``kernel-obs`` among them, and one
+       without the declaration with none; an lsm or cgroup_skb program
+       that may return another value than the one that lets through, a
+       program of a kind that is there to change something, a helper or
+       kfunc not known to only read, a write to the context, a map with
+       slots for config upatches and policy labels fail the build.
+   * - ``t3018-tcx-metadata``
+     - Every device-class mask of ``tcx/ingress`` and ``tcx/egress``
+       signs with its direction and parses back, bit 4 fails, an object
+       input keeps it, and ``tc``, ``classifier``, ``action``,
+       ``tc/*``, a tcx section without a direction or a mask and a
+       malformed mask are refused.
    * - ``t3022-plain-bpf-build``
      - ``build --bpf`` writes the header of an unsigned BPF object and
        the object's bytes as they were, and refuses ``--keys-dir``,
@@ -336,7 +358,9 @@ unit tests offline with the pinned Rust toolchain.
      - Load, the payload xattr on the pin, unload.
    * - ``t3106-upatch-get``
      - ``upatch get``: its fields, the programs table, ``--source`` and
-       the JSON.
+       the JSON, and ``upatch load --get`` writing the same document to
+       a file it made 0600 from 0644, and refusing a path it cannot write before
+       it loads.
    * - ``t3107-uprobe-multi``
      - A live ``uprobe.multi`` load, refusal after a build ID change, a
        live ``uretprobe.multi`` load that runs and unloads, a live
@@ -466,6 +490,38 @@ unit tests offline with the pinned Rust toolchain.
        file by its signed path. The file rewritten in place, the
        patterns and the reasons a check cannot run are covered by the
        ``upatch_files`` and ``conditions`` unit cases.
+   * - ``t3126-tcx``
+     - A ``tcx/egress/2`` upatch attaches to the host end of a veth pair
+       whose peer is in another namespace, alone on its egress chain and
+       not on ingress, drops a datagram with DSCP 21 and passes others,
+       names ``tcx/egress/<device>`` as its location, and leaves nothing
+       after unload. Root cannot take the program's descriptor by id
+       (``ObjGet``) or create, detach or replace a tcx link on the
+       device, and the chain stays as it was. Loaded with no device it
+       waits, ``status`` lists a device added later under
+       ``XdpCovered`` as ``not attached`` until ``upatch reconcile``
+       attaches it, and a second pass adds no pin or event. A device
+       that goes away loses its link pin, the program pin stays, and a
+       repeated ``init`` adds no event. A ``tcx/ingress/2`` upatch drops
+       a marked datagram the device receives and leaves its egress chain
+       empty. Root has no descriptor of the program, taken by id, to
+       hand ``cls_bpf`` in a tc netlink request (``ObjGet``), and
+       nothing drops after unload; the test kernel has no ``cls_bpf``,
+       so the request could not attach the program even with a
+       descriptor. One upatch with an XDP and a tcx program pins each
+       program under its own prefix and a link for each, drops by both,
+       and reconcile adds nothing. Two tcx upatches on one device both
+       run, the one loaded last at the head of the chain, and each
+       unload leaves the other. A device moved to another namespace keeps
+       its link and drops there, ``status`` names it by ifindex and
+       reconcile adds nothing; moved back it runs the same program on
+       the same link. A device created in this namespace with the
+       ifindex that link reports is listed as ``not attached`` and never
+       named as the link's device: ``status`` keeps ``ifindex:<n>``
+       before reconcile and after reconcile attaches that device too.
+       A chain query that fails on one device
+       is covered by the ``upatch_verify`` unit cases: the walk hands
+       that device's errno on and goes on to the others.
    * - ``t3123-usdt``
      - A live ``usdt`` upatch reads a register, a memory and a constant
        argument at every site of two probes of a host-built target, and
@@ -511,8 +567,9 @@ unit tests offline with the pinned Rust toolchain.
    * - ``t3131-plain-bpf-refused``
      - ``upatch load`` refuses an unsigned BPF object from ``build
        --bpf`` in its parse phase as ``parser_rejected`` with
-       ``ENOEXEC``, and adds no pin, no archive and no eventlog line; its
-       program loaded with ``bpf()`` is refused as ``LoadNotLoader``.
+       ``ENOEXEC``, and adds no pin, no archive and no eventlog line;
+       its program loaded with ``bpf()`` is refused as
+       ``LoadNotLoader``.
    * - ``t3121-rust-upatches``
      - Functional CI shard 1 builds four Rust fixtures with Rust
        nightly-2026-09-17. The upatch guest checks socket and file denials, the
@@ -603,6 +660,21 @@ unit tests offline with the pinned Rust toolchain.
        its retries and the exit status it does not retry, that it does
        not hold up the boot, and the packages
        that enable it.
+   * - ``t4011-records-chain``
+     - The chain of sealed records on the libtpms simulator, checked by
+       a receiver that shares no code with it
+       (:src:`testing/helper/records_check.py`): the envelopes of an
+       exporter fold to the records index; a dropped envelope, the
+       newest one included, and a repeated, reordered, altered, forged
+       or foreign one do not; an export stopped after its drain or before
+       its seal names its interval as lost. A TPM reset clears the index
+       and the numbers go on. A restored checkpoint opens an interval
+       where one was, and what was withheld before the restore shows in
+       nothing; the disk or the TPM restored alone is a cut. A clone on a
+       new TPM starts at interval 1.
+       ``attest`` certifies the index from its first extension on, and
+       ``attest verify`` refuses an altered value or signature and a
+       certification of the register in its place.
    * - ``t4101-initrd``
      - The production configuration: ``init`` from the initrd, its
        messages in the journal once, adoption, PCR 11 after the binding,
@@ -615,6 +687,11 @@ unit tests offline with the pinned Rust toolchain.
        it private, through ``mount(2)``. Sharing a plain directory
        under ``/run``, as ``ip netns add`` does, gets the kernel's
        ``EINVAL`` and no ``BpffsMount`` count.
+       The pivot is held by its result, the root file system the suite
+       runs on. Whether PID 1 got there by a native ``pivot_root`` or by
+       systemd's move-mount fallback is not checked: only the trace
+       buffer tells them apart, and shirudo refuses it once its policy
+       is loaded (:ref:`T13 <tm-t13>`).
    * - ``t4102-tpm-chain``
      - Replay, measured load and unload, evidence from the VM's TPM, to
        a file and with ``--output=-`` to standard output, challenges
@@ -631,7 +708,9 @@ unit tests offline with the pinned Rust toolchain.
    * - ``t4103-nv-writer``
      - The ``tpm_command`` guard: root without authority cannot extend
        the register, through inherited and nonblocking descriptors
-       too.
+       too, and cannot define, undefine, extend, write, lock or otherwise
+       change the records index, while the same commands on the next index
+       reach the TPM.
    * - ``t4104-keepalive-quote``
      - The keepalive quote under ``shirudo-quote-check``: it covers the
        body, its signer is the attestation key of ``attest`` under the
@@ -736,7 +815,7 @@ unit tests offline with the pinned Rust toolchain.
        whose uprobe target the next boot does not find as built, one
        gone with the guest's ``/tmp`` and one on the root disk replaced
        by another build: ``init`` completes in the initrd without them,
-       their archives are gone, the journal names each with its reason,
+       their archives, which no tree recorded, are gone, the journal names each with its reason,
        and ``status`` lists both as not restored under
        ``BinariesCovered`` with the verdict ``degraded``; the unload
        directive of one and a load of the other take their entries away.
@@ -891,9 +970,10 @@ unit tests offline with the pinned Rust toolchain.
        dumps core without authority: the dump cannot unlink a pin or
        replace a sealed file, and ``SealCoreDump`` counts it
    * - ``t6146-uprobe``
-     - A uprobe set through tracefs on the runtime binary leaves the
-       commands it reaches without authority, counted as
-       ``SealUprobe``, until it is removed
+     - A uprobe set through the perf PMU on the runtime binary, the route
+       lockdown leaves open, leaves the commands it reaches without
+       authority, counted as ``SealUprobe``, and a load without the probe
+       succeeds
    * - ``t6147-forged-records``
      - A load in a namespace with a ``/run`` of root's making and a
        forged pending record, or another boot ID bound over ``/proc``,
@@ -960,6 +1040,25 @@ unit tests offline with the pinned Rust toolchain.
        ships them, with no drop-in, start the runtime image's binary: no
        run of the timer and reconcile services is refused the identity
        pin or counts as ``ObjGet``
+   * - ``t6162-cgroup-device``
+     - Unsigned cgroup device filters of runc's shape and constant ones
+       load, attach to a cgroup and decide its opens; a device program
+       with a call, a map load, a stack read, the context pointer in
+       its verdict, a jump back or CO-RE records is refused and counted
+       as ``LoadNotLoader``; a device program attaches as no other type
+   * - ``t6161-loader-map-by-id``
+     - A signed program's ``bpf()`` calls from kernel context open no
+       map by id: each ``BPF_MAP_GET_FD_BY_ID`` is refused and counted
+       as ``ObjGet``
+   * - ``t6163-tracing-reads``
+     - With a confidential upatch loaded, opening the trace buffer,
+       ``uprobe_events``, ``dynamic_events`` or ``kprobe_events`` fails
+       with ``EPERM`` and counts on ``Other``, so the kernel's tracing
+       reads none of its maps, and so does a perf event, on a CPU or on
+       the calling task, that asks for ``PERF_SAMPLE_REGS_INTR``,
+       ``PERF_SAMPLE_REGS_USER`` or ``PERF_SAMPLE_STACK_USER``; a perf
+       event that samples or counts without them opens, and a kprobe, a
+       uprobe and a tracepoint upatch still load and unload
 
 ``bpm`` (7)
 ~~~~~~~~~~~
@@ -1153,7 +1252,8 @@ unit tests offline with the pinned Rust toolchain.
        is; the operation applies once the config reads.
    * - ``t7105-bpm-tree-loaded``
      - An add whose upatch is already loaded with its payload counts as
-       installed; a direct load of it is still refused.
+       installed, and the tree takes it over; a direct load of it is
+       still refused.
    * - ``t7106-bpm-tree-outcomes``
      - The outcomes record: a line for an applied, an unmatched and a
        module-absent operation, one line for each ``seq`` after a sync
@@ -1383,10 +1483,26 @@ unit tests offline with the pinned Rust toolchain.
        holds from 4096 to 96, and the tree adds 97. A node that follows
        it loads 96; the sync stops at the last add under
        ``upatch_install``, again on the next run with nothing changed,
-       and a load by hand reports ``upatches_full``. An unload makes
-       room for the add, and a signed config that names another tree
-       takes the node off with every upatch unloaded and ``status``
-       ``ok``. The test prints how long the loads and the unloads took.
+       and a load by hand reports ``upatches_full``. An unload by hand
+       of a upatch the tree loaded is refused ``tree_bound``, and a
+       signed config that names another tree takes the node off with
+       every upatch unloaded and ``status`` ``ok``. The test prints how
+       long the loads and the unloads took.
+   * - ``t7137-bpm-tree-deferred``
+     - In ``functional/bpm-defer/``, a separate VM that boots twice. A
+       tree loads a upatch signed to only observe and two that are not,
+       and another marked one is loaded by hand. Root can hold, edit or
+       give a tree's record to none of their archives; the fault helper
+       names the archive of one that is not marked as a held one, and
+       gives the one loaded by hand the tree's record. The second boot
+       leaves only the tree's marked one to its sync, in the ``init``
+       record's ``deferred``, restores the one loaded by hand and the
+       other, and has the renamed one on record nowhere. ``status`` lists
+       the deferred one and warns only of the renamed one, a second
+       ``init`` changes neither, and the ``init`` event is that of a boot
+       that deferred the upatch, not of one that restored it. A sync a
+       mount keeps from the archive leaves a warning; the next loads what
+       is held with no registry to answer, and the evidence says so.
    * - ``t7125-bpm-package-java``
      - A package with a Java upatch and real JVMs: an install that finds
        the payload already loaded, as one retried after a stop, has a
@@ -1398,6 +1514,30 @@ unit tests offline with the pinned Rust toolchain.
        config upatch after it: both get outcome 3, the config the
        status ``skipped: base not loaded``, and the next sync has
        nothing left to apply.
+   * - ``t7125-bpm-tree-bound``
+     - In ``functional/bpm-bound/``, a VM of its own, as the node starts
+       without a tree: a upatch no tree loaded unloads by hand; a tree's
+       ``add`` takes over the same payload loaded by hand and records
+       the tree on its archive, which root can neither change nor take
+       off; its unload directive by hand is refused ``tree_bound``, a
+       publication of another tree that deletes the same payload is
+       refused, and past the fork a publication of the source tree under
+       the same ID that deletes it is refused ``history_prefix``; the
+       delete of its own tree unloads it
+   * - ``t7126-bpm-tree-held``
+     - In ``functional/bpm-reboot/``, a VM of its own that boots twice.
+       A tree loads a upatch whose uprobe target root then replaces with
+       another build. The second boot leaves it out and holds its
+       archive with the tree's record, which root can neither remove nor
+       rename; ``status`` lists it under ``BinariesCovered``, its unload
+       directive and a load by hand are refused ``tree_bound``, and a
+       sync leaves it held. With the build back, a sync does not load it
+       while the held archive is bound over itself or a labeled
+       directory over the archives, and the tree's delete stays pending
+       under either and under a file bound over the held archive. Once
+       nothing covers them, the next sync loads it again as the add the
+       tree's state holds and applies the delete, which drops the add,
+       and a later sync loads nothing back.
 
 ``otel`` (8)
 ~~~~~~~~~~~~
@@ -1451,6 +1591,22 @@ unit tests offline with the pinned Rust toolchain.
      - ``status --otel`` on a target: one record, the body as a string
        with its keys in order, the quote as the one attribute and the
        severity of the verdict
+   * - ``t8107-sealed-map``
+     - The maps of a confidential upatch on a target. Without a records
+       key ``upatch map`` in each form, ``upatch get`` and ``upatch load
+       --get`` refuse and show nothing, and ``--all`` exports the other
+       upatches. With one, each shows envelopes alone, which open to the
+       map's records and to when the kernel loaded the upatch, which the
+       clock of the target does not change. Standard output and a file of
+       the command line,
+       with ``--all`` too, get looks, which leave the records in the map
+       and the records index as it is. An export to the collector or to
+       the file of the config drains the map and extends the index, whose
+       value the envelopes fold to; a file beside the collector gets a
+       copy, whose failure loses no interval; one that no collector took
+       names its interval as lost; a peek the collector gets is no cut;
+       root cannot take the mark off the pins; a upatch without the mark
+       reads the same before and after, and defines no records index.
 
 ``end2end`` (9)
 ~~~~~~~~~~~~~~~
@@ -1719,7 +1875,7 @@ OCI registry. The macOS workflow checks the Lima template with
 Unit suites and fuzz targets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The unit suites in :src:`testing/unit/` cover 49 of the modules in
+The unit suites in :src:`testing/unit/` cover 50 of the modules in
 :src:`util/`: ``attest``, ``bpm_cleanup``, ``bpm_install``, ``bpm_oci``,
 ``bpm_package``, ``bpm_state``,
 ``bpm_tree``, ``bpm_tree_overlap``, ``bpm_tree_state``, ``chain``,
@@ -1727,14 +1883,15 @@ The unit suites in :src:`testing/unit/` cover 49 of the modules in
 ``curl``, ``enroll``, ``eventlog``, ``format``, ``hex``, ``http``,
 ``identity``, ``image_cache``, ``io``,
 ``java_agent``, ``java_attach``, ``java_attach_wire``, ``json``, ``kconfig``,
-``kernel_abi``,
+``kernel_abi``, ``kernel_btf``,
 ``keepalive``, ``keepalive_quote``, ``kernel_build_id``,
 ``kernel_prereq``, ``kernel_release``, ``keys``, ``log``, ``measured``,
 ``options``,
-``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``tenant``,
-``timefmt``, ``tpm``, ``tree_service``, ``upatch``, ``upatch_decode``,
-``upatch_files``, ``upatch_maps``, ``upatch_pins``, ``upatch_resolve``,
-``upatch_usdt``, ``upatch_verify``, ``usdt`` and ``xdp``, and
+``paths``, ``report``, ``seal``, ``string``, ``sysinfo``, ``tcx``,
+``tenant``, ``timefmt``, ``tpm``, ``tree_service``, ``upatch``,
+``upatch_decode``, ``upatch_files``, ``upatch_maps``, ``upatch_pins``,
+``upatch_resolve``, ``upatch_usdt``, ``upatch_verify``, ``usdt`` and
+``xdp``, and
 ``overflow`` the arithmetic of
 :src:`include/shirudo/overflow.h`. ``jar`` covers the
 checks of a Java agent's jar in :src:`util/jar.c`: stored and deflated manifests, a
@@ -1816,9 +1973,21 @@ a label that needs JSON escapes and a full list of long escaped labels.
 ``quote_check`` covers the rows of
 ``shirudo-quote-check`` in :src:`tools/quote-check/row.c`, on quotes a
 software P-384 key signs: every reject reason, the signer's qualified
-name, the empty PCR selection and the base64 of each field. The other
+name, the empty PCR selection and the base64 of each field.
+``libbpf_core`` holds the vendored libbpf's one-pass CO-RE candidate
+search to upstream's search of one type at a time, on flavored names,
+names of 63 characters and more, an enum beside an enum64, and every
+named type of the running kernel's BTF. The other
 modules are reached through the test helpers, the fuzz targets and the binaries
 the functional tests run.
+
+Three more suites cover the sealed records: ``hpke`` opens what
+:src:`util/hpke.c` seals with a receiver of its own
+(:src:`testing/helper/hpke-open.h`), which it first holds to a message
+that Go's ``crypto/hpke`` sealed. ``records`` opens the envelopes of
+:src:`util/records.c` with it too, and holds the two events of an
+interval to digests computed outside shirudo. ``sealed_map`` opens what
+:src:`util/sealed_map.c` makes of a map, and refuses keys that are none.
 
 The ``image_cache`` suite interrupts an HTTPS fetch during a stalled DNS
 lookup and checks that the command removes the staging directory and
@@ -2055,9 +2224,14 @@ Coverage by area
    * - TPM register
      - ``t4001``, ``t4003``, ``t4101``, ``t4102``, ``t4103``,
        ``t6125``, ``t6128``, ``t6143``, ``t6144``. Unit: ``chain``, ``tpm``
+   * - Sealed records
+     - ``t3016``, ``t4011``, ``t4103``, ``t8107``. Unit: ``hpke``,
+       ``records``, ``sealed_map``, ``upatch``, ``upatch_decode``,
+       ``upatch_pins``
    * - Attestation
      - ``t2003``, ``t2005``, ``t4003``, ``t4004``, ``t4008``,
-       ``t4102``, ``t4104``, ``t9105``, ``t9109``, ``t9112``. Fuzz:
+       ``t4011``, ``t4102``, ``t4104``, ``t9105``, ``t9109``, ``t9112``.
+       Fuzz:
        ``attest``, ``attest-report``, ``tpm-wire``. Unit:
        ``crypto_openssl``
    * - Eventlog
@@ -2081,7 +2255,7 @@ Coverage by area
      - ``t3011``, ``t5004``, ``t7005``, ``t7007``, ``t7008``, ``t7009``,
        ``t7015``, ``t7101``, ``t7102``, ``t7103``, ``t7104``, ``t7105``, ``t7106``,
        ``t7107``, ``t7108``, ``t7109``, ``t7110``, ``t7113``,
-       ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``,
+       ``t7125``, ``t9105``, ``t9109``, ``t9110``, ``t9111``, ``t9121``,
        ``t9122``, ``t9123``, ``t9124``, ``t9125``, ``t9126``.
        Fuzz: ``tree``, ``tree-merge``, ``tree-union``,
        ``tree-service``, ``tree-state``, ``kconfig``. Unit: ``bpm_tree``,
@@ -2097,7 +2271,7 @@ Coverage by area
        ``t6142``. Unit: ``upatch_files``
    * - Telemetry
      - ``t4006``, ``t4104``, ``t6139``, ``t7109``, ``t7110``, ``t8001`` to
-       ``t8007``, ``t8101`` to ``t8106``, ``t9101`` to ``t9105``,
+       ``t8007``, ``t8101`` to ``t8107``, ``t9101`` to ``t9105``,
        ``t9107``, ``t9109``, ``t9110``, ``t9111``. Fuzz: ``otel``,
        ``quote-check``,
        ``serializer``.
@@ -2163,7 +2337,8 @@ The threats are those of :doc:`/security/threat-model`.
        ``t5010``, ``t5101``, ``t7001``, ``t7003``, ``t7008``, ``t8005``.
        Unit: ``bpm_package``, ``crypto_openssl``, ``keys``
    * - :ref:`T9 <tm-t9>` A target lying about its state
-     - ``t4001``, ``t4003``, ``t4004``, ``t4102``, ``t9105``, ``t9112``
+     - ``t4001``, ``t4003``, ``t4004``, ``t4011``, ``t4102``, ``t9105``,
+       ``t9112``
    * - :ref:`T10 <tm-t10>` An attempt that leaves no trace
      - ``t6003``, ``t6108``, ``t6118``, ``t6119``, ``t6120``,
        ``t6121``, ``t6124``, ``t6126``, ``t6135``, ``t6137``, ``t6158``
@@ -2173,6 +2348,9 @@ The threats are those of :doc:`/security/threat-model`.
        ``t6113``, ``t6127``, ``t6130``, ``t6131``, ``t6132``
    * - :ref:`T12 <tm-t12>` Interrupted image activation
      - ``t4004``, ``t5007``, ``t5105``, ``t6004``
+   * - :ref:`T13 <tm-t13>` Reading or draining upatch state
+     - ``t0057``, ``t4011``, ``t4103``, ``t6107``, ``t6108``, ``t6109``,
+       ``t6110``, ``t6161``, ``t8107``
 
 Coverage of tamper counters
 ---------------------------
@@ -2226,10 +2404,12 @@ Coverage of integrity counters
 ``t6003`` checks that every integrity counter has a name and a meaning.
 ``t6154`` asserts that a refusal moves ``ModuleSignature``, ``Kcore``
 and ``PciAccess``, the last two where the kernel has them, and that
-``status``, its JSON and the keepalive report the counters. No test
-moves the others. The test guest boots without UEFI firmware, so it has
-no efivarfs for ``HibernateLocation``, and ``KexecSignature`` cannot
-move while the ``Kexec`` guard refuses every kexec image first.
+``status``, its JSON and the keepalive report the counters. ``t6163``
+moves ``Other`` by opening the tracefs that reads kernel memory and a
+perf event that samples registers or the user stack. No test moves the
+rest. The test guest boots without UEFI firmware, so it has no efivarfs
+for ``HibernateLocation``, and ``KexecSignature`` cannot move while the
+``Kexec`` guard refuses every kexec image first.
 
 Not covered
 -----------
@@ -2257,7 +2437,7 @@ Most of these attacks are open threats in
   covers, so that it binds the register again.
 - A target whose kernel runs the lockdown LSM, in integrity or in
   confidentiality mode. The test kernel enables no lockdown, so
-  ``t6154`` covers what ``bpf2`` refuses on its own.
+  ``t6154`` and ``t6163`` cover what ``bpf2`` refuses on its own.
 - A failure of ``shirudo-initrd.service`` that lets the boot continue
   without enforcement, and a first ``init`` outside the initrd.
 - Another LSM denying the read of a seal label. The test kernel runs
@@ -2274,6 +2454,9 @@ Most of these attacks are open threats in
   ``i2c-dev`` or ``spidev``.
 - A write of the ``HibernateLocation`` EFI variable: the test guest
   boots without UEFI firmware and has no efivarfs.
+- A perf event with ``aux_output``, which needs an Intel processor that
+  writes PEBS records into a Processor Trace buffer, and a read by the
+  kernel debugger, which the test kernel does not have.
 
 Tests that assert behavior the threat model lists as a threat to
 resolve. They change when that threat is resolved:

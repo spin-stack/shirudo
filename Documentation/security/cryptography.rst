@@ -209,6 +209,38 @@ collector, uses the same policy:
   and its key, both or neither. shirudo passes the two PEM files to
   libcurl and does not restrict the key's algorithm.
 
+Sealed records
+--------------
+
+The maps of a upatch signed as confidential leave the target in HPKE
+messages (RFC 9180), base mode, one per map, to the public key in the
+signed config image:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 38 40
+
+   * - Part
+     - Algorithm
+     - Use
+   * - KEM
+     - ``MLKEM1024-P384``, ``0x0051``: ML-KEM-1024 and ECDH on NIST
+       P-384, combined with SHA3-256.
+     - The records stay secret as long as either of the two holds.
+   * - KDF
+     - ``SHAKE256``, ``0x0011``
+     - The key and the nonce of the message.
+   * - AEAD
+     - ``AES-256-GCM``, ``0x0002``
+     - The records, with the interval's number and the value of the
+       records index before it as associated data.
+   * - Records index
+     - NV extend index ``0x01818E05`` with SHA-256
+     - The number of each interval and the SHA-256 of its envelope.
+
+Base mode does not authenticate the sender: the records index does, see
+:doc:`/reference/formats/sealed-records`.
+
 TPM
 ---
 
@@ -304,6 +336,10 @@ Key custody
      - The private parts never leave the TPM. The primaries are
        recreated from their templates when needed. The NV writer's seed
        is in the identity map and is not secret.
+   * - Records key
+     - With whoever reads the records of confidential upatches
+     - Opens their envelopes. The target holds the public key alone, in
+       the signed config image. shirudo does not make the pair.
    * - TPM owner password
      - ``tpm.owner_auth`` in the runtime image's settings
      - Readable by root on the target (residual risk :ref:`R20 <tm-r20>`).

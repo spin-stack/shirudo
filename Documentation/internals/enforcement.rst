@@ -97,7 +97,8 @@ The objects share eight maps, which ``init`` hands from ``bpf2`` to
 ``init`` freezes every one of them against userspace writes except
 ``shirudo_roots``, which an authorized task writes before each config
 mapping. ``bpf2`` also keeps ``shirudo_mnt_rec`` for the bpffs
-mount it records, and ``seal`` keeps its scratch buffer and
+mount it records and ``shirudo_device_scan``, task storage for the scan
+of a cgroup device program, which it deletes when the scan ends, and ``seal`` keeps its scratch buffer and
 ``seal_dir_marks``, the inode storage of its marks on files and
 directories.
 
@@ -123,8 +124,8 @@ gets, keeps and loses the mark.
 
 The ``bpf()`` hooks have a second discriminator. ``lsm/bpf`` and
 ``lsm/bpf_prog_load`` receive ``bool kernel``, which is true for calls a
-signed loader makes from inside the kernel. Those calls are allowed;
-userspace calls are filtered.
+signed loader makes from inside the kernel. Those calls are allowed
+but for ``BPF_MAP_GET_FD_BY_ID``; userspace calls are filtered.
 
 No guard looks at the user ID, a capability or the path of the
 executable. Root has all of those, and a path can be replaced.
@@ -169,13 +170,42 @@ The BPF system call
     ``lsm/bpf`` admits a userspace ``BPF_PROG_LOAD`` only for a
     ``BPF_PROG_TYPE_SYSCALL`` program with a signature, and
     ``lsm/bpf_prog_load`` admits it only when the kernel verified it
-    against the ``.bpf`` keyring. Map creation, update and freeze, test
+    against the ``.bpf`` keyring. The one exception is a cgroup device
+    filter, below. Map creation, update and freeze, test
     runs, link creation, raw tracepoint attach and pinning need runtime
     authority. Every command shirudo has not classified, including
-    ``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``, ``BPF_PROG_DETACH``,
-    ``BPF_BTF_LOAD`` and every map delete, is refused to every userspace
-    caller, shirudo included, so a command a later kernel adds stays
-    refused until someone classifies it.
+    ``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``, ``BPF_PROG_ATTACH`` and
+    ``BPF_PROG_DETACH`` of any other attach type, ``BPF_BTF_LOAD`` and
+    every map delete, is refused to every userspace caller, shirudo
+    included, so a command a later kernel adds stays refused until
+    someone classifies it.
+
+Cgroup device filters
+    On cgroup v2 a container runtime, runc among them, and systemd's
+    ``DevicePolicy=`` enforce device access with a
+    ``BPF_PROG_TYPE_CGROUP_DEVICE`` program they build at run time, which
+    no operator can sign. ``lsm/bpf_prog_load`` admits such a program
+    unsigned when its verdict can depend on the device and the access
+    alone, and ``lsm/bpf`` lets ``BPF_PROG_ATTACH`` and
+    ``BPF_PROG_DETACH`` through for the attach type
+    ``BPF_CGROUP_DEVICE``. The kernel resolves the attached program for
+    that type only, and shirudo signs none of it.
+
+    The program type alone would admit far more: the kernel gives it the
+    base helpers, ``bpf_probe_read_kernel()`` and
+    ``bpf_get_current_task_btf()`` among them, the cgroup and common
+    kfuncs, ``bpf_rdonly_cast()`` among them, maps and kernel symbols.
+    So the hook reads the instructions, the kernel's copy, before the
+    verifier runs, and admits only the forms runc's and systemd's filters
+    use: loads of the context through ``r1``, ALU on registers and
+    constants, forward jumps and the exit. A call of any kind, a 64-bit
+    immediate load, the stack, a jump back, or a read of ``r1`` on a path
+    where it may still be the context pointer, other than such a load,
+    refuses the program; so do BTF, func, line or CO-RE records, an
+    ``fd_array``, program flags, a token and more than 4096
+    instructions. What is left reads three integers and returns 0 or 1:
+    it can only narrow what a cgroup opens, since the kernel allows a
+    device only when every program on the cgroup's path does.
 
 Descriptors and pins
     A descriptor keeps its object alive. A link held open stays attached
@@ -190,8 +220,10 @@ Descriptors and pins
     task the opening of anything but a directory in the private bpffs,
     since a pin opened as a file reads a map's contents; directories stay
     listable. ``BPF_PROG_GET_FD_BY_ID`` stays allowed for types other than
-    XDP. ``lsm/bpf_prog`` keeps XDP descriptors to runtime authority,
-    since netlink can attach them without passing through ``bpf()``.
+    XDP and tc. ``lsm/bpf_prog`` keeps XDP, ``sched_cls`` and
+    ``sched_act`` descriptors to runtime authority, since netlink can
+    attach them without passing through ``bpf()``: rtnetlink an XDP
+    program, ``cls_bpf`` and ``act_bpf`` a tc one.
     ``BPF_BTF_GET_FD_BY_ID`` stays allowed. Root without authority cannot read
     shirudo's maps or hold one of its links open by pin or by id.
     ``lsm/file_ioctl`` refuses ``PERF_EVENT_IOC_SET_BPF``, which binds a
@@ -242,13 +274,22 @@ Kexec
 Lockdown
     ``lsm/locked_down`` refuses, to every caller, what the kernel's
     lockdown in integrity mode refuses, the ways root has to change the
-    running kernel, and ``/proc/kcore``, which that mode leaves
-    readable, an unsigned module among them. The hibernation check is
-    refused without a count, because every read of ``/sys/power/state``
-    makes one, and ``lsm/file_open`` refuses a write of the
-    ``HibernateLocation`` EFI variable, from which the next boot's
-    initrd would resume. The kernel's lockdown LSM, where it runs,
-    decides first, and covers the boot before ``init``.
+    running kernel, an unsigned module among them, and two that mode
+    leaves open, ``/proc/kcore`` and a read by the kernel debugger. It
+    also refuses three reasons that mode leaves open,
+    ``LOCKDOWN_KPROBES``, ``LOCKDOWN_PERF`` and ``LOCKDOWN_TRACEFS``, to
+    callers without runtime authority, which closes the kernel-memory
+    read a kprobe or a tracefs event gives root over a confidential
+    upatch's maps, and the kernel's registers a perf event samples with
+    ``PERF_SAMPLE_REGS_INTR`` (:ref:`T13 <tm-t13>`). ``seal`` refuses
+    the perf events that sample user registers or the user stack, which
+    no lockdown reason gates. shirudo's own probes, which reach
+    ``LOCKDOWN_KPROBES`` through the perf PMU, still attach. The
+    hibernation check is refused without a count, because every read of
+    ``/sys/power/state`` makes one, and ``lsm/file_open`` refuses a
+    write of the ``HibernateLocation`` EFI variable, from which the next
+    boot's initrd would resume. The kernel's lockdown LSM, where it
+    runs, decides first, and covers the boot before ``init``.
 
 Writable state
     ``seal`` refuses changes to labeled inodes under
@@ -340,9 +381,11 @@ Hook reference
 --------------
 
 The programs of ``bpf2`` and those of ``seal`` have a table each.
-"Authority" means runtime authority as above. The last column says
-what the program does when it cannot decide: when a read fails, when
-storage cannot be allocated, or when the record it needs is missing.
+"Authority" means runtime authority as above. "Host PID 1" is the
+process whose ID is 1 in the initial PID namespace, from any of its
+threads. The last column says what the program does when it cannot
+decide: when a read fails, when storage cannot be allocated, or when
+the record it needs is missing.
 
 Hooks in bpf2
 ~~~~~~~~~~~~~
@@ -357,11 +400,14 @@ Hooks in bpf2
      - Cannot decide
    * - ``lsm/bpf``
      - With ``kernel`` false: a program load of another type than
-       ``BPF_PROG_TYPE_SYSCALL``, or without a signature size, to every
-       caller. Map create, update and freeze, test run, link create, raw
+       ``BPF_PROG_TYPE_SYSCALL`` or ``BPF_PROG_TYPE_CGROUP_DEVICE``, or
+       a ``BPF_PROG_TYPE_SYSCALL`` load without a signature size, to
+       every caller. ``BPF_PROG_ATTACH`` and ``BPF_PROG_DETACH`` of
+       another attach type than ``BPF_CGROUP_DEVICE``, to every caller. Map create, update and freeze, test run, link create, raw
        tracepoint open, object pin, object get, map and link fd by id,
        to a task without authority. Every unclassified command to every
-       caller. Allows every call with ``kernel`` true and the read-only
+       caller. With ``kernel`` true: map fd by id, to every caller.
+       Allows every other call with ``kernel`` true and the read-only
        commands: map lookups, ``GET_NEXT_ID``, ``PROG_GET_FD_BY_ID``,
        ``BTF_GET_FD_BY_ID``, ``OBJ_GET_INFO_BY_FD``, ``PROG_QUERY``,
        ``TASK_FD_QUERY``.
@@ -372,8 +418,11 @@ Hooks in bpf2
    * - ``lsm/bpf_prog_load``
      - A userspace load the kernel did not verify, verified against
        another keyring kind than ``.bpf``, or with a non-zero keyring
-       serial other than the frozen one. Allows ``kernel`` true.
-     - ``EACCES``: ``LoadUnverified``, ``LoadKeyringKind``,
+       serial other than the frozen one. Allows ``kernel`` true, and an
+       unverified cgroup device program of the forms above; refuses
+       one of any other form.
+     - ``EACCES``: ``LoadNotLoader`` (a device program of another
+       form), ``LoadUnverified``, ``LoadKeyringKind``,
        ``LoadKeyring`` (never reached: the kernel records serial 0 for
        ``.bpf``).
      - Closed: no frozen keyring serial refuses every load, uncounted.
@@ -383,8 +432,9 @@ Hooks in bpf2
        (read-only).
      - Closed.
    * - ``lsm/bpf_prog``
-     - An XDP program descriptor to a task without authority, including
-       acquisition by program ID. Other program types stay allowed.
+     - An XDP, ``sched_cls`` or ``sched_act`` program descriptor to a
+       task without authority, including acquisition by program ID.
+       Other program types stay allowed.
      - ``EACCES``: ``ObjGet``.
      - Closed.
    * - ``lsm/file_open``
@@ -517,10 +567,14 @@ Hooks in bpf2
      - Unconditional.
    * - ``lsm/locked_down``
      - Every lockdown reason of integrity mode, an unsigned module
-       included, and ``LOCKDOWN_KCORE``, to every caller.
-     - ``EPERM``: the integrity counter of the reason;
-       hibernation uncounted.
-     - Unconditional; the kernel's lockdown LSM decides first.
+       included, ``LOCKDOWN_KCORE`` and ``LOCKDOWN_DBG_READ_KERNEL``, to
+       every caller; ``LOCKDOWN_KPROBES``, ``LOCKDOWN_PERF`` and
+       ``LOCKDOWN_TRACEFS`` to a caller without runtime authority (T13).
+     - ``EPERM``: the integrity counter of the reason, the debugger's
+       read and the three tracing reasons on ``Other``; hibernation
+       uncounted.
+     - The kernel's lockdown LSM decides first. A task with runtime
+       authority passes the three tracing reasons and no other.
 
 Hooks in seal
 ~~~~~~~~~~~~~
@@ -594,9 +648,15 @@ Hooks in seal
      - ``EACCES``, uncounted
      - Closed, with carried patch 0024.
    * - ``lsm/perf_event_alloc``
-     - A perf event bound to a marked task. CPU-wide events have no task
-       and are not checked.
-     - ``EACCES``: ``SealPerf``
+     - A perf event bound to a marked task. By a caller without runtime
+       authority, an event on any task or CPU with
+       ``PERF_SAMPLE_REGS_USER`` or ``PERF_SAMPLE_STACK_USER``, which
+       copies the registers or the stack of the task it samples, a marked
+       one included, or with ``aux_output``, which has an Intel processor
+       write the kernel's registers into a trace buffer without a
+       lockdown check (T13).
+     - ``EACCES``: ``SealPerf``; for the sample types and ``aux_output``,
+       ``EPERM``: the integrity counter ``Other``
      - Not applicable.
    * - ``lsm/mmap_file``
      - An executable mapping in a task with runtime authority, other
@@ -683,8 +743,8 @@ The hooks decide only what reaches them. These paths do not:
 - The ``kernel`` argument is true for every ``bpf()`` call through a
   kernel pointer, including BPF that kernel code loads with
   ``kern_sys_bpf()``, such as a light skeleton in a module.
-- ``BPF_PROG_GET_FD_BY_ID`` stays open except for XDP descriptors,
-  which ``lsm/bpf_prog`` guards. ``lsm/bpf`` and
+- ``BPF_PROG_GET_FD_BY_ID`` stays open except for XDP and tc
+  descriptors, which ``lsm/bpf_prog`` guards. ``lsm/bpf`` and
   ``lsm/file_ioctl`` refuse the ``bpf()`` attach commands and the perf
   ioctl to tasks without authority; other kernel interfaces that take a
   program descriptor are not hooked here.
@@ -693,7 +753,9 @@ The hooks decide only what reaches them. These paths do not:
   ``lsm/sb_mount``, which refuses the legacy move for that reason.
 - A perf event bound to a task before that task execs the runtime image
   survives the exec, and CPU-wide events and probes on the runtime
-  binary are not checked.
+  binary are not refused, unless they sample registers or the user
+  stack. The user call chain they may take can carry words of a marked
+  task's memory on x86-64 (D9 in :doc:`/security/threat-model`).
 - ``lsm/tpm_command`` sees commands written to ``/dev/tpm0`` and
   ``/dev/tpmrm0``. A TPM reached around the kernel's TPM character
   devices is outside it. The hook is not in bpf-next;

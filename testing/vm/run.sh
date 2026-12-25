@@ -1804,10 +1804,15 @@ ethernets:
     optional: false
 EOF
 
-# The image-reboot family runs its target tests over two boots of one VM:
-# the guest reboots between them, which keeps the disk and resets the TPM.
+# The image-reboot, bpm-defer and bpm-reboot families run their target
+# tests over two boots of one VM: the guest reboots between them, which
+# keeps the disk and resets the TPM.
 VM_BOOTS=1
-[[ "$VM_MODE" != test || "$VM_SUITE" != image-reboot ]] || VM_BOOTS=2
+if [[ "$VM_MODE" == test ]]; then
+	case "$VM_SUITE" in
+	image-reboot | bpm-defer | bpm-reboot) VM_BOOTS=2 ;;
+	esac
+fi
 
 cat >"$USER_DATA" <<'EOF'
 #cloud-config
@@ -1979,9 +1984,6 @@ if [[ "$VM_ROLE" == target ]]; then
 	# seal it, as a production initrd does.
 	KERNEL_LSM_ARGS="lsm=bpf bpf.keyring_unsealed=1"
 	KERNEL_LSM_ARGS+=" dm_verity.keyring_unsealed=1 initcall_debug ignore_loglevel"
-	if [[ "$VM_INITRD" == 1 && "$VM_SUITE" == tpm ]]; then
-		KERNEL_LSM_ARGS+=" trace_event=syscalls:sys_exit_pivot_root"
-	fi
 fi
 KERNEL_NET_DEVICE="virtio-net-pci,netdev=net0"
 

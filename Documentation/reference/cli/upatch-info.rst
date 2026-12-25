@@ -72,7 +72,9 @@ Options
        ``signed_name``, ``attach_metadata_len``, ``jar_len`` (0 but for
        a Java load), ``unload_payload_sha256``, ``config_base``,
        ``config_map`` and ``config_key`` (``null`` but for a config
-       upatch) and ``decoders``, each with ``language``,
+       upatch), ``confidential`` (whether it is signed as one whose maps
+       are shown sealed), ``observes_only`` (whether it is signed as one
+       whose programs only observe) and ``decoders``, each with ``language``,
        ``api_version``, ``input_format``, ``export_signal``, ``upatch``
        (``null`` when the manifest names none), ``map``,
        ``source_file``, ``entrypoint`` and ``source_len``.
@@ -143,7 +145,7 @@ The JSON form of the same artifact:
 .. code-block:: console
 
    operator$ shirudo upatch info --json basic.upatch
-   {"schema":1,"path":"basic.upatch","name":"basic","type":"load","payload_type":"bpf","format_version":1,"payload_sha256":"17dee882d6dd809cc2565226b0ca2a423f80b4560f8bcb17d7aaa6a9624a6ca0","file_size":8589,"loader_insns_off":360,"loader_insns_len":992,"log_buffer_size":1048576,"data_off":6205,"data_len":2384,"signature_off":1352,"signature_len":4853,"signed_name":"basic","attach_metadata_len":176,"jar_len":0,"unload_payload_sha256":null,"config_base":null,"config_map":null,"config_key":null,"decoders":[]}
+   {"schema":1,"path":"basic.upatch","name":"basic","type":"load","payload_type":"bpf","format_version":1,"payload_sha256":"17dee882d6dd809cc2565226b0ca2a423f80b4560f8bcb17d7aaa6a9624a6ca0","file_size":8589,"loader_insns_off":360,"loader_insns_len":992,"log_buffer_size":1048576,"data_off":6205,"data_len":2384,"signature_off":1352,"signature_len":4853,"signed_name":"basic","attach_metadata_len":176,"jar_len":0,"unload_payload_sha256":null,"config_base":null,"config_map":null,"config_key":null,"confidential":false,"observes_only":false,"decoders":[]}
 
 Related
 -------

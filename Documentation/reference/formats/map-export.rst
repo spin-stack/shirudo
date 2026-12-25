@@ -12,7 +12,8 @@ What ``shirudo upatch map --otel`` and ``shirudo upatch map --all``
 export from a upatch's maps: a log record or the decoder's metrics per
 map, a reference to a snapshot stored in S3, or a line of JSON. The
 transport, the endpoint and the resource it shares with the keepalive
-are in :doc:`otlp`.
+are in :doc:`otlp`. A upatch signed as confidential exports its maps
+sealed alone, see `Sealed maps`_.
 
 Map snapshot log
 ----------------
@@ -211,6 +212,33 @@ the decoder declares, and is not subject to
        ``shirudo.map.snapshot.uncompressed_size_bytes`` and
        ``shirudo.map.snapshot.sha256``.
 
+.. _map-export-sealed:
+
+Sealed maps
+-----------
+
+Each map of a confidential upatch is one log record, whatever signal its
+decoder declares, and goes to the logs endpoint:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 44 56
+
+   * - Field
+     - Value
+   * - ``eventName``
+     - ``shirudo.bpf.map.sealed``
+   * - ``severityNumber``, ``severityText``
+     - ``9``, ``INFO``
+   * - ``body``
+     - ``stringValue``: the line of :ref:`records-json-line`, whose
+       ``envelope`` holds the records.
+   * - Attribute ``shirudo.upatch.name``
+     - The upatch name.
+
+A line larger than ``map_export.log_record_max_bytes`` fails with
+``E2BIG`` and is not uploaded to S3.
+
 .. _map-export-json-lines:
 
 JSON lines
@@ -225,7 +253,8 @@ so a decoder gets and writes a 64-bit value as a decimal string and a
 narrower integer as a number, and one record can hold both. The keys of
 each object come in the byte order of their text, ``schema`` first. A
 map without a decoder has a line too: the object of `Undecoded body`_,
-with ``schema`` (1) and ``upatch`` before its keys.
+with ``schema`` (1) and ``upatch`` before its keys. A map of a
+confidential upatch has the line of :ref:`records-json-line`.
 ``map_export.json_path`` must be an absolute path. A file or directory
 that carries shirudo's seal label is refused. A new file gets mode
 ``0644``.
@@ -234,6 +263,7 @@ Related
 -------
 
 - :doc:`otlp`
+- :doc:`sealed-records`
 - :doc:`/reference/cli/upatch-map`
 - :doc:`/upatches/write/decoders`
 - :doc:`/operate/run/telemetry`

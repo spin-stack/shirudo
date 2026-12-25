@@ -8,8 +8,9 @@
  * does not start with a dot, and a valid map name (LEN 0). It takes a
  * valid binding as a section, for any header counts, exactly when the
  * map index is below the map count and the upatch has no programs, and
- * keeps it beside a second section of LEN bytes only when that one is
- * no policy labels, unload digest, payload type or jar (LEN above 0).
+ * keeps it beside a second section of LEN bytes only when that one is no
+ * policy labels, unload digest, payload type, jar or mark that the upatch
+ * is confidential or only observes (LEN above 0).
  */
 
 #define PROOF_MEMCHR_QUANTIFIED
@@ -96,7 +97,9 @@ static void binding_alone(void)
 			 other == UPATCH_SECTION_JAR ||
 			 other == UPATCH_SECTION_DECODERS ||
 			 other == UPATCH_SECTION_NAME ||
-			 other == UPATCH_SECTION_ATTACH);
+			 other == UPATCH_SECTION_ATTACH ||
+			 other == UPATCH_SECTION_CONFIDENTIAL ||
+			 other == UPATCH_SECTION_OBSERVER);
 	binding.map_idx = cpu_to_le32(map_idx);
 	memcpy(data, &binding, sizeof(binding));
 	put_section(data + BINDING_LEN + LEN, 0, UPATCH_SECTION_CONFIG, 0,
@@ -116,8 +119,9 @@ static void binding_alone(void)
 	__CPROVER_assert(!u.signed_config ||
 			 (!u.signed_policy_labels &&
 			  !u.signed_unload_payload && !u.signed_type &&
-			  !u.signed_jar),
-			 "a binding is kept only on a BPF load without policy labels");
+			  !u.signed_jar && !u.signed_confidential &&
+			  !u.signed_observer),
+			 "a binding is kept only on a BPF load without policy labels or a mark");
 	__CPROVER_assert(!u.signed_config ||
 			 u.signed_config == data,
 			 "the binding kept is the section the directory names");

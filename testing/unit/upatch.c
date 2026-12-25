@@ -510,14 +510,15 @@ static void xdp_classes_come_from_xdp_programs_alone(void)
 		{ .kind = UPATCH_ATTACH_XDP, .device_classes = 1 },
 		{ .kind = UPATCH_ATTACH_RAW_TRACEPOINT, .device_classes = 16 },
 		{ .kind = UPATCH_ATTACH_XDP, .device_classes = 8 },
+		{ .kind = UPATCH_ATTACH_TCX_EGRESS, .device_classes = 2 },
 	};
 
-	EXPECT_UEQ(prog_specs_xdp_classes(specs, 3), 9);
+	EXPECT_UEQ(prog_specs_xdp_classes(specs, 4), 9);
 	EXPECT_UEQ(prog_specs_xdp_classes(specs + 1, 1), 0);
 	EXPECT_UEQ(prog_specs_xdp_classes(specs, 0), 0);
 }
 
-static void xdp_masks_are_signed_and_bounded(void)
+static void device_masks_are_signed_and_bounded_for(__u32 kind)
 {
 	struct upatch_prog_entry prog = {};
 	struct prog_spec *specs = NULL;
@@ -527,29 +528,29 @@ static void xdp_masks_are_signed_and_bounded(void)
 	EXPECT_UEQ(sizeof(prog), 160);
 	for (mask = 1; mask <= 31; mask++) {
 		one_raw_tracepoint(buf, 0);
-		prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
-		prog.xdp.device_classes = cpu_to_le32(mask);
+		prog.kind = cpu_to_le32(kind);
+		prog.device.device_classes = cpu_to_le32(mask);
 		memcpy(buf + sizeof(struct upatch_prog_metadata), &prog, sizeof(prog));
 		if (mask & ~(__u32)UPATCH_XDP_ALL) {
 			EXPECT_TRUE(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs) < 0);
 			continue;
 		}
 		ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
-		EXPECT_UEQ(specs[0].kind, UPATCH_ATTACH_XDP);
+		EXPECT_UEQ(specs[0].kind, kind);
 		EXPECT_UEQ(specs[0].device_classes, mask);
 		EXPECT_UEQ(specs[0].offset, 0);
 		prog_specs_free(specs, 1);
 	}
 	for (mask = 0; mask < 7; mask++) {
 		memset(&prog, 0, sizeof(prog));
-		prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
-		prog.xdp.device_classes = cpu_to_le32(UPATCH_XDP_ALL);
+		prog.kind = cpu_to_le32(kind);
+		prog.device.device_classes = cpu_to_le32(UPATCH_XDP_ALL);
 		if (mask == 0)
-			prog.xdp.device_classes = 0;
+			prog.device.device_classes = 0;
 		else if (mask == 1)
-			prog.xdp.device_classes = cpu_to_le32(32);
+			prog.device.device_classes = cpu_to_le32(32);
 		else if (mask == 2)
-			prog.xdp.reserved = cpu_to_le32(1);
+			prog.device.reserved = cpu_to_le32(1);
 		else if (mask == 3)
 			prog.target[0] = 'x';
 		else if (mask == 4)
@@ -564,7 +565,15 @@ static void xdp_masks_are_signed_and_bounded(void)
 	}
 }
 
-static int parse_two_xdp(__u32 first, __u32 second, struct prog_spec **specs)
+static void device_masks_are_signed_and_bounded(void)
+{
+	device_masks_are_signed_and_bounded_for(UPATCH_ATTACH_XDP);
+	device_masks_are_signed_and_bounded_for(UPATCH_ATTACH_TCX_INGRESS);
+	device_masks_are_signed_and_bounded_for(UPATCH_ATTACH_TCX_EGRESS);
+}
+
+static int parse_two_device(__u32 kind, __u32 first, __u32 second,
+			    struct prog_spec **specs)
 {
 	__u8 buf[sizeof(struct upatch_prog_metadata) +
 		 2 * sizeof(struct upatch_prog_entry)];
@@ -576,10 +585,10 @@ static int parse_two_xdp(__u32 first, __u32 second, struct prog_spec **specs)
 	md.nr_progs = cpu_to_le32(2);
 	memcpy(buf, &md, sizeof(md));
 	prog.role = cpu_to_le32(UPATCH_PROG_ROLE_ATTACH);
-	prog.kind = cpu_to_le32(UPATCH_ATTACH_XDP);
-	prog.xdp.device_classes = cpu_to_le32(first);
+	prog.kind = cpu_to_le32(kind);
+	prog.device.device_classes = cpu_to_le32(first);
 	memcpy(buf + sizeof(md), &prog, sizeof(prog));
-	prog.xdp.device_classes = cpu_to_le32(second);
+	prog.device.device_classes = cpu_to_le32(second);
 	memcpy(buf + sizeof(md) + sizeof(prog), &prog, sizeof(prog));
 	return prog_specs_parse(buf, sizeof(buf), 0, 2, specs);
 }
@@ -588,13 +597,24 @@ static void xdp_programs_select_disjoint_classes(void)
 {
 	struct prog_spec *specs = NULL;
 
-	ASSERT_EQ(parse_two_xdp(UPATCH_XDP_NETWORK, UPATCH_XDP_VIRTUAL, &specs),
-		  0);
+	ASSERT_EQ(parse_two_device(UPATCH_ATTACH_XDP, UPATCH_XDP_NETWORK,
+				   UPATCH_XDP_VIRTUAL, &specs), 0);
 	prog_specs_free(specs, 2);
 	specs = NULL;
-	EXPECT_EQ(parse_two_xdp(UPATCH_XDP_NETWORK | UPATCH_XDP_VIRTUAL,
-				UPATCH_XDP_VIRTUAL, &specs), -EINVAL);
+	EXPECT_EQ(parse_two_device(UPATCH_ATTACH_XDP,
+				   UPATCH_XDP_NETWORK | UPATCH_XDP_VIRTUAL,
+				   UPATCH_XDP_VIRTUAL, &specs), -EINVAL);
 	EXPECT_FALSE(specs);
+}
+
+static void tcx_programs_may_share_classes(void)
+{
+	struct prog_spec *specs = NULL;
+
+	ASSERT_EQ(parse_two_device(UPATCH_ATTACH_TCX_EGRESS, UPATCH_XDP_ALL,
+				   UPATCH_XDP_VIRTUAL, &specs), 0);
+	EXPECT_UEQ(specs[1].device_classes, UPATCH_XDP_VIRTUAL);
+	prog_specs_free(specs, 2);
 }
 
 struct java_fixture {
@@ -644,6 +664,125 @@ static void java_load(struct java_fixture *f, __u32 signed_type)
 	f->trailer.dir_off =
 		cpu_to_le32(offsetof(struct java_fixture, dir) - JAVA_DATA_OFF);
 	f->trailer.nr_sections = cpu_to_le32(3);
+}
+
+/* The name, then a mark tag of len bytes that starts with version. */
+static void marked_load(struct config_fixture *f, __u32 tag, __u32 version,
+			__u32 len)
+{
+	config_load(f);
+	f->binding.magic = cpu_to_le32(version);
+	config_section(f, 1, tag, offsetof(struct config_fixture, binding),
+		       len);
+}
+
+static void a_mark_makes_a_load_confidential(void)
+{
+	struct config_fixture f;
+	struct upatch u;
+
+	config_load(&f);
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_confidential(&u));
+	upatch_close(&u);
+	marked_load(&f, UPATCH_SECTION_CONFIDENTIAL,
+		    UPATCH_CONFIDENTIAL_VERSION, sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_TRUE(upatch_signed_confidential(&u));
+	EXPECT_TRUE(upatch_name_signed(&u));
+	upatch_close(&u);
+}
+
+/* What this shirudo cannot read of a mark leaves no name to load. */
+static void a_mark_of_another_shape_leaves_no_sections(void)
+{
+	struct config_fixture f;
+	struct upatch u;
+
+	marked_load(&f, UPATCH_SECTION_CONFIDENTIAL,
+		    UPATCH_CONFIDENTIAL_VERSION + 1, sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_confidential(&u));
+	EXPECT_FALSE(upatch_name_signed(&u));
+	upatch_close(&u);
+	marked_load(&f, UPATCH_SECTION_CONFIDENTIAL,
+		    UPATCH_CONFIDENTIAL_VERSION, 2 * sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_confidential(&u));
+	EXPECT_FALSE(upatch_name_signed(&u));
+	upatch_close(&u);
+}
+
+static void a_config_is_not_confidential(void)
+{
+	const __le32 mark = cpu_to_le32(UPATCH_CONFIDENTIAL_VERSION);
+	struct upatch_config binding;
+	struct config_fixture f;
+	struct upatch u;
+
+	config_load(&f);
+	memcpy(f.name, &mark, sizeof(mark));
+	config_section(&f, 0, UPATCH_SECTION_CONFIDENTIAL,
+		       offsetof(struct config_fixture, name), sizeof(mark));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_confidential(&u));
+	EXPECT_FALSE(upatch_signed_config(&u, &binding));
+	upatch_close(&u);
+}
+
+static void a_mark_makes_a_load_an_observer(void)
+{
+	struct config_fixture f;
+	struct upatch u;
+
+	config_load(&f);
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
+	upatch_close(&u);
+	marked_load(&f, UPATCH_SECTION_OBSERVER, UPATCH_OBSERVER_VERSION,
+		    sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_TRUE(upatch_signed_observer(&u));
+	EXPECT_FALSE(upatch_signed_confidential(&u));
+	EXPECT_TRUE(upatch_name_signed(&u));
+	upatch_close(&u);
+}
+
+/* A later kind of observer is not taken for this one. */
+static void an_observer_of_another_shape_leaves_no_sections(void)
+{
+	struct config_fixture f;
+	struct upatch u;
+
+	marked_load(&f, UPATCH_SECTION_OBSERVER, UPATCH_OBSERVER_VERSION + 1,
+		    sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
+	EXPECT_FALSE(upatch_name_signed(&u));
+	upatch_close(&u);
+	marked_load(&f, UPATCH_SECTION_OBSERVER, UPATCH_OBSERVER_VERSION,
+		    2 * sizeof(__le32));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
+	EXPECT_FALSE(upatch_name_signed(&u));
+	upatch_close(&u);
+}
+
+static void a_config_is_no_observer(void)
+{
+	const __le32 mark = cpu_to_le32(UPATCH_OBSERVER_VERSION);
+	struct upatch_config binding;
+	struct config_fixture f;
+	struct upatch u;
+
+	config_load(&f);
+	memcpy(f.name, &mark, sizeof(mark));
+	config_section(&f, 0, UPATCH_SECTION_OBSERVER,
+		       offsetof(struct config_fixture, name), sizeof(mark));
+	ASSERT_EQ(upatch_open_memory(&f, sizeof(f), &u), 0);
+	EXPECT_FALSE(upatch_signed_observer(&u));
+	EXPECT_FALSE(upatch_signed_config(&u, &binding));
+	upatch_close(&u);
 }
 
 static void java_load_opens_with_its_jar(void)
@@ -912,8 +1051,15 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(member_is_a_name_and_a_payload),
 	UNIT_CASE(name_fits_its_pin_directory),
 	UNIT_CASE(xdp_classes_come_from_xdp_programs_alone),
-	UNIT_CASE(xdp_masks_are_signed_and_bounded),
+	UNIT_CASE(device_masks_are_signed_and_bounded),
 	UNIT_CASE(xdp_programs_select_disjoint_classes),
+	UNIT_CASE(tcx_programs_may_share_classes),
+	UNIT_CASE(a_mark_makes_a_load_confidential),
+	UNIT_CASE(a_mark_of_another_shape_leaves_no_sections),
+	UNIT_CASE(a_config_is_not_confidential),
+	UNIT_CASE(a_mark_makes_a_load_an_observer),
+	UNIT_CASE(an_observer_of_another_shape_leaves_no_sections),
+	UNIT_CASE(a_config_is_no_observer),
 	UNIT_CASE(java_load_opens_with_its_jar),
 	UNIT_CASE(java_header_needs_the_signed_type),
 	UNIT_CASE(java_header_carries_no_loader),

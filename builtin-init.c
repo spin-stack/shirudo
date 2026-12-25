@@ -46,6 +46,7 @@
 #include "util/image_config.h"
 #include "util/image_guards.h"
 #include "util/image_runtime.h"
+#include "util/kernel_btf.h"
 #include "util/keyring.h"
 #include "util/keys.h"
 #include "util/loader.h"
@@ -493,6 +494,24 @@ static int attach_mount_guards(struct bpf_object *obj, struct bpf_link **links)
 	return err;
 }
 
+/* Each object would otherwise read and parse the kernel's BTF again. */
+static int object_use_kernel_btf(struct bpf_object *obj)
+{
+	const struct btf *btf;
+	int err;
+
+	err = kernel_btf_vmlinux(&btf, NULL);
+	if (err) {
+		pr_err("init: read the kernel's BTF: %s", kernel_btf_error(err));
+		return err;
+	}
+	err = bpf_object__set_vmlinux_btf(obj, btf);
+	if (err)
+		pr_err("init: give %s the kernel's BTF: %s",
+		       bpf_object__name(obj), strerror(-err));
+	return err;
+}
+
 /* Writable state and runtime processes always get the full seal. */
 static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		       struct bpf_link **links, struct bpf_link **image_links)
@@ -513,6 +532,8 @@ static int attach_seal(struct bpf_object *policy, struct bpf_object **obj_out,
 		return err;
 	}
 	err = share_policy_maps(policy, obj);
+	if (!err)
+		err = object_use_kernel_btf(obj);
 	if (!err)
 		err = bpf_object__load(obj);
 	if (!err) {
@@ -866,7 +887,9 @@ static int lsm_attach(struct bpf_object *obj, struct lsm_links *links)
 	struct identity id = {};
 	int err;
 
-	err = bpf_object__load(obj);
+	err = object_use_kernel_btf(obj);
+	if (!err)
+		err = bpf_object__load(obj);
 	if (err) {
 		pr_err("init: load the embedded LSM object: %s", strerror(-err));
 		return err;
@@ -1076,41 +1099,85 @@ static const char *target_left_out(int err)
 }
 
 /*
+ * Takes the archive of name out of every later restore, as a later boot
+ * would find it without a record of its load. That of a upatch a tree
+ * loaded is held for that tree's sync to load again, as only that
+ * tree's delete removes it. 1 when it is held, 0 when it is removed, or
+ * -errno.
+ */
+static int archive_leave_out(const char *name)
+{
+	char archive[NAME_MAX + 1], held[NAME_MAX + 1];
+	char tree[TREE_ID_MAX];
+	int dir, hold, ret;
+
+	ret = upatch_archive_entry(archive, sizeof(archive), name, false);
+	if (!ret)
+		ret = upatch_archive_entry(held, sizeof(held), name, true);
+	if (ret)
+		return ret;
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	/* Any doubt about the record keeps the archive. */
+	hold = upatch_archive_tree(dir, name, false, tree) != -ENODATA;
+	if (hold ? renameat(dir, archive, dir, held) :
+		   unlinkat(dir, archive, 0))
+		ret = -errno;
+	close(dir);
+	return ret ? ret : hold;
+}
+
+/* Any entry under the name counts, one that cannot be opened as well. */
+static int archive_present(const char *name)
+{
+	int dir, fd;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return dir;
+	fd = upatch_archive_open_at(dir, name, false);
+	close(dir);
+	if (fd >= 0)
+		close(fd);
+	return fd != -ENOENT;
+}
+
+/*
  * A config upatch whose base is not loaded when its turn comes, as the
  * base was left out this boot or an earlier one, is left out as well:
  * its slot went with the base. A base whose archive is still there is
  * only not restored yet, when the order of the restore could not read
- * the config as one, and the restore fails rather than remove the
+ * the config as one, and the restore fails rather than take away the
  * config's archive.
  */
 static int leave_out_config(const char *name, const char *file,
-			    const char *path, const struct upatch_config *config)
+			    const struct upatch_config *config)
 {
-	char base_path[PATH_MAX];
 	int ret;
 
 	ret = upatch_loaded_pins(config->base);
 	if (ret)
 		return min(ret, 0);
-	if (strsprintf(base_path, sizeof(base_path), "%s/%s.upatch",
-		       UPATCHES_DIR, config->base) < 0)
-		return -ENAMETOOLONG;
-	if (path_exists(base_path)) {
+	ret = archive_present(config->base);
+	if (ret < 0)
+		return ret;
+	if (ret) {
 		pr_err("boot-restore: %s comes before its base %s, whose archive is not restored yet",
 		       file, config->base);
 		return -EAGAIN;
 	}
 	ret = upatch_unrestored_note(name, config->base,
 				     "not restored at boot: base not loaded");
-	if (!ret && unlink(path))
-		ret = -errno;
-	if (ret) {
+	if (!ret)
+		ret = archive_leave_out(name);
+	if (ret < 0) {
 		pr_err("boot-restore: cannot leave out %s, whose base %s is not loaded: %s",
 		       file, config->base, strerror(-ret));
 		return ret;
 	}
-	pr_audit("boot-restore: %s is not restored and its archive is removed, its base %s is not loaded",
-		 name, config->base);
+	pr_audit("boot-restore: %s is not restored and its archive is %s, its base %s is not loaded",
+		 name, ret ? "held for its tree" : "removed", config->base);
 	return 1;
 }
 
@@ -1119,9 +1186,8 @@ static int leave_out_config(const char *name, const char *file,
  * made for loads at no boot until the old file is back, and a restore
  * that fails on it every time leaves a host no command can take the
  * upatch from. It is left out of the set this boot measures and its
- * archive removed, as a later boot would find an archive without a
- * record of its load; the mark tells status until then. The mark comes
- * first: a run stopped after it tries the restore again.
+ * archive with it; the mark tells status. The mark comes first: a run
+ * stopped after it tries the restore again.
  * 0 when the upatch name in file was restored, 1 when it was left out,
  * or -errno.
  */
@@ -1135,7 +1201,7 @@ static int restore_or_leave_out(const char *name, const char *file,
 	int ret;
 
 	if (config) {
-		ret = leave_out_config(name, file, path, config);
+		ret = leave_out_config(name, file, config);
 		if (ret)
 			return ret;
 	}
@@ -1149,16 +1215,320 @@ static int restore_or_leave_out(const char *name, const char *file,
 	ret = strsprintf(why, sizeof(why), "not restored at boot: %s", found);
 	if (ret >= 0)
 		ret = upatch_unrestored_note(name, target.path, why);
-	if (!ret && unlink(path))
-		ret = -errno;
-	if (ret) {
+	if (!ret)
+		ret = archive_leave_out(name);
+	if (ret < 0) {
 		pr_err("boot-restore: cannot leave out %s, whose uprobe target %s is %s: %s",
 		       file, target.path, found, strerror(-ret));
 		return ret;
 	}
-	pr_audit("boot-restore: %s is not restored and its archive is removed, its uprobe target %s is %s",
-		 name, target.path, found);
+	pr_audit("boot-restore: %s is not restored and its archive is %s, its uprobe target %s is %s",
+		 name, ret ? "held for its tree" : "removed",
+		 target.path, found);
 	return 1;
+}
+
+/*
+ * The adds of the tree whose sync will come once the root runs: with no
+ * tree_id, no upatch is left for one.
+ */
+struct tree_loads {
+	char			tree_id[TREE_ID_MAX];
+	struct tree_adds	adds;
+};
+
+/* A state that cannot be read says of no upatch that a sync loads it. */
+static void tree_loads_read(struct tree_loads *t)
+{
+	struct tree_state s = {};
+	int ret;
+
+	*t = (struct tree_loads){};
+	if (!tree_configured())
+		return;
+	ret = tree_state_read(&s);
+	if (!ret)
+		ret = tree_adds_read(&t->adds);
+	if (!ret && strscpy(t->tree_id, s.tree_id, sizeof(t->tree_id)) < 0)
+		ret = -ENAMETOOLONG;
+	if (ret)
+		t->tree_id[0] = '\0';
+	if (ret && ret != -ENOENT)
+		pr_warn("boot-restore: cannot read the state of the tree, so no upatch is left for its sync: %s",
+			strerror(-ret));
+}
+
+static bool tree_loads_hold(const struct tree_loads *t, const struct upatch *u,
+			    const char *name)
+{
+	size_t i;
+
+	for (i = 0; i < t->adds.n; i++) {
+		if (!strcmp(t->adds.v[i].id, name))
+			return !memneq_explicit(t->adds.v[i].payload,
+						u->hdr.payload_sha256,
+						sizeof(t->adds.v[i].payload));
+	}
+	return false;
+}
+
+/*
+ * Whether u, read from the archive of name or the held one, is to be left
+ * for the sync that starts once the root runs, with what u is in m, which
+ * the caller marks as deferred once it has left it. What a tree's sync
+ * would not load again, or what is signed for a load before the root,
+ * never is: the signature is the kernel's to check, here as at that load,
+ * so that neither an edited archive nor one of a revoked key passes for
+ * one that only observes.
+ */
+static bool archive_waits(const struct tree_loads *t, int dir, struct upatch *u,
+			  const char *name, bool held,
+			  struct measured_upatch *m)
+{
+	char tree[TREE_ID_MAX];
+
+	if (!t->tree_id[0] || !upatch_signed_observer(u))
+		return false;
+	measured_upatch_of(m, u);
+	return !strcmp(m->name, name) && tree_loads_hold(t, u, name) &&
+	       !upatch_archive_tree(dir, name, held, tree) &&
+	       !strcmp(tree, t->tree_id) && !upatch_verify(u, name);
+}
+
+/*
+ * Leaves the archive of name for the tree's sync, and says whether it
+ * did. One that cannot be moved aside is restored now instead: the next
+ * upatch command would take an archive that is not loaded for a load cut
+ * short.
+ */
+static bool defer_archive(const struct tree_loads *t, const char *name,
+			  struct measured_upatch *m)
+{
+	bool waits = false;
+	struct upatch u;
+	int dir, fd;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0)
+		return false;
+	fd = upatch_archive_open_at(dir, name, false);
+	if (fd >= 0 && !upatch_open_fd(fd, &u)) {
+		waits = archive_waits(t, dir, &u, name, false, m);
+		upatch_close(&u);
+	}
+	if (fd >= 0)
+		close(fd);
+	close(dir);
+	if (!waits)
+		return false;
+	if (archive_leave_out(name) != 1) {
+		pr_warn("boot-restore: cannot hold the archive of %s for the tree %s; restoring it now",
+			name, t->tree_id);
+		return false;
+	}
+	pr_audit("boot-restore: %s only observes and is left for the tree %s to load",
+		 name, t->tree_id);
+	m->deferred = true;
+	return true;
+}
+
+/* What the steps of a boot restore share. */
+struct restore {
+	struct measured_set	*measured;	/* the eventlog's loads */
+	struct tree_loads	tree;
+	struct measured_upatch	*set;		/* for the init event */
+	size_t			n;
+	size_t			cap;
+	bool			recorded;
+};
+
+/*
+ * Whether the held archive of name is one this boot leaves for its
+ * tree's sync: one it deferred just now, one an earlier boot deferred
+ * whose sync never came, which this boot's init event lists as well, or,
+ * once that event is on record, one it lists.
+ */
+static bool held_waits(struct restore *r, int dir, int fd, const char *name)
+{
+	struct measured_upatch m;
+	bool waits = false;
+	struct upatch u;
+	size_t i;
+
+	if (upatch_open_fd(fd, &u))
+		return false;
+	for (i = 0; i < r->n && strcmp(r->set[i].name, name); i++)
+		;
+	if (r->recorded) {
+		measured_upatch_of(&m, &u);
+		waits = measured_deferred(r->measured, name, m.payload_hex);
+	} else if (i < r->n) {
+		waits = r->set[i].deferred;
+	} else if (r->n < r->cap && r->n < MEASURED_MAX &&
+		   archive_waits(&r->tree, dir, &u, name, true, &m)) {
+		pr_audit("boot-restore: %s only observes and still waits for the tree %s to load it",
+			 name, r->tree.tree_id);
+		m.deferred = true;
+		r->set[r->n++] = m;
+		waits = true;
+	}
+	upatch_close(&u);
+	return waits;
+}
+
+static int held_select(const struct dirent *e)
+{
+	return name_has_suffix(e->d_name, strlen(e->d_name),
+			       UPATCH_HELD_SUFFIX);
+}
+
+/*
+ * A held archive is not restored at any boot until its tree's sync loads
+ * it again. One that boot restore left out for a reason of its own says
+ * so to status, by a mark that goes with the boot: each boot marks every
+ * such archive anew, but keeps the mark this boot's restore already set,
+ * which names the target that kept it out. A mark that cannot be set
+ * costs status a line, not the boot.
+ */
+static void restore_held(struct restore *r, struct dirent **held, int n)
+{
+	char name[UPATCH_NAME_MAX + 1], shown[PATH_MAX];
+	int dir, fd, i, ret;
+	bool waits;
+
+	dir = upatch_archives_open(false);
+	if (dir < 0) {
+		pr_warn("boot-restore: cannot open the held archives in %s: %s",
+			UPATCHES_DIR, strerror(-dir));
+		return;
+	}
+	for (i = 0; i < n; i++) {
+		const char *entry = held[i]->d_name;
+
+		ret = span_to_str(name, sizeof(name), entry,
+				  strlen(entry) - strlen(UPATCH_HELD_SUFFIX));
+		fd = ret ? ret : upatch_archive_open_at(dir, name, true);
+		waits = fd >= 0 && !upatch_unrestored_marked(name) &&
+			held_waits(r, dir, fd, name);
+		if (fd >= 0)
+			close(fd);
+		if (fd >= 0 && !waits && !upatch_unrestored_marked(name) &&
+		    strsprintf(shown, sizeof(shown), "%s/%s", UPATCHES_DIR,
+			       entry) >= 0)
+			ret = upatch_unrestored_note(name, shown,
+						     "held for its tree");
+		if (ret)
+			pr_warn("boot-restore: cannot mark %s as not restored: %s",
+				entry, strerror(-ret));
+	}
+	close(dir);
+}
+
+/*
+ * One archive of the scan. A failure ends the restore; one that is not
+ * shirudo's to restore, or that restore_or_leave_out() leaves out, is
+ * none.
+ */
+static int restore_one(struct restore *r, const char *file, int root_fd)
+{
+	char pinned_hex[2 * UPATCH_PAYLOAD_HASH_LEN + 1];
+	struct measured_upatch *m = &r->set[r->n];
+	struct upatch_config config;
+	bool is_config, observer;
+	char path[PATH_MAX];
+	struct upatch u;
+	int loaded, ret;
+
+	if (strsprintf(path, sizeof(path), "%s/%s", UPATCHES_DIR, file) < 0) {
+		pr_err("boot-restore: path too long: %s", file);
+		return -ENAMETOOLONG;
+	}
+	if (!seal_owns(path)) {
+		pr_warn("boot-restore: %s is not shirudo's own (foreign entry); ignored",
+			file);
+		return 0;
+	}
+	if (upatch_open(path, &u) != 0) {
+		pr_warn("boot-restore: %s is not an artifact shirudo archived (foreign entry); ignored",
+			file);
+		return 0;
+	}
+	measured_upatch_of(m, &u);
+	is_config = upatch_signed_config(&u, &config);
+	observer = upatch_signed_observer(&u);
+	upatch_close(&u);
+	if (!measured_holds(r->measured, m->name, m->payload_hex)) {
+		pr_warn("boot-restore: %s is archived without a record of its load (returned or foreign entry); ignored",
+			file);
+		return 0;
+	}
+	if (m->type == UPATCH_TYPE_JAVA) {
+		ret = java_restore(m->name, path, r->recorded, root_fd);
+		if (!ret)
+			r->n++;
+		return ret;
+	}
+	loaded = upatch_loaded_pins(m->name);
+	if (loaded < 0) {
+		pr_err("boot-restore: cannot read the pins of %s: %s",
+		       m->name, strerror(-loaded));
+		return loaded;
+	}
+	if (loaded) {
+		upatch_payload_sha256(m->name, pinned_hex, sizeof(pinned_hex));
+		if (strcmp(pinned_hex, m->payload_hex) != 0) {
+			pr_err("boot-restore: %s is loaded with a payload other than the archived one (tampered)",
+			       m->name);
+			return -EINVAL;
+		}
+		if (upatch_links_complete(m->name, path) != 1) {
+			pr_err("boot-restore: %s is loaded without every link its signed metadata implies (tampered)",
+			       m->name);
+			return -EPERM;
+		}
+		pr_info("boot-restore: %s already loaded", m->name);
+		r->n++;
+		return 0;
+	}
+	if (r->recorded) {
+		pr_err("boot-restore: %s is archived but not loaded after the register was bound this boot (tampered)",
+		       file);
+		return -EPERM;
+	}
+	if (observer && defer_archive(&r->tree, m->name, m)) {
+		r->n++;
+		return 0;
+	}
+	ret = restore_or_leave_out(m->name, file, path, root_fd,
+				   is_config ? &config : NULL);
+	if (!ret)
+		r->n++;
+	return min(ret, 0);
+}
+
+static void restore_release(struct restore *r)
+{
+	xfree(r->set, r->cap * sizeof(*r->set));
+	tree_adds_free(&r->tree.adds);
+	measured_set_free(r->measured);
+}
+
+static void names_free(struct dirent **names, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		libc_free(names[i]);
+	libc_free(names);
+}
+
+static size_t loaded_count(const struct measured_upatch *set, size_t n)
+{
+	size_t i, loaded = 0;
+
+	for (i = 0; i < n; i++)
+		loaded += !set[i].deferred;
+	return loaded;
 }
 
 /*
@@ -1175,22 +1545,17 @@ static int restore_or_leave_out(const char *name, const char *file,
  * cannot be applied any more: nothing would measure it. It was renamed
  * into the archive since, or left behind by an unload cut short, and
  * either is for the operator to resolve. A upatch
- * restore_or_leave_out() leaves out is no failure.
+ * restore_or_leave_out() leaves out is no failure, and neither is one
+ * defer_archive() leaves for its tree: the init event lists that one,
+ * and the load that comes later extends the register itself.
  */
-static int boot_restore_locked(bool recorded, int root_fd,
-			       struct measured_upatch **out_set, size_t *out_n)
+static int boot_restore_locked(struct restore *r, int root_fd)
 {
-	struct measured_upatch *set = NULL;
-	struct measured_set *measured = NULL;
-	struct dirent **names = NULL;
-	int n, i, ret = 0;
-	size_t cnt = 0;
+	struct dirent **names = NULL, **held = NULL;
+	int n, n_held, i, ret = 0;
+	size_t loaded;
 
-	*out_set = NULL;
-	*out_n = 0;
-
-	n = scandir(UPATCHES_DIR, &names, upatch_select,
-		    alphasort);
+	n = scandir(UPATCHES_DIR, &names, upatch_select, alphasort);
 	if (n < 0) {
 		if (errno == ENOENT)
 			return 0;
@@ -1198,133 +1563,47 @@ static int boot_restore_locked(bool recorded, int root_fd,
 		       UPATCHES_DIR, strerror(errno));
 		return -errno;
 	}
-	if (n == 0) {
-		libc_free(names);
-		return 0;
+	n_held = scandir(UPATCHES_DIR, &held, held_select, alphasort);
+	if (n_held < 0) {
+		pr_warn("boot-restore: cannot list the held archives in %s: %s",
+			UPATCHES_DIR, strerror(errno));
+		n_held = 0;
 	}
+	if (!n && !n_held)
+		goto out;
 
-	set = xcalloc((size_t)n, sizeof(*set));
+	r->cap = size_add((size_t)n, (size_t)n_held);
+	r->set = xcalloc(r->cap, sizeof(*r->set));
 	/* A config fills a slot of its base, which has to be loaded. */
-	if (!set || upatch_order_configs(UPATCHES_DIR, names, n, false,
-					 seal_open_read)) {
-		xfree(set, (size_t)n * sizeof(*set));
-		for (i = 0; i < n; i++)
-			libc_free(names[i]);
-		libc_free(names);
-		return -ENOMEM;
+	if (!r->set || upatch_order_configs(UPATCHES_DIR, names, n, false,
+					    seal_open_read)) {
+		ret = -ENOMEM;
+		goto out;
 	}
-	ret = measured_set_log(&measured);
+	ret = measured_set_log(&r->measured);
 	if (ret) {
 		pr_err("boot-restore: cannot read the eventlog's loads: %s",
 		       strerror(-ret));
-		for (i = 0; i < n; i++)
-			libc_free(names[i]);
-		libc_free(names);
-		xfree(set, (size_t)n * sizeof(*set));
-		return ret;
+		goto out;
 	}
+	if (!r->recorded)
+		tree_loads_read(&r->tree);
 
-	pr_info("boot-restore: re-applying %d upatch%s from %s",
-		n, n == 1 ? "" : "es", UPATCHES_DIR);
-
-	for (i = 0; i < n; i++) {
-		char pinned_hex[2 * UPATCH_PAYLOAD_HASH_LEN + 1];
-		struct upatch_config config;
-		char path[PATH_MAX];
-		struct upatch u;
-		bool is_config;
-		int loaded;
-
-		if (ret)
-			goto next;
-		if (strsprintf(path, sizeof(path), "%s/%s", UPATCHES_DIR,
-			       names[i]->d_name) < 0) {
-			pr_err("boot-restore: path too long: %s",
-			       names[i]->d_name);
-			ret = -ENAMETOOLONG;
-			goto next;
-		}
-		if (!seal_owns(path)) {
-			pr_warn("boot-restore: %s is not shirudo's own (foreign entry); ignored",
-				names[i]->d_name);
-			goto next;
-		}
-		if (upatch_open(path, &u) != 0) {
-			pr_warn("boot-restore: %s is not an artifact shirudo archived (foreign entry); ignored",
-				names[i]->d_name);
-			goto next;
-		}
-		measured_upatch_of(&set[cnt], &u);
-		is_config = upatch_signed_config(&u, &config);
-		upatch_close(&u);
-		if (!measured_holds(measured, set[cnt].name,
-				    set[cnt].payload_hex)) {
-			pr_warn("boot-restore: %s is archived without a record of its load (returned or foreign entry); ignored",
-				names[i]->d_name);
-			goto next;
-		}
-		if (set[cnt].type == UPATCH_TYPE_JAVA) {
-			ret = java_restore(set[cnt].name, path, recorded,
-					   root_fd);
-			if (!ret)
-				cnt++;
-			goto next;
-		}
-		loaded = upatch_loaded_pins(set[cnt].name);
-		if (loaded < 0) {
-			pr_err("boot-restore: cannot read the pins of %s: %s",
-			       set[cnt].name, strerror(-loaded));
-			ret = loaded;
-			goto next;
-		}
-		if (loaded) {
-			upatch_payload_sha256(set[cnt].name, pinned_hex,
-					      sizeof(pinned_hex));
-			if (strcmp(pinned_hex, set[cnt].payload_hex) != 0) {
-				pr_err("boot-restore: %s is loaded with a payload other than the archived one (tampered)",
-				       set[cnt].name);
-				ret = -EINVAL;
-				goto next;
-			}
-			if (upatch_links_complete(set[cnt].name, path) != 1) {
-				pr_err("boot-restore: %s is loaded without every link its signed metadata implies (tampered)",
-				       set[cnt].name);
-				ret = -EPERM;
-				goto next;
-			}
-			pr_info("boot-restore: %s already loaded",
-				set[cnt].name);
-			cnt++;
-			goto next;
-		}
-		if (recorded) {
-			pr_err("boot-restore: %s is archived but not loaded after the register was bound this boot (tampered)",
-			       names[i]->d_name);
-			ret = -EPERM;
-			goto next;
-		}
-		ret = restore_or_leave_out(set[cnt].name, names[i]->d_name,
-					   path, root_fd,
-					   is_config ? &config : NULL);
-		if (!ret)
-			cnt++;
-		ret = min(ret, 0);
-next:
-		libc_free(names[i]);
-	}
-	libc_free(names);
-	measured_set_free(measured);
-
-	if (ret) {
-		xfree(set, (size_t)n * sizeof(*set));
-		return ret;
-	}
-
-	*out_set = set;
-	*out_n = cnt;
-	pr_info("boot-restore: %zu upatch%s re-applied", cnt,
-		cnt == 1 ? "" : "es");
-	return 0;
+	if (n)
+		pr_info("boot-restore: re-applying %d upatch%s from %s",
+			n, n == 1 ? "" : "es", UPATCHES_DIR);
+	for (i = 0; i < n && !ret; i++)
+		ret = restore_one(r, names[i]->d_name, root_fd);
+	if (ret)
+		goto out;
+	restore_held(r, held, n_held);
+	loaded = loaded_count(r->set, r->n);
+	pr_info("boot-restore: %zu upatch%s re-applied", loaded,
+		loaded == 1 ? "" : "es");
+out:
+	names_free(names, n);
+	names_free(held, n_held);
+	return ret;
 }
 
 /*
@@ -1346,13 +1625,10 @@ static void java_restore_options(void)
  * unload between the archive scan and the pin check is otherwise taken
  * for an archived upatch that is not loaded.
  */
-static int boot_restore(bool recorded,
-			struct measured_upatch **out_set, size_t *out_n)
+static int boot_restore(struct restore *r)
 {
 	int lock = -1, root_fd = -1, ret;
 
-	*out_set = NULL;
-	*out_n = 0;
 	/*
 	 * The files a upatch probes or labels are the root file system's,
 	 * which the initrd has below it until the switch.
@@ -1366,7 +1642,7 @@ static int boot_restore(bool recorded,
 			return ret;
 		}
 	}
-	if (recorded) {
+	if (r->recorded) {
 		lock = eventlog_lock();
 		if (lock < 0) {
 			pr_err("boot-restore: cannot take the register lock: %s",
@@ -1376,13 +1652,33 @@ static int boot_restore(bool recorded,
 			return lock;
 		}
 	}
-	ret = boot_restore_locked(recorded, root_fd, out_set, out_n);
+	ret = boot_restore_locked(r, root_fd);
 	if (!ret)
 		java_restore_options();
 	eventlog_unlock(lock);
 	if (root_fd >= 0)
 		close(root_fd);
 	return ret;
+}
+
+static void emit_members(struct json_emit *e, const char *key,
+			 const struct measured_upatch *set, size_t n,
+			 bool deferred)
+{
+	size_t i;
+
+	json_arr_open(e, key);
+	for (i = 0; i < n; i++) {
+		if (set[i].deferred != deferred)
+			continue;
+		json_obj_open(e);
+		json_kv_string(e, "name", set[i].name);
+		json_kv_string(e, "payload_sha256", set[i].payload_hex);
+		if (set[i].type == UPATCH_TYPE_JAVA)
+			json_kv_string(e, "type", "java");
+		json_obj_close(e);
+	}
+	json_arr_close(e);
 }
 
 /* The binding a verifier needs to recompute the register's public area. */
@@ -1435,17 +1731,9 @@ static int append_init_event(const struct measured_upatch *set,
 	json_arr_close(&e);
 	json_kv_string(&e, "set_digest", set_hex);
 	json_kv_string(&e, "tree_root", tree_hex);
-	json_arr_open(&e, "set");
-	for (i = 0; i < n; i++) {
-		json_obj_open(&e);
-		json_kv_string(&e, "name", set[i].name);
-		json_kv_string(&e, "payload_sha256",
-			       set[i].payload_hex);
-		if (set[i].type == UPATCH_TYPE_JAVA)
-			json_kv_string(&e, "type", "java");
-		json_obj_close(&e);
-	}
-	json_arr_close(&e);
+	emit_members(&e, "set", set, n, false);
+	if (loaded_count(set, n) < n)
+		emit_members(&e, "deferred", set, n, true);
 	json_kv_int(&e, "pcr", CHAIN_PCR);
 	json_kv_string(&e, "pcr_before", pcr_hex);
 	json_kv_int(&e, "phase_pcr", CHAIN_PHASE_PCR);
@@ -1505,7 +1793,8 @@ static int tree_root_at_boot(__u8 out[32])
 
 /*
  * Bind this boot's register and extend it by one "init" event covering
- * the restored set, then append the matching eventlog entry. One
+ * the restored set and what it leaves for the tree's sync, then append
+ * the matching eventlog entry. One
  * extension per boot regardless of upatch count (architecture.rst,
  * boot restore); a re-run of init finds the register written and on
  * record and leaves it alone. The register is mandatory: a TPM that
@@ -1516,6 +1805,7 @@ static int tree_root_at_boot(__u8 out[32])
 static int chain_extend_init(struct measured_upatch *set, size_t n)
 {
 	__u8 cert_sha[32], set_digest[32], tree_root[32], init_digest[32];
+	size_t loaded = loaded_count(set, n);
 	struct chain_init_info info;
 	int ret;
 
@@ -1600,7 +1890,7 @@ static int chain_extend_init(struct measured_upatch *set, size_t n)
 
 	pr_info("tpm: register bound in the %s and extended (index 0x%08X, PCR %u anchored, %zu upatch%s in set)",
 		info.initrd ? "initrd" : "root file system", NV_INDEX,
-		CHAIN_PCR, n, n == 1 ? "" : "es");
+		CHAIN_PCR, loaded, loaded == 1 ? "" : "es");
 	if (!info.initrd)
 		pr_warn("tpm: init ran after the initrd; the register's binding can be told from an initrd one by PCR %u",
 			CHAIN_PHASE_PCR);
@@ -1739,10 +2029,9 @@ static int init_phase_error(int ret, const char *phase)
 
 static int run_init(void)
 {
-	struct measured_upatch *set = NULL;
 	struct eventlog_init rec;
-	bool recorded, bootstrap;
-	size_t n = 0;
+	struct restore r = {};
+	bool bootstrap;
 	int ret;
 
 	/* Only the run that brings enforcement up may label an unlabelled tree. */
@@ -1815,16 +2104,16 @@ static int run_init(void)
 		       strerror(-ret));
 		return ret;
 	}
-	recorded = ret == 0 || chain_bound();
-	ret = boot_restore(recorded, &set, &n);
+	r.recorded = ret == 0 || chain_bound();
+	ret = boot_restore(&r);
 	if (ret) {
 		pr_err("init: boot-restore failed; further changes and attestation remain blocked");
-		xfree(set, n * sizeof(*set));
+		restore_release(&r);
 		return init_phase_error(ret, "restoring boot upatches");
 	}
 
-	ret = chain_extend_init(set, n);
-	xfree(set, n * sizeof(*set));
+	ret = chain_extend_init(r.set, r.n);
+	restore_release(&r);
 	if (ret) {
 		pr_err("init: incomplete: LSM active and upatches loaded, but the TPM register did not advance");
 		return init_phase_error(ret, "binding the TPM register");

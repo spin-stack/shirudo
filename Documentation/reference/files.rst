@@ -134,6 +134,14 @@ the label as foreign. In the initrd, ``init`` binds
      - ``0644``
      - Archive of every loaded upatch, restored by ``init`` at boot.
        ``upatch unload`` and a revocation purge remove it.
+   * - ``upatches/<name>.upatch.held``
+     - ``init``
+     - ``0644``
+     - The archive of a upatch a tree loaded, renamed by boot restore
+       when it did not find a uprobe target as built, or because the
+       upatch only observes and the boot need not wait for it. The next
+       ``bpm tree sync`` of the tree recorded on it loads it again, and
+       otherwise only that tree's delete removes it.
    * - ``eventlog``
      - measuring commands
      - ``0600``
@@ -177,8 +185,8 @@ the label as foreign. In the initrd, ``init`` binds
      - ``0600``
      - Tree cursor: tree id, last sequence number and projection root,
        the generation, manifest digest and head of the publication
-       the target last accepted, and the repository and reference it
-       last synced the tree from.
+       the target last accepted, the repository and reference it last
+       synced the tree from, and the upatches its applied adds hold.
    * - ``bpm/upatch-tree/tree-eventlog``
      - ``bpm tree sync``
      - ``0600``
@@ -254,6 +262,14 @@ the label as foreign. In the initrd, ``init`` binds
        sends no request while it names the TPM's attestation key, the
        configured service and the configured token, and ``status``
        reports it. Removing it makes the target enroll again.
+   * - ``records/state``
+     - ``upatch map``
+     - ``0600``
+     - The interval opened last for the export of a confidential upatch's
+       map, what the records index held before it, and the TPM and its
+       reset and restart counts at that time. 90 bytes, written before
+       the interval is opened. The directory is the lock of the chain
+       (:ref:`records-chain`).
 
 The paths in the table are relative to ``/var/lib/shirudo/``.
 
@@ -473,14 +489,19 @@ written as ``~d``.
    * - Pin
      - Content
    * - ``link``
-     - The link of the only attached program, when the artifact has no XDP.
+     - The link of the only attached program, when the artifact has no XDP
+       or tcx program.
    * - ``link_<n>``
      - Attachment ``<n>`` when there are several programs or the artifact
-       contains XDP. XDP can produce multiple links per program, ordered
-       by program and then ifindex; skipped devices consume no pin number.
+       contains XDP or tcx. Those can produce multiple links per program,
+       ordered by program and then ifindex; skipped devices consume no pin
+       number.
    * - ``xdp_prog_<i>``
      - XDP program ``<i>`` of the artifact's signed metadata. It holds the
        program loaded whatever devices it is attached to.
+   * - ``tcx_prog_<i>``
+     - tcx program ``<i>`` of the artifact's signed metadata, kept as an
+       XDP program is.
    * - ``test``
      - A program with the test-run role.
    * - ``serializers/<map>``
@@ -495,7 +516,9 @@ written as ``~d``.
 A upatch that boot restore left out, because its uprobe target was
 missing or another build, has an empty directory
 ``unrestored/<bpffs-name>/`` instead, whose extended attributes say
-which file and why. It holds no pin and lasts until the next boot.
+which file and why. It holds no pin and lasts until the next boot. One
+that it left for the tree's sync because it only observes has none,
+unless that sync could not load it.
 
 Extended attributes
 -------------------
@@ -535,6 +558,16 @@ Extended attributes
        attach and pin, read by ``upatch unload`` for the
        ``payload_mismatch`` check. The bpffs guards refuse setting or
        removing it to any other task (``PinXattr``).
+   * - ``security.bpf.shirudo.tree``
+     - The archive ``/var/lib/shirudo/upatches/<name>.upatch`` of a
+       upatch that ``bpm tree sync`` loaded.
+     - The ID of the tree whose ``add`` loaded the upatch, or took it
+       over loaded with the same payload, without a terminator. It stays
+       on the archive boot restore holds as ``<name>.upatch.held``. Read
+       by ``upatch unload``, which unloads the upatch only as a delete of
+       that tree, and by ``upatch load``, which loads over it only that
+       tree's add (``tree_bound``). The seal refuses setting or removing
+       it to a task without runtime authority (``SealXattr``).
    * - ``security.bpf.shirudo.probed``
      - Each ``upatches/<bpffs-name>/`` directory of a upatch with a
        uprobe program.
@@ -560,13 +593,22 @@ Extended attributes
        takes the map. ``upatch unload`` reads it to refuse a base that
        configs are loaded into (``base_in_use``), and the removal of the
        pins to empty the slot. Guarded as the payload is (``PinXattr``).
+   * - ``security.bpf.shirudo.confidential``
+     - Each ``upatches/<bpffs-name>/`` directory of a upatch signed as
+       confidential.
+     - The 4 bytes of the signed ``CONF`` section. Set before the first
+       map is pinned. Every command that shows a map reads it, and seals
+       what it shows of a upatch that has it, whatever its value. Guarded
+       as the payload is (``PinXattr``).
    * - ``security.bpf.shirudo.target``, ``security.bpf.shirudo.why``
      - Each ``unrestored/<bpffs-name>/`` directory in the private bpffs.
      - The path of the uprobe target boot restore left the upatch out
        for, and ``not restored at boot: missing`` or ``not restored at
        boot: another build``; for a config upatch left out with its
        base, the base's name and ``not restored at boot: base not
-       loaded``. Set by ``init``, read by ``status`` for
+       loaded``. For a held archive, its path and ``held for its tree``,
+       or ``not loaded by its tree's sync`` when ``bpm tree sync`` could
+       not. Set by ``init`` and ``bpm tree sync``, read by ``status`` for
        ``BinariesCovered``, guarded the same way. A load of the upatch
        or its unload directive removes the second, and the directory
        stays until the next boot.

@@ -48,6 +48,10 @@ static __u32 tag_bit(__u32 tag)
 		return 64;
 	case UPATCH_SECTION_CONFIG:
 		return 128;
+	case UPATCH_SECTION_CONFIDENTIAL:
+		return 256;
+	case UPATCH_SECTION_OBSERVER:
+		return 512;
 	default:
 		return 0;
 	}
@@ -75,7 +79,8 @@ static bool kept_any(const struct upatch *u)
 	return u->signed_name || u->signed_attach ||
 	       u->signed_unload_payload || u->signed_policy_labels ||
 	       u->decoder_blob || u->signed_type || u->signed_jar ||
-	       u->signed_config;
+	       u->signed_config || u->signed_confidential ||
+	       u->signed_observer;
 }
 
 static void forgotten(const struct upatch *u)
@@ -148,6 +153,10 @@ void harness(void)
 			  below(&u, u.signed_jar, u.signed_jar_len, dir_off)),
 			 "a jar below the directory");
 	__CPROVER_assert(!u.signed_config, "no config binding without a map");
+	__CPROVER_assert(!(u.signed_confidential || u.signed_observer) ||
+			 (!u.signed_unload_payload && !u.signed_type &&
+			  !u.signed_jar),
+			 "only a BPF load is confidential or only observes");
 	__CPROVER_assert(!u.signed_policy_labels, "no policy labels");
 	__CPROVER_assert(!u.decoder_blob ||
 			 (u.nr_decoders &&

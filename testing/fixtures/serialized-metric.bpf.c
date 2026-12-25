@@ -1,12 +1,27 @@
 // SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
 #include "decoder.h"
 #include "serializer.h"
 
 #define EINVAL 22
 
 char _license[] SEC("license") = "Dual BSD/GPL";
+
+/*
+ * The confidential build of it has another name, and a program that
+ * runs, whose load dates its records.
+ */
+#ifdef FIXTURE_NAME
+SEC("tp_btf/sched_process_free")
+int BPF_PROG(shirudo_test_dated)
+{
+	return 0;
+}
+#else
+#define FIXTURE_NAME "shirudo-test-serialized-metric"
+#endif
 
 struct counter_value { __u64 packets; __u64 bytes; };
 struct counter_record {
@@ -44,7 +59,7 @@ const struct decoder_manifest counters_decoder SEC(".rodata") = {
 	.api_version = 1,
 	.input_format = UPATCH_DECODER_INPUT_MAP_V1,
 	.export_signal = UPATCH_DECODER_EXPORT_METRIC,
-	.upatch = "shirudo-test-serialized-metric",
+	.upatch = FIXTURE_NAME,
 	.map = "counters",
 	.source = "decoders/counters.lua",
 	.entrypoint = "decode",

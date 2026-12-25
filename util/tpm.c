@@ -682,9 +682,9 @@ static int owner_auth_error(const char *op, __u32 index, TSS2_RC ret)
 	return -EIO;
 }
 
-int tpm_nv_define(struct tpm *t, __u32 index,
-		  const __u8 policy[32],
-		  const void *owner_auth, size_t owner_auth_len)
+static int nv_define(struct tpm *t, __u32 index, __u32 attrs,
+		     const __u8 *policy, const void *owner_auth,
+		     size_t owner_auth_len)
 {
 	TPM2B_NV_PUBLIC pub = {};
 	TPM2B_AUTH nv_auth = {};
@@ -697,9 +697,11 @@ int tpm_nv_define(struct tpm *t, __u32 index,
 		return err;
 	pub.nvPublic.nvIndex = index;
 	pub.nvPublic.nameAlg = TPM2_ALG_SHA256;
-	pub.nvPublic.attributes = TPM_REGISTER_ATTRS;
-	pub.nvPublic.authPolicy.size = 32;
-	memcpy(pub.nvPublic.authPolicy.buffer, policy, 32);
+	pub.nvPublic.attributes = attrs;
+	if (policy) {
+		pub.nvPublic.authPolicy.size = 32;
+		memcpy(pub.nvPublic.authPolicy.buffer, policy, 32);
+	}
 	pub.nvPublic.dataSize = TPM_NV_DIGEST_LEN;
 	ret = Esys_NV_DefineSpace(t->esys, ESYS_TR_RH_OWNER, t->session,
 				  ESYS_TR_NONE, ESYS_TR_NONE, &nv_auth, &pub,
@@ -714,6 +716,21 @@ int tpm_nv_define(struct tpm *t, __u32 index,
 	Esys_TR_Close(t->esys, &nv);
 	nv_forget(t, index);
 	return 0;
+}
+
+int tpm_nv_define(struct tpm *t, __u32 index,
+		  const __u8 policy[32],
+		  const void *owner_auth, size_t owner_auth_len)
+{
+	return nv_define(t, index, TPM_REGISTER_ATTRS, policy, owner_auth,
+			 owner_auth_len);
+}
+
+int tpm_records_define(struct tpm *t, const void *owner_auth,
+		       size_t owner_auth_len)
+{
+	return nv_define(t, RECORDS_INDEX, TPM_RECORDS_ATTRS, NULL, owner_auth,
+			 owner_auth_len);
 }
 
 int tpm_nv_undefine(struct tpm *t, __u32 index,
@@ -1279,6 +1296,11 @@ int tpm_nv_extend(struct tpm *t, __u32 index,
 	err = nv_extend_session(t, index, session, event);
 	session_flush(t, session);
 	return err;
+}
+
+int tpm_records_extend(struct tpm *t, const __u8 event[32])
+{
+	return nv_extend_session(t, RECORDS_INDEX, t->session, event);
 }
 
 static int rsa_from_tss(const TPMT_PUBLIC *p, struct tpm_public *pub)

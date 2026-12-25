@@ -50,6 +50,7 @@
 #define RUN_DIR			"/run/shirudo"
 #define BPFFS_DIR		RUN_DIR "/bpffs"
 #define XDP_PROG_PIN_PREFIX	"xdp_prog_"
+#define TCX_PROG_PIN_PREFIX	"tcx_prog_"
 #define LINK_PIN_PREFIX		"link_"
 /* A config upatch's .rodata, which the slot in its base's map holds. */
 #define CONFIG_PIN		"config"
@@ -182,6 +183,20 @@
 #define XATTR_CONFIG		"security.bpf.shirudo.config"
 
 /*
+ * On the pin directory of a upatch signed as confidential, from before
+ * its first map is pinned: the CONF section. Its maps are then shown
+ * sealed alone, whatever the file on disk says since.
+ */
+#define XATTR_CONFIDENTIAL	"security.bpf.shirudo.confidential"
+
+/*
+ * On the archive of a upatch a tree sync loaded: the ID of that tree,
+ * whose delete alone unloads it. On the archive and not the pins, which
+ * every boot makes again; the seal makes it unforgeable there.
+ */
+#define XATTR_TREE		"security.bpf.shirudo.tree"
+
+/*
  * Boot restore's marks, kept until the next boot: a directory for each
  * upatch it left out, with the uprobe target it did not find as built
  * and what it found there, which is the mark. The bpffs guards make them
@@ -206,6 +221,9 @@
  */
 #define CONFIG_NVPCR_AUTH_PATH	"/run/systemd/nvpcr/shirudo-config.auth"
 #endif
+
+/* The records index, which include/shirudo/tpm_command.h reserves. */
+#define RECORDS_INDEX		0x01818E05u
 
 /* Site config. */
 #define CONF_PATH		"/etc/shirudo/shirudo.conf"

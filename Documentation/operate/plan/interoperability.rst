@@ -56,7 +56,9 @@ runtime authority:
 
    * - Call
      - Counter
-   * - ``BPF_PROG_LOAD`` of any type other than ``BPF_PROG_TYPE_SYSCALL``
+   * - ``BPF_PROG_LOAD`` of any type other than ``BPF_PROG_TYPE_SYSCALL``,
+       and of a cgroup device program of another form than a device
+       filter (`Containers and Kubernetes`_)
      - ``LoadNotLoader``
    * - ``BPF_PROG_LOAD`` of a ``BPF_PROG_TYPE_SYSCALL`` program without a
        signature
@@ -73,7 +75,7 @@ runtime authority:
      - ``MapFdWrite``
    * - ``BPF_OBJ_GET``, ``BPF_MAP_GET_FD_BY_ID``,
        ``BPF_LINK_GET_FD_BY_ID``, a read-only map descriptor, opening a
-       pin in shirudo's private bpffs, an XDP program descriptor
+       pin in shirudo's private bpffs, an XDP or tc program descriptor
      - ``ObjGet``
    * - ``BPF_LINK_CREATE``, ``BPF_RAW_TRACEPOINT_OPEN``
      - ``ProgAttach``
@@ -85,7 +87,8 @@ runtime authority:
      - ``PerfAttach``
    * - Every other command, among them ``BPF_TOKEN_CREATE``,
        ``BPF_BTF_LOAD``, ``BPF_LINK_DETACH``, ``BPF_LINK_UPDATE``,
-       ``BPF_PROG_ATTACH``, ``BPF_PROG_DETACH``, ``BPF_ITER_CREATE`` and
+       ``BPF_PROG_ATTACH`` and ``BPF_PROG_DETACH`` but of the
+       ``BPF_CGROUP_DEVICE`` attach type, ``BPF_ITER_CREATE`` and
        ``BPF_MAP_DELETE_ELEM``
      - ``BpfCommand``
 
@@ -116,9 +119,19 @@ What common software sees:
    * - ``perf``
      - Counting and sampling without BPF work. Options that load BPF
        programs, such as ``perf stat --bpf-counters``, ``perf record
-       --off-cpu`` and ``perf lock contention --use-bpf``, fail. Events
-       bound to a shirudo task are refused, see `Debuggers, tracing and
-       /proc`_.
+       --off-cpu`` and ``perf lock contention --use-bpf``, fail. A
+       ``perf probe`` kprobe and any event that opens one are refused,
+       so are ``perf record --call-graph dwarf``, ``--user-regs`` and
+       ``--intr-regs`` and an ``aux-output`` event, which sample
+       registers or the user stack, and events bound to a shirudo task,
+       see `Debuggers, tracing and /proc`_. ``perf record -g`` works on
+       x86-64. On arm64 it asks for a user register, the link register,
+       and is refused.
+   * - ``trace-cmd``, ``ftrace``, tracefs kprobe and uprobe events
+     - Setting a kprobe, uprobe, event probe, hist trigger or synthetic
+       event through tracefs, and reading the trace buffer, are refused
+       with ``EPERM`` to a caller without runtime authority, see
+       `Debuggers, tracing and /proc`_.
    * - bcc, bpftrace
      - Fail at their first map creation or program load. Nothing they
        compile runs.
@@ -151,9 +164,12 @@ systemd's BPF-based settings
    ``BpfCommand`` for other commands, such as libbpf's token attempt.
 :What to do: Do not rely on these settings on a target. Enforce address
    and interface policy with nftables, or with a signed upatch of the
-   ``cgroup_skb`` or ``netfilter`` attach kind
-   (:doc:`/upatches/write/attach-kinds`). No upatch attach kind covers cgroup
-   device programs.
+   ``cgroup_skb``, ``netfilter`` or ``tcx`` attach kind
+   (:doc:`/upatches/write/attach-kinds`). Device rules do not hold
+   either, although shirudo admits systemd's device filter
+   (`Containers and Kubernetes`_): systemd decides whether any of these
+   settings work from a single probe, a ``BPF_PROG_TYPE_CGROUP_SKB``
+   load, which stays refused.
 
 .. list-table::
    :header-rows: 1
@@ -165,10 +181,15 @@ systemd's BPF-based settings
        ``IPIngressFilterPath=``, ``IPEgressFilterPath=``
      - Not applied. For the first unit that uses them, the manager logs
        ``unit configures an IP firewall, but the local system does not
-       support BPF/cgroup firewalling.``
+       support BPF/cgroup firewalling.`` These are
+       ``BPF_PROG_TYPE_CGROUP_SKB`` programs, which stay refused even
+       without a map: one writes ``skb->mark`` and ``skb->priority``,
+       which netfilter rules match, and reads packet data.
    * - ``DeviceAllow=``, ``DevicePolicy=``
      - Not applied. On cgroup v2 the device controller exists only as a
-       ``BPF_PROG_TYPE_CGROUP_DEVICE`` program.
+       ``BPF_PROG_TYPE_CGROUP_DEVICE`` program. shirudo would admit the
+       one systemd builds, but systemd never builds it: its
+       ``CGROUP_SKB`` probe was refused.
    * - ``BPFProgram=``
      - Not applied.
    * - ``SocketBindAllow=``, ``SocketBindDeny=``,
@@ -419,9 +440,19 @@ Containers and Kubernetes
    mounted with ``delegate_cmds=`` and its kin. A container may mount
    another bpffs, but nothing can be pinned there (``ObjPin``).
 :Device rules: On cgroup v2, container runtimes and systemd enforce
-   device access with ``BPF_PROG_TYPE_CGROUP_DEVICE`` programs, and their
-   loads are refused (``LoadNotLoader``). How a runtime reacts is up to
-   the runtime: test yours on an enforcing target.
+   device access with ``BPF_PROG_TYPE_CGROUP_DEVICE`` programs they build
+   at run time. shirudo admits one unsigned when it is a device filter:
+   it reads its context, computes and jumps forward, with no call, map,
+   64-bit immediate or stack, so that its verdict depends on the device
+   and the access alone (:doc:`/internals/enforcement`). runc's filters
+   and systemd's have that form, and ``BPF_PROG_ATTACH`` and
+   ``BPF_PROG_DETACH`` of the ``BPF_CGROUP_DEVICE`` type reach the
+   kernel, so containers start and keep their device rules; systemd
+   does not build its own (`systemd's BPF-based settings`_). A device
+   program of another form is refused (``LoadNotLoader``). Any process
+   with ``CAP_BPF`` and ``CAP_NET_ADMIN``, a privileged container among
+   them, can attach or detach such filters on any cgroup (R31 in
+   :doc:`/security/threat-model`).
 :Networking: A network plugin built on BPF cannot run. Use one that does
    not need BPF.
 :Mounts: The ``/run/shirudo`` tmpfs, the private bpffs and the runtime
@@ -492,13 +523,31 @@ Debuggers, tracing and /proc
    * - ``perf record --pid``, ``perf stat --pid`` on a shirudo command
      - ``EACCES``
      - ``SealPerf``
-   * - System-wide ``perf``, tracefs and kprobe events
+   * - System-wide ``perf`` that opens no kprobe, reads no trace buffer
+       and samples no registers and no user stack
      - Not refused
      - none
+   * - A perf event on any task or CPU with ``PERF_SAMPLE_REGS_USER``,
+       ``PERF_SAMPLE_STACK_USER``, ``PERF_SAMPLE_REGS_INTR`` or
+       ``aux_output``, by a caller without runtime authority
+     - ``EPERM``
+     - ``Other``
+   * - A kprobe or fprobe event, and every tracefs open that makes a
+       uprobe, an event probe, a hist trigger or a synthetic event or
+       reads the trace buffer, by a caller without runtime authority
+     - ``EPERM``
+     - ``Other``
 
-A task-bound perf event that a process opened before the exec that marks
-the task is not refused (:ref:`D9 <tm-d9>` in
-:doc:`/security/threat-model`).
+A kprobe or a tracefs event with a dereferencing fetch argument would
+read kernel memory, a confidential upatch's maps among it, so
+``lsm/locked_down`` refuses ``LOCKDOWN_KPROBES`` and ``LOCKDOWN_TRACEFS``
+to a caller without runtime authority, and ``LOCKDOWN_PERF`` for the
+registers at the interrupt (:ref:`T13 <tm-t13>` in
+:doc:`/security/threat-model`). The user registers and the user stack
+would hold what a shirudo command works on, so ``lsm/perf_event_alloc``
+refuses them on every task, also where no upatch is confidential. Any
+other task-bound perf event that a process opened before the exec that
+marks the task is not refused (:ref:`D9 <tm-d9>`).
 
 XFS dump and restore
 --------------------
@@ -522,14 +571,17 @@ TPM tools
 
 :Mechanism: ``lsm/tpm_command`` sees every command written to
    ``/dev/tpm0`` and ``/dev/tpmrm0``. It refuses ``TPM2_NV_Extend`` of
-   shirudo's register, NV index ``0x01818E00``, to every task without
-   runtime authority. shirudo itself reaches the TPM through
+   shirudo's register, NV index ``0x01818E00``, and every change of the
+   records index, ``0x01818E05``, to every task without runtime
+   authority. shirudo itself reaches the TPM through
    ``device:/dev/tpmrm0`` by default, the kernel's resource manager, and
    on a target refuses a TCTI that is not a ``device:`` one, which rules
    out a userspace resource manager such as ``tpm2-abrmd``.
-:Symptom: ``tpm2_nvextend`` of that index fails: the write to the device
-   returns ``EACCES`` and ``TpmExtend`` moves. Every other command works:
-   reading PCRs and NV indices, quotes, keys, other NV indices.
+:Symptom: ``tpm2_nvextend`` of the register fails: the write to the
+   device returns ``EACCES`` and ``TpmExtend`` moves. A change of the
+   records index fails the same way and moves ``TpmWrite``. Every other
+   command works: reading PCRs and NV indices, quotes, keys, other NV
+   indices.
 :Not refused: Extending PCRs, which a verifier then sees in PCR 9 or the
    config PCR (:ref:`R4 <tm-r4>`, :ref:`R11 <tm-r11>`), and undefining
    the register with the owner password, after which measuring commands

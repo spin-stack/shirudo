@@ -107,6 +107,13 @@ int tpm_register_policy_final(const __u8 branch_written[32],
  */
 #define TPM_REGISTER_ATTRS	0x0E060048u
 #define TPM_NV_WRITTEN		0x20000000u
+/*
+ * Attributes of the records index: the register's, but written under its
+ * empty authorization, which only the guard of tpm_command.h keeps from
+ * root (CLEAR_STCLEAR | ORDERLY | AUTHREAD | AUTHWRITE | NO_DA |
+ * TPM2_NT_EXTEND).
+ */
+#define TPM_RECORDS_ATTRS	0x0E040044u
 
 int tpm_policy_nv_written(const __u8 prev[TPM_DIGEST_LEN],
 			  bool written,
@@ -133,11 +140,21 @@ int tpm_register_policy(__u32 pcr_mask,
 			__u8 branch_init[32],
 			__u8 policy[32]) __must_check;
 
-/* Name of an NV index: nameAlg || SHA-256(TPMS_NV_PUBLIC). */
+/*
+ * Name of an NV index: nameAlg || SHA-256(TPMS_NV_PUBLIC). Without a
+ * policy it is that of an index with an empty authPolicy.
+ */
 int tpm_nv_name(__u32 index, __u32 attrs,
 		const __u8 policy[TPM_DIGEST_LEN],
 		__u16 data_size,
 		__u8 name[TPM_NAME_LEN]) __must_check;
+
+/*
+ * Name of the records index as shirudo defines it, before and after its
+ * first extension. It is the same on every target, so a verifier tells
+ * by it that a certification is of that index.
+ */
+int tpm_records_name(bool written, __u8 name[TPM_NAME_LEN]) __must_check;
 
 /* -EINVAL unless the public area names itself with SHA-256. */
 int tpm_object_name(const __u8 *public, size_t len,

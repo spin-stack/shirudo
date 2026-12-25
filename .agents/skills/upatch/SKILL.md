@@ -210,6 +210,15 @@ shirudo build --unload <name> --keys-dir <keys> -o <name>.unload.upatch \
   `Documentation/upatches/write/config-upatches.rst` says how the base
   declares the map and reads the slot, and why it must handle an empty
   one.
+- `--confidential`, or `confidential = true` in a Beefile, signs a mark
+  that what the upatch's maps hold is confidential. The target then
+  shows them only sealed to the records key of its config image, and
+  refuses to show them without that key.
+- `UPATCH_ONLY_OBSERVES;` of `observer.h` in the source says that no
+  program of the upatch refuses, changes or delays anything. The build
+  signs that as a mark and refuses an object that does more as far as it
+  can tell. Which programs, returns and calls it takes is in
+  `Documentation/upatches/write/maps-arenas-serializers.rst`.
 
 ## Build a package
 

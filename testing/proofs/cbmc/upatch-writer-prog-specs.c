@@ -93,6 +93,10 @@ static void *usdt_metadata_copy(void *dst, const void *src, size_t len);
 #define A127		A15 "a" A15 "a" A15 "a" A15 "a" A15 "a" A15 "a" \
 			A15 "a" A15
 
+#if defined(XDP_OBJECTS) || defined(TCX_OBJECTS)
+#define DEVICE_OBJECTS
+#endif
+
 enum { TAIL_NONE, TAIL_SEC, TAIL_NAME };
 enum { TAKEN, EITHER, REFUSED };
 
@@ -131,6 +135,9 @@ struct shape {
 #define XDP(digit, verdict) \
 	{ "xdp/" digit, "p", TAIL_SEC, verdict, UPATCH_PROG_ROLE_ATTACH, \
 	  UPATCH_ATTACH_XDP }
+#define TCX(dir, kind, digit, verdict) \
+	{ "tcx/" dir "/" digit, "p", TAIL_SEC, verdict, \
+	  UPATCH_PROG_ROLE_ATTACH, UPATCH_ATTACH_##kind }
 #define SERIALIZER(map, tail, verdict) \
 	{ "syscall", SERIALIZER_PREFIX map, tail, verdict, \
 	  UPATCH_PROG_ROLE_SERIALIZER }
@@ -215,6 +222,18 @@ static const struct {
 	{ 1, { XDP("9", EITHER) } },
 	{ 2, { XDP("1", EITHER), XDP("2", EITHER) } },
 	{ 2, { XDP("1", EITHER), XDP("1", EITHER) } },
+#elif defined(TCX_OBJECTS)
+	{ 1, { TCX("egress", TCX_EGRESS, "0", EITHER) } },
+	{ 1, { TCX("egress", TCX_EGRESS, "2", EITHER) } },
+	{ 1, { TCX("egress", TCX_EGRESS, "4", REFUSED) } },
+	{ 1, { TCX("ingress", TCX_INGRESS, "8", EITHER) } },
+	{ 1, { TCX("ingress", TCX_INGRESS, "9", EITHER) } },
+	{ 2, { TCX("egress", TCX_EGRESS, "1", EITHER),
+	       TCX("ingress", TCX_INGRESS, "1", EITHER) } },
+	{ 2, { XDP("2", EITHER), TCX("egress", TCX_EGRESS, "2", EITHER) } },
+	{ 1, { REFUSE("tcx/egress") } },
+	{ 1, { REFUSE("tcx/egress/") } },
+	{ 1, { REFUSE("tc") } },
 #elif defined(UPROBE_OBJECTS)
 	{ 1, { UPROBE(AT("uprobe", "f"), UPROBE, "f", 0, 20) } },
 	{ 1, { UPROBE(AT("uprobe.s", "fn+0x1f"), UPROBE, "fn", 31, 1) } },
@@ -984,13 +1003,22 @@ static __u32 decimal(const char *digits)
 	return value;
 }
 
-#ifdef XDP_OBJECTS
-#define XDP_METADATA_LEN (sizeof(struct upatch_prog_metadata) + \
+static const char *device_prefix(__u32 kind)
+{
+	if (kind == UPATCH_ATTACH_TCX_INGRESS)
+		return "tcx/ingress/";
+	if (kind == UPATCH_ATTACH_TCX_EGRESS)
+		return "tcx/egress/";
+	return "xdp/";
+}
+
+#ifdef DEVICE_OBJECTS
+#define DEVICE_METADATA_LEN (sizeof(struct upatch_prog_metadata) + \
 			  NR_PROGS * sizeof(struct upatch_prog_entry))
 
 /* Give the reader an equal buffer with known entry kinds. */
-static void xdp_metadata(__u8 *buf, const void *metadata, __u32 nr_maps,
-			 const struct bpf_object *obj)
+static void device_metadata(__u8 *buf, const void *metadata, __u32 nr_maps,
+			    const struct bpf_object *obj)
 {
 	const struct upatch_prog_metadata header = {
 		.magic = cpu_to_le32(UPATCH_PROG_MAGIC),
@@ -1002,16 +1030,18 @@ static void xdp_metadata(__u8 *buf, const void *metadata, __u32 nr_maps,
 
 	memcpy(buf, &header, sizeof(header));
 	for (i = 0; i < NR_PROGS; i++) {
-		const char *digits = obj->progs[i].sec + strlen("xdp/");
+		const __u32 kind = objects[LEN].progs[i].kind;
+		const char *digits = obj->progs[i].sec + strlen(device_prefix(kind));
 		const struct upatch_prog_entry entry = {
 			.role = cpu_to_le32(UPATCH_PROG_ROLE_ATTACH),
-			.kind = cpu_to_le32(UPATCH_ATTACH_XDP),
-			.xdp.device_classes = cpu_to_le32(decimal(digits)),
+			.kind = cpu_to_le32(kind),
+			.device.device_classes = cpu_to_le32(decimal(digits)),
 		};
 
 		memcpy(buf + sizeof(header) + i * sizeof(entry), &entry, sizeof(entry));
 	}
-	__CPROVER_assert(!memcmp(metadata, buf, XDP_METADATA_LEN), "the writer's XDP table");
+	__CPROVER_assert(!memcmp(metadata, buf, DEVICE_METADATA_LEN),
+			 "the writer's device table");
 }
 #endif
 
@@ -1025,9 +1055,9 @@ static void read_back(const struct prog_spec *s, const char *sec,
 		__CPROVER_assert(!strcmp(s->map, name +
 					 strlen(SERIALIZER_PREFIX)),
 				 "the map the serializer names");
-	else if (s->kind == UPATCH_ATTACH_XDP)
+	else if (kind_on_device(s->kind))
 		__CPROVER_assert(s->device_classes ==
-				 decimal(sec + strlen("xdp/")),
+				 decimal(sec + strlen(device_prefix(s->kind))),
 				 "the device classes the section names");
 	else
 		__CPROVER_assert(!strcmp(s->target, shape->target) &&
@@ -1050,8 +1080,8 @@ void harness(void)
 	const void *input;
 	bool has_output;
 	int ret;
-#ifdef XDP_OBJECTS
-	__u8 xdp[XDP_METADATA_LEN];
+#ifdef DEVICE_OBJECTS
+	__u8 device[DEVICE_METADATA_LEN];
 #elif defined(USDT_OBJECTS)
 	size_t record;
 
@@ -1102,9 +1132,9 @@ void harness(void)
 	input = md;
 #if defined(KPROBE_OBJECTS) && LEN == 14
 	constant_metadata(md, nr_maps, len);
-#elif defined(XDP_OBJECTS)
-	xdp_metadata(xdp, md, nr_maps, &obj);
-	input = xdp;
+#elif defined(DEVICE_OBJECTS)
+	device_metadata(device, md, nr_maps, &obj);
+	input = device;
 #endif
 	ret = prog_specs_parse(input, len, nr_maps, NR_PROGS, &specs);
 	__CPROVER_assert(!ret, "the reader takes what the writer wrote");
@@ -1114,8 +1144,10 @@ void harness(void)
 		read_back(&specs[i], obj.progs[i].sec, obj.progs[i].name,
 			  &shape[i], nr_uprobes);
 		nr_uprobes += kind_has_uprobe_target(shape[i].kind);
+		if (specs[i].kind != UPATCH_ATTACH_XDP)
+			continue;
 		__CPROVER_assert(!(classes & specs[i].device_classes),
-				 "no device class for two programs");
+				 "no device class for two XDP programs");
 		classes |= specs[i].device_classes;
 	}
 	prog_specs_free(specs, NR_PROGS);

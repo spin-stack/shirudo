@@ -69,12 +69,25 @@ Description
    not restored and its archive is removed, its uprobe target <path> is
    missing`` or ``is another build`` to the journal and goes on.
    ``status`` lists the upatch under ``BinariesCovered`` until the next
-   boot, see :doc:`/operate/run/read-status`.
+   boot, see :doc:`/operate/run/read-status`. The archive of a upatch a
+   tree loaded is renamed to ``<name>.upatch.held`` instead of removed,
+   with ``its archive is held for its tree``. ``init`` never loads a
+   held archive; the tree's next ``bpm tree sync`` does.
+
+   A upatch signed to only observe (:ref:`only-observes`) is not
+   restored either when a tree loaded it and the target is still
+   configured to follow a tree, so that the boot does not wait for it.
+   ``init`` renames its archive to ``<name>.upatch.held`` and writes
+   ``boot-restore: <name> only observes and is left for the tree <tree-id>
+   to load`` to the journal. It does so when the kernel accepts the
+   signature, the archive records the tree and the tree's ``state.json``
+   holds the payload as added. It restores any other archive.
 #. It binds the measurement register under PCRs 9 and 11 and records one
-   init event that covers the certificate set, the restored upatches and
-   the upatch tree root. Without tree state the root is 64 zeros; tree
-   state that cannot be read or parsed stops ``init`` before the
-   register is bound, rather than being measured as no tree.
+   init event that covers the certificate set, the restored upatches,
+   those it left for the tree and the upatch tree root. Without tree
+   state the root is 64 zeros; tree state that cannot be read or parsed
+   stops ``init`` before the register is bound, rather than being measured
+   as no tree.
 #. It completes the config ``BOOT`` event.
 
 Measurement: the config PCR receives one ``BOOT`` event per boot. The
@@ -156,7 +169,8 @@ passing means, "the BPF LSM is active"; ``--json`` by the name in the
 table.
 
 ``--check-only`` changes no persistent or enforcement state. It reads the
-TPM and probes the keyring as described.
+TPM and probes the keyring as described. It needs root: the kernel lets
+only root read its BTF by ID, and without it the BTF checks fail.
 
 Options
 -------

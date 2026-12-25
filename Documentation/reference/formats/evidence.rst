@@ -74,6 +74,12 @@ Evidence
    * - ``config_nvpcr``
      - Only when the active config image is measured into an NvPCR:
        its ``name`` and the four certification fields of ``register``.
+   * - ``records_index``
+     - Only when the target exported a map of a confidential upatch since
+       its last TPM reset (:doc:`sealed-records`): ``nv_index``,
+       ``0x01818E05``; the ``name`` and the ``value`` in its
+       certification; and that certification, ``attest`` and
+       ``signature``.
    * - ``eventlog``
      - This boot's records of the eventlog, each the object
        :doc:`/reference/eventlog` describes, as the log holds it. A
@@ -105,18 +111,22 @@ The evidence holds at most 8 MiB, the limit of shirudo's JSON reader.
 Signatures and freshness
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-The attestation key signs four kinds of statement, each over a value
-that ties it to the one before:
+The attestation key signs these statements, each over a value that ties
+it to the one before:
 
 #. The opening certifications of ``register`` and ``config_nvpcr``
    carry the ``--nonce`` value as their qualifying data.
 #. The quote's qualifying data is ``SHA256(SHA256(register.signature)
    || SHA256(config_nvpcr.signature))``, 32 zero bytes in place of the
    second digest without an NvPCR.
-#. The closing certifications carry ``SHA256(quote.signature)``.
+#. The closing certifications carry ``SHA256(quote.signature)``. So does
+   the certification of ``records_index``, which has no opening one: an
+   export can extend that index at any time.
 #. ``attest verify`` requires the opening and closing certification of
-   each index to agree on its name, value and the TPM's reset and
-   restart counters and firmware version.
+   ``register`` and of ``config_nvpcr`` to agree on its name, value and
+   the TPM's reset and restart counters and firmware version. The
+   certification of ``records_index`` must have the name of
+   :ref:`records-chain`, and the counters and version of the quote.
 
 A register that changes between the opening and the closing
 certification makes ``attest`` fail rather than write evidence that
@@ -186,4 +196,5 @@ Related
 - :doc:`/reference/cli/attest-verify`
 - :doc:`/reference/cli/attest-challenge`
 - :doc:`/reference/eventlog`
+- :doc:`sealed-records`
 - :doc:`/internals/measurement-register`

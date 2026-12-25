@@ -38,6 +38,7 @@
 #include "log.h"
 #include "options.h"
 #include "malloc.h"
+#include "observer.h"
 #include "package.h"
 #include "paths.h"
 #include "sign.h"
@@ -543,6 +544,26 @@ static bool unsupported_socket_filter_section(const char *sec)
 		       str_has_prefix(sec, "socket_filter/"));
 }
 
+/* A tc program attaches only through tcx, and only with a device mask. */
+static bool unsupported_tc_section(const char *sec)
+{
+	const char *mask;
+
+	if (!sec)
+		return false;
+	if (sec[0] == '?')
+		sec++;
+	mask = str_after_prefix(sec, "tcx/ingress/");
+	if (!mask)
+		mask = str_after_prefix(sec, "tcx/egress/");
+	if (mask && *mask)
+		return false;
+	return strcmp(sec, "tc") == 0 || strcmp(sec, "classifier") == 0 ||
+	       strcmp(sec, "action") == 0 || str_has_prefix(sec, "tc/") ||
+	       str_has_prefix(sec, "tcx") || str_has_prefix(sec, "classifier/") ||
+	       str_has_prefix(sec, "action/");
+}
+
 static bool unsupported_cgroup_skb_section(const char *sec)
 {
 	if (!sec)
@@ -641,6 +662,16 @@ static __u32 attach_kind_from_section(const char *sec,
 	if (n && sec[n]) {
 		*target = sec + n;
 		return UPATCH_ATTACH_XDP;
+	}
+	n = str_has_prefix(sec, "tcx/ingress/");
+	if (n && sec[n]) {
+		*target = sec + n;
+		return UPATCH_ATTACH_TCX_INGRESS;
+	}
+	n = str_has_prefix(sec, "tcx/egress/");
+	if (n && sec[n]) {
+		*target = sec + n;
+		return UPATCH_ATTACH_TCX_EGRESS;
 	}
 	return UPATCH_ATTACH_RAW_TRACEPOINT;
 }
@@ -1591,6 +1622,12 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 			err = -EOPNOTSUPP;
 			goto err_free;
 		}
+		if (unsupported_tc_section(sec)) {
+			pr_err("%s: unsupported tc section '%s'; use tcx/ingress/<decimal-mask> or tcx/egress/<decimal-mask>",
+			       build_cmd, sec);
+			err = -EOPNOTSUPP;
+			goto err_free;
+		}
 		if (unsupported_cgroup_skb_section(sec)) {
 			pr_err("%s: unsupported cgroup_skb section '%s'; use cgroup_skb/ingress or cgroup_skb/egress",
 			       build_cmd, sec);
@@ -1606,7 +1643,7 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 		kind = attach_kind_from_section(sec, &target);
 		if (kind == UPATCH_ATTACH_RAW_TRACEPOINT &&
 		    !default_attach_section(sec)) {
-			pr_err("%s: unsupported section '%s'; supported are fentry, fexit, fmod_ret, lsm, tp_btf, kprobe, kretprobe, kprobe.multi, kretprobe.multi, uprobe[.s], uretprobe[.s], uprobe.multi[.s], uretprobe.multi[.s], usdt[.s], cgroup_skb, netfilter and xdp/<mask>",
+			pr_err("%s: unsupported section '%s'; supported are fentry, fexit, fmod_ret, lsm, tp_btf, kprobe, kretprobe, kprobe.multi, kretprobe.multi, uprobe[.s], uretprobe[.s], uprobe.multi[.s], uretprobe.multi[.s], usdt[.s], cgroup_skb, netfilter, xdp/<mask>, tcx/ingress/<mask> and tcx/egress/<mask>",
 			       build_cmd, sec);
 			err = -EOPNOTSUPP;
 			goto err_free;
@@ -1633,7 +1670,21 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 				goto err_free;
 			}
 			xdp_classes |= (__u32)mask;
-			md->progs[i].xdp.device_classes = cpu_to_le32((__u32)mask);
+			md->progs[i].device.device_classes = cpu_to_le32((__u32)mask);
+			i++;
+			continue;
+		} else if (kind_is_tcx(kind)) {
+			__u64 mask;
+
+			err = parse_u64(target, strlen(target), UPATCH_XDP_ALL,
+					&mask);
+			if (err || !mask || (mask & ~(__u64)UPATCH_XDP_ALL)) {
+				pr_err("%s: invalid tcx device class mask in section '%s'; use tcx/ingress/<decimal-mask> or tcx/egress/<decimal-mask>, a sum of 1, 2, 8 and 16",
+				       build_cmd, sec);
+				err = -EINVAL;
+				goto err_free;
+			}
+			md->progs[i].device.device_classes = cpu_to_le32((__u32)mask);
 			i++;
 			continue;
 		} else if (kind_is_uprobe_single(kind)) {
@@ -1827,6 +1878,10 @@ static int set_target_attach_types(struct bpf_object *obj)
 			type = BPF_CGROUP_INET_INGRESS;
 		else if (strcmp(sec, "cgroup_skb/egress") == 0)
 			type = BPF_CGROUP_INET_EGRESS;
+		else if (str_has_prefix(sec, "tcx/ingress/"))
+			type = BPF_TCX_INGRESS;
+		else if (str_has_prefix(sec, "tcx/egress/"))
+			type = BPF_TCX_EGRESS;
 		else if (str_has_prefix(sec, "xdp/")) {
 			type = BPF_XDP;
 			if (bpf_program__set_flags(p, bpf_program__flags(p) |
@@ -1848,47 +1903,55 @@ static int set_target_attach_types(struct bpf_object *obj)
 	return 0;
 }
 
-static int register_target_attach_types(int handler_ids[3])
-{
-	handler_ids[0] = libbpf_register_prog_handler("cgroup_skb/ingress",
-						      BPF_PROG_TYPE_CGROUP_SKB,
-						      BPF_CGROUP_INET_INGRESS,
-						      NULL);
-	if (handler_ids[0] < 0)
-		return handler_ids[0];
+/*
+ * libbpf knows cgroup_skb and tcx only by their exact names, and xdp/ as
+ * devmap and cpumap: the sections the target attaches by a signed site
+ * or device mask are given their program types here.
+ */
+static const struct target_section {
+	const char		*sec;
+	enum bpf_prog_type	prog_type;
+	enum bpf_attach_type	attach_type;
+} target_sections[] = {
+	{ "cgroup_skb/ingress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_INGRESS },
+	{ "cgroup_skb/egress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_EGRESS },
+	{ "xdp/", BPF_PROG_TYPE_XDP, BPF_XDP },
+	{ "tcx/ingress/", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_INGRESS },
+	{ "tcx/egress/", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_EGRESS },
+};
 
-	handler_ids[1] = libbpf_register_prog_handler("cgroup_skb/egress",
-						      BPF_PROG_TYPE_CGROUP_SKB,
-						      BPF_CGROUP_INET_EGRESS,
-						      NULL);
-	if (handler_ids[1] < 0) {
-		libbpf_unregister_prog_handler(handler_ids[0]);
-		handler_ids[0] = -1;
-		return handler_ids[1];
+#define NR_TARGET_SECTIONS	ARRAY_SIZE(target_sections)
+
+static void unregister_target_attach_types(int *handler_ids)
+{
+	size_t i;
+
+	for (i = NR_TARGET_SECTIONS; i-- > 0;) {
+		if (handler_ids[i] >= 0)
+			libbpf_unregister_prog_handler(handler_ids[i]);
+		handler_ids[i] = -1;
 	}
-	handler_ids[2] = libbpf_register_prog_handler("xdp/", BPF_PROG_TYPE_XDP,
-						      BPF_XDP, NULL);
-	if (handler_ids[2] < 0) {
-		libbpf_unregister_prog_handler(handler_ids[1]);
-		libbpf_unregister_prog_handler(handler_ids[0]);
-		handler_ids[1] = -1;
-		handler_ids[0] = -1;
-		return handler_ids[2];
-	}
-	return 0;
 }
 
-static void unregister_target_attach_types(int handler_ids[3])
+static int register_target_attach_types(int *handler_ids)
 {
-	if (handler_ids[2] >= 0)
-		libbpf_unregister_prog_handler(handler_ids[2]);
-	if (handler_ids[1] >= 0)
-		libbpf_unregister_prog_handler(handler_ids[1]);
-	if (handler_ids[0] >= 0)
-		libbpf_unregister_prog_handler(handler_ids[0]);
-	handler_ids[0] = -1;
-	handler_ids[1] = -1;
-	handler_ids[2] = -1;
+	size_t i;
+	int ret;
+
+	for (i = 0; i < NR_TARGET_SECTIONS; i++)
+		handler_ids[i] = -1;
+	for (i = 0; i < NR_TARGET_SECTIONS; i++) {
+		ret = libbpf_register_prog_handler(target_sections[i].sec,
+						   target_sections[i].prog_type,
+						   target_sections[i].attach_type,
+						   NULL);
+		if (ret < 0) {
+			unregister_target_attach_types(handler_ids);
+			return ret;
+		}
+		handler_ids[i] = ret;
+	}
+	return 0;
 }
 
 /* Header, loader, signature and data, in the order the header names them. */
@@ -1930,9 +1993,12 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 			   const __u8 *unload_payload, const char *src_path,
 			   const void *policy_labels, __u32 policy_labels_len,
 			   const struct upatch_config_binding *config,
+			   bool confidential, bool observer,
 			   struct uprobe_source *uprobe_src,
 			   const char *pkey_path, const char *cert_path)
 {
+	const __le32 mark = cpu_to_le32(UPATCH_CONFIDENTIAL_VERSION);
+	const __le32 observes = cpu_to_le32(UPATCH_OBSERVER_VERSION);
 	LIBBPF_OPTS(gen_loader_opts, opts);
 	struct signed_section sections[UPATCH_SIGNED_SECTIONS_MAX];
 	__u32 loader_off, sig_off, data_off, data_len, attach_meta_len = 0;
@@ -2025,6 +2091,11 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 		pr_err("%s: bpf_object__load: %d", build_cmd, err);
 		goto out;
 	}
+	if (observer) {
+		err = observer_check_programs(obj, upatch_name, build_cmd);
+		if (err)
+			goto out;
+	}
 	/*
 	 * The name the pin, the archive and the register event carry, the
 	 * attach sites, the unload target: signed with the data, since the
@@ -2060,6 +2131,15 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 		if (config)
 			sections[nr_sections++] = (struct signed_section){
 				UPATCH_SECTION_CONFIG, config, sizeof(*config),
+			};
+		if (confidential)
+			sections[nr_sections++] = (struct signed_section){
+				UPATCH_SECTION_CONFIDENTIAL, &mark, sizeof(mark),
+			};
+		if (observer)
+			sections[nr_sections++] = (struct signed_section){
+				UPATCH_SECTION_OBSERVER, &observes,
+				sizeof(observes),
 			};
 	}
 	err = compose_signed_data(opts.data, (__u32)opts.data_sz, sections,
@@ -2177,6 +2257,35 @@ static int check_upatch_name(const char *name)
 }
 
 /*
+ * Whether obj, opened from bpf_o, says that its programs only observe: 0
+ * or 1, or a negative errno where the object alone shows that they do
+ * more or that the upatch is one to load with the others.
+ */
+static int observer_manifest_of(struct bpf_object *obj, const char *bpf_o,
+				const char *upatch_name, bool labels_or_config)
+{
+	struct bpf_map *rodata = find_rodata(obj);
+	const void *data;
+	size_t len = 0;
+	int ret;
+
+	data = rodata ? bpf_map__initial_value(rodata, &len) : NULL;
+	ret = data ? observer_declared(data, len) : 0;
+	if (ret < 0)
+		pr_err("%s: %s says it only observes in a version this builder does not know",
+		       build_cmd, upatch_name);
+	if (ret <= 0)
+		return ret;
+	if (labels_or_config) {
+		pr_err("%s: %s says it only observes, and carries policy labels or is a config",
+		       build_cmd, upatch_name);
+		return -EINVAL;
+	}
+	ret = observer_check_object(obj, bpf_o, upatch_name, build_cmd);
+	return ret ? ret : 1;
+}
+
+/*
  * A config upatch carries its .rodata and no program for the target to
  * attach: the binding names that map by its place among the object's.
  */
@@ -2236,14 +2345,14 @@ int build_package_load(const char *bpf_o, const char *src_path,
 		       const char *out_path, const char *upatch_name,
 		       const struct upatch_policy_label_entry *policies,
 		       __u32 nr_policies, const struct upatch_config *config,
-		       struct uprobe_source *uprobe_src,
+		       bool confidential, struct uprobe_source *uprobe_src,
 		       const char *pkey_path, const char *cert_path)
 {
 	__u32 label_len = 0, policy_map_idx = 0, socket_policy_map_idx = 0;
 	struct upatch_policy_label_header *label_blob = NULL;
 	struct bpf_map *map, *task_map, *sock_map;
 	struct upatch_config_binding binding;
-	int handler_ids[3] = { -1, -1, -1 };
+	int handler_ids[NR_TARGET_SECTIONS], observer;
 	struct bpf_object *obj;
 	__u32 map_idx = 0;
 	int err;
@@ -2275,6 +2384,12 @@ int build_package_load(const char *bpf_o, const char *src_path,
 		err = config_binding(obj, upatch_name, config, &binding);
 		if (err)
 			goto out;
+	}
+	observer = observer_manifest_of(obj, bpf_o, upatch_name,
+					config || nr_policies);
+	if (observer < 0) {
+		err = observer;
+		goto out;
 	}
 	if (nr_policies) {
 		task_map = bpf_object__find_map_by_name(obj,
@@ -2347,7 +2462,8 @@ int build_package_load(const char *bpf_o, const char *src_path,
 	}
 	err = finalize_object(obj, out_path, upatch_name, 0, NULL, src_path,
 			      label_blob, label_len, config ? &binding : NULL,
-			      uprobe_src, pkey_path, cert_path);
+			      confidential, observer, uprobe_src, pkey_path,
+			      cert_path);
 	obj = NULL;
 out:
 	bpf_object__close(obj);
@@ -2410,8 +2526,8 @@ int build_package_unload(const char *upatch_name,
 	 */
 	return finalize_object(obj, out_upatch, upatch_name,
 			       DIRECTIVE_UNLOAD, payload_sha256,
-			       NULL, NULL, 0, NULL, NULL, pkey_path,
-			       cert_path);
+			       NULL, NULL, 0, NULL, false, false, NULL,
+			       pkey_path, cert_path);
 }
 
 /*

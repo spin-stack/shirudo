@@ -29,7 +29,9 @@
 #include "upatch.h"
 #include "upatch_pins.h"
 #include "upatch_resolve.h"
+#include "tcx.h"
 #include "timefmt.h"
+#include "xdp.h"
 
 #ifndef NFPROTO_IPV6
 #define NFPROTO_IPV6			10
@@ -118,19 +120,21 @@ int upatch_first_prog_id(const char *name, __u32 *out)
 	ret = upatch_pins_read(name, &pins);
 	if (ret)
 		return ret;
-	if (!pins.nr_xdp_progs)
+	if (!pins.nr_device_progs)
 		return -ENOENT;
-	fd = upatch_xdp_prog_open(name, pins.first_xdp_prog, out);
+	fd = upatch_device_prog_open(name, pins.first_device_prefix,
+				     pins.first_device_prog, out);
 	if (fd < 0)
 		return fd;
 	close(fd);
 	return *out ? 0 : -EINVAL;
 }
 
-struct xdp_links {
-	char	device[IF_NAMESIZE + 16];
-	__u32	lowest;
-	__u32	live;
+struct device_links {
+	char		device[IF_NAMESIZE + 16];
+	const char	*kind;
+	__u32		lowest;
+	__u32		live;
 };
 
 struct link_info_walk {
@@ -164,22 +168,63 @@ int upatch_each_link_info(const char *name,
 	return upatch_each_link(name, read_link_info, &w);
 }
 
-static int note_xdp_link(__u32 index, const char *pin,
-			 const struct bpf_link_info *info, void *ctx)
+/* The kind and device of a per-device link; NULL and 0 for any other. */
+static void device_link_site(const struct bpf_link_info *info,
+			     const char **kind, __u32 *ifindex)
 {
-	struct xdp_links *l = ctx;
-	char name[IF_NAMESIZE];
+	*kind = NULL;
+	*ifindex = 0;
+	if (info->type == BPF_LINK_TYPE_XDP) {
+		*kind = "xdp";
+		*ifindex = info->xdp.ifindex;
+	} else if (info->type == BPF_LINK_TYPE_TCX) {
+		*kind = info->tcx.attach_type == BPF_TCX_INGRESS ?
+			"tcx/ingress" : "tcx/egress";
+		*ifindex = info->tcx.ifindex;
+	}
+}
 
+/*
+ * Whether the device ifindex names in the caller's network namespace is
+ * the device the link is on. An ifindex names a device only inside its
+ * own namespace, and the kernel hands ifindexes out cyclically. A link
+ * on a device that moved to another namespace and a link on the device
+ * that took its ifindex here therefore report the same number, and only
+ * the device itself tells them apart. A tcx chain reports the ids of the
+ * links in it, which answers for this link; the kernel's link dump
+ * reports a device's XDP program alone, so an XDP link is placed by the
+ * program its device runs. Any other kind of link is on no device.
+ */
+static bool device_holds_link(const struct bpf_link_info *info, __u32 ifindex)
+{
+	if (info->type == BPF_LINK_TYPE_TCX)
+		return tcx_device_holds_link(ifindex, info->tcx.attach_type,
+					     info->id) == 1;
+	return info->type == BPF_LINK_TYPE_XDP &&
+	       xdp_device_runs(ifindex, info->prog_id) == 1;
+}
+
+static int note_device_link(__u32 index, const char *pin,
+			    const struct bpf_link_info *info, void *ctx)
+{
+	struct device_links *l = ctx;
+	char name[IF_NAMESIZE];
+	const char *kind;
+	__u32 ifindex;
+
+	device_link_site(info, &kind, &ifindex);
 	/* The kernel clears the ifindex when the device goes away. */
-	if (info->type != BPF_LINK_TYPE_XDP || !info->xdp.ifindex)
+	if (!ifindex)
 		return 0;
 	if (!l->live || index < l->lowest) {
 		l->lowest = index;
-		if (if_indextoname(info->xdp.ifindex, name)) {
+		l->kind = kind;
+		if (device_holds_link(info, ifindex) &&
+		    if_indextoname(ifindex, name)) {
 			if (strscpy(l->device, name, sizeof(l->device)) < 0)
 				return -E2BIG;
 		} else if (strsprintf(l->device, sizeof(l->device), "ifindex:%u",
-				      info->xdp.ifindex) < 0) {
+				      ifindex) < 0) {
 			return -E2BIG;
 		}
 	}
@@ -187,21 +232,24 @@ static int note_xdp_link(__u32 index, const char *pin,
 	return 0;
 }
 
-static int xdp_location(const char *name, char *out, size_t cap)
+static int device_location(const char *name, const struct upatch_pins *pins,
+			   char *out, size_t cap)
 {
-	struct xdp_links links = {};
+	struct device_links links = {};
 	int ret, n;
 
-	ret = upatch_each_link_info(name, note_xdp_link, &links);
+	ret = upatch_each_link_info(name, note_device_link, &links);
 	if (ret)
 		return ret;
 	if (!links.live)
-		n = strsprintf(out, cap, "xdp (waiting for a device)");
+		n = strsprintf(out, cap, "%s (waiting for a device)",
+			       strcmp(pins->first_device_prefix,
+				      TCX_PROG_PIN_PREFIX) ? "xdp" : "tcx");
 	else if (links.live == 1)
-		n = strsprintf(out, cap, "xdp/%s", links.device);
+		n = strsprintf(out, cap, "%s/%s", links.kind, links.device);
 	else
-		n = strsprintf(out, cap, "xdp/%s (+%u)", links.device,
-			       links.live - 1);
+		n = strsprintf(out, cap, "%s/%s (+%u)", links.kind,
+			       links.device, links.live - 1);
 	return n < 0 ? -E2BIG : 0;
 }
 
@@ -282,8 +330,21 @@ static int location_copy(char *out, size_t cap, const char *text)
 	return -E2BIG;
 }
 
+int upatch_loaded_boottime(const char *name, __u64 *ns)
+{
+	struct bpf_prog_info info = {};
+	__u32 id;
+	int ret;
+
+	ret = upatch_first_prog_id(name, &id);
+	if (!ret)
+		ret = prog_info_by_id(id, &info);
+	*ns = ret ? 0 : info.load_time;
+	return ret;
+}
+
 /* pinfo is the program's info when the caller has read it already. */
-static int link_location(struct btf *vbtf, int link_fd,
+static int link_location(const struct btf *vbtf, int link_fd,
 			 const struct bpf_link_info *linfo,
 			 const struct bpf_prog_info *pinfo, char *out, size_t cap)
 {
@@ -344,7 +405,7 @@ static int link_location(struct btf *vbtf, int link_fd,
 BUILD_BUG_ON(sizeof("config///4294967295") + UPATCH_NAME_MAX +
 	     UPATCH_CONFIG_MAP_MAX - 2 > UPATCH_LOCATION_MAX);
 
-int upatch_resolve_location(struct btf *vbtf, const char *name,
+int upatch_resolve_location(const struct btf *vbtf, const char *name,
 			    char *out, size_t cap)
 {
 	struct bpf_link_info linfo = {};
@@ -360,8 +421,8 @@ int upatch_resolve_location(struct btf *vbtf, const char *name,
 	if (!upatch_pin_config(name, &config))
 		return strsprintf(out, cap, "config/%s/%s/%u", config.base,
 				  config.map, config.key) < 0 ? -E2BIG : 0;
-	if (pins.nr_xdp_progs)
-		return xdp_location(name, out, cap);
+	if (pins.nr_device_progs)
+		return device_location(name, &pins, out, cap);
 	link_fd = upatch_open_first_link(name);
 	if (link_fd < 0)
 		return link_fd;
@@ -411,7 +472,7 @@ __u64 upatch_link_missed(const struct bpf_link_info *info)
 }
 
 /* 1 for a link of a kind whose skipped runs the kernel does not count. */
-static int link_misses(struct btf *vbtf, const char *name, __u32 index,
+static int link_misses(const struct btf *vbtf, const char *name, __u32 index,
 		       int fd, bool with_location,
 		       struct upatch_link_misses *m)
 {
@@ -450,7 +511,7 @@ static int link_misses(struct btf *vbtf, const char *name, __u32 index,
 }
 
 struct misses_walk {
-	struct btf	*vbtf;
+	const struct btf *vbtf;
 	const char	*name;
 	bool		with_location;
 	int		(*cb)(const struct upatch_link_misses *m, void *ctx);
@@ -494,7 +555,7 @@ static int walk_link_misses(const char *name, struct misses_walk *w)
 	return upatch_each_link(name, read_link_misses, w);
 }
 
-int upatch_each_link_misses(struct btf *vbtf, const char *name,
+int upatch_each_link_misses(const struct btf *vbtf, const char *name,
 			    int (*cb)(const struct upatch_link_misses *m, void *ctx),
 			    void *ctx)
 {
@@ -546,11 +607,13 @@ void upatch_loaded_at(const char *name, char *out, size_t cap)
 	out[0] = '\0';
 	if (upatch_pin_path(dir, sizeof(dir), name, NULL))
 		return;
-	/* Later XDP links change the directory's ctime; a program pin stays. */
+	/* Later device links change the directory's ctime; a program pin stays. */
 	if (upatch_pins_read(name, &pins))
 		return;
-	if (pins.nr_xdp_progs &&
-	    upatch_xdp_prog_pin(dir, sizeof(dir), name, pins.first_xdp_prog))
+	if (pins.nr_device_progs &&
+	    upatch_device_prog_pin(dir, sizeof(dir), name,
+				   pins.first_device_prefix,
+				   pins.first_device_prog))
 		return;
 	if (stat(dir, &st) != 0)
 		return;

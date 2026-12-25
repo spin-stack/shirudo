@@ -67,6 +67,8 @@ int upatch_files_each_uncovered(const struct upatch_files *files,
  * name of the base of a config upatch, and in why what it found there.
  * 0, or -errno with no mark left.
  */
+/* Whether name carries such a mark this boot. */
+bool upatch_unrestored_marked(const char *name);
 int upatch_unrestored_note(const char *name, const char *path,
 			   const char *why) __must_check;
 

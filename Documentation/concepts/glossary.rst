@@ -102,12 +102,18 @@ it.
       value. It shows that the attestation key sits in the TPM the
       endorsement key identifies. See :doc:`/operate/run/attest`.
 
+   confidential upatch
+      A upatch signed with a mark that what its maps hold is confidential.
+      The target shows them sealed to the public key of its config image
+      alone, and refuses without one. See
+      :doc:`/reference/formats/sealed-records`.
+
    config image
       A dm-verity image, mounted read-only and ``noexec`` at
       ``/run/shirudo/config``, that carries what an operator changes
       during operation: repositories and their certificates, the tree
-      subscription, node labels, vouched and revoked certificates, and
-      export settings. Its root hash is signed: shirudo verifies the
+      subscription, node labels, vouched and revoked certificates, the
+      records key and export settings. Its root hash is signed: shirudo verifies the
       signature against the runtime image's config certificates before
       it maps the image, and the kernel against its trusted keys and the
       sealed ``.dm-verity`` keyring. ``shirudo image update`` activates a
@@ -282,6 +288,13 @@ it.
       to sign one exact extend command. The key is no secret;
       ``lsm/tpm_command`` is what keeps other tasks from extending. See
       :doc:`/internals/measurement-register`.
+
+   observing upatch
+      A upatch signed with a mark that its programs only observe: none
+      refuses, changes or delays anything. Its source declares it, and
+      ``shirudo build`` refuses the declaration where it can tell that a
+      program does more. A target loads one its tree loaded after the root
+      file system starts, not before it. See :ref:`only-observes`.
 
    operator
       The role that holds the private ML-DSA-87 signing key, builds and

@@ -99,6 +99,13 @@ determined, as noted.
      - One object per upatch pinned under
        ``/run/shirudo/bpffs/upatches``, then one per loaded Java agent,
        see `upatches_loaded`_.
+   * - ``deferred``
+     - array of object or ``null``
+     - The upatches this boot's ``init`` record lists as left for the next
+       ``bpm tree sync`` that no record says is loaded since, each with
+       ``name`` and ``payload_sha256``. They are not loaded and not a
+       reason for another verdict than ``ok``. ``null`` when this boot's
+       records cannot be read against the register.
    * - ``assets``
      - object
      - Persistent state, see `assets`_.
@@ -203,7 +210,7 @@ the condition that is not ``OK`` with it.
        is not written
      - ``ChainIntact`` and ``TpmMeasured`` ``WARN``
    * -
-     - ``a device an XDP upatch selects does not run it``
+     - ``a device an XDP or tcx upatch selects does not run it``
      - ``XdpCovered`` ``WARN``
    * -
      - ``a file a upatch labels or probes runs without it``
@@ -347,14 +354,14 @@ bytes: a longer one, such as a long list of names, is cut and ends with
        disagree``
    * - ``XdpCovered``
      - ``OK``
-     - ``every device an XDP upatch selects runs it``
+     - ``every device an XDP or tcx upatch selects runs it``
    * -
      - ``WARN``
-     - ``<n> selected devices run without their XDP upatch: <upatch>
+     - ``<n> selected devices run without their XDP or tcx upatch: <upatch>
        on <device> (<why>), ...``
    * -
      - ``WARN``
-     - ``XDP coverage not checked: <error>``
+     - ``device coverage not checked: <error>``
    * - ``BinariesCovered``
      - ``OK``
      - ``every labeled or probed file has its label or its probes``
@@ -364,9 +371,10 @@ bytes: a longer one, such as a long list of names, is cut and ends with
        (<why>), ...``, with ``<why>`` one of ``replaced by a copy of
        the same build``, ``replaced by another build``, ``rewritten in
        place``, ``no policy label``, ``not restored at boot: missing``,
-       ``not restored at boot: another build`` and ``not restored at
-       boot: base not loaded``, the last with the base's name for
-       ``<path>``
+       ``not restored at boot: another build``, ``not restored at
+       boot: base not loaded``, with the base's name for ``<path>``, and
+       for a held archive, with its path, ``held for its tree`` and ``not
+       loaded by its tree's sync``
    * -
      - ``WARN``
      - ``file coverage not checked: <error>``, with ``<error>`` an
@@ -851,6 +859,10 @@ Fields to alert on
    * - ``tpm.register_rebound``
      - ``true``
      - The register was bound twice in one TPM reset period.
+   * - ``deferred``
+     - not empty for longer than a sync takes to come
+     - A upatch that only observes is not loaded, because no ``bpm tree
+       sync`` ran since the boot.
    * - ``tpm.bound_in``
      - ``root``
      - The register was bound after the initrd.
@@ -923,7 +935,7 @@ indented here:
        {
          "type": "XdpCovered",
          "status": "OK",
-         "detail": "every device an XDP upatch selects runs it"
+         "detail": "every device an XDP or tcx upatch selects runs it"
        },
        {
          "type": "BinariesCovered",
@@ -1013,6 +1025,7 @@ indented here:
          "payload_sha256": "82a34bab05a16d6068d867b679317f0373b7c529fc75b4be4ebd92d747b990a4"
        }
      ],
+     "deferred": [],
      "assets": {
        "root": "/var/lib/shirudo",
        "cert": true,

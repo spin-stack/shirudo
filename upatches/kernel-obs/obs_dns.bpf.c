@@ -859,3 +859,20 @@ static __always_inline void dns_parse_packet(struct __sk_buff *skb,
 	else
 		dns_parse_response_payload(skb, dns_off, &req_key);
 }
+
+/* Global as obs_net_packet() is, and one per direction. */
+__attribute__((noinline)) int
+obs_dns_query(struct __sk_buff *skb, const struct obs_pkt *pkt, bool parsed)
+{
+	if (pkt)
+		dns_parse_packet(skb, pkt, parsed, true);
+	return 0;
+}
+
+__attribute__((noinline)) int
+obs_dns_response(struct __sk_buff *skb, const struct obs_pkt *pkt, bool parsed)
+{
+	if (pkt)
+		dns_parse_packet(skb, pkt, parsed, false);
+	return 0;
+}

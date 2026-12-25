@@ -75,8 +75,13 @@ every move. The assumptions, each a step or the absence of one:
   step to, in which every later command refuses at `chain_live()`.
 - A boot takes files out of the archive before it restores, with no
   record: `image_boot()` runs `purge_signed_by()` for the revocations of
-  the config it activates, and `boot_restore()` removes the archive of a
-  upatch whose uprobe target is missing or another build. Either is
+  the config it activates, and `boot_restore()` takes away the archive
+  of a upatch whose uprobe target is missing or another build: it removes
+  it, or renames that of a upatch a tree loaded to `<name>.upatch.held`,
+  a name no restore reads. It renames that of a upatch signed to only
+  observe too, for the same tree to load (`defer_archive()`); that the
+  init record lists it as deferred is left out, as the fold holds no such
+  upatch and its load by the tree's sync is a load like any other. Each is
   `bootDrop`, which the model lets happen at any time and to any file.
   `init_restores_exactly` holds of the archive those removals left, and
   only of a run whose every restore succeeds; one that fails is
@@ -151,7 +156,7 @@ and without the `measured_holds()` filter of `boot_restore()`,
 `init_restores_exactly` (`init_needs_filter`).
 testing/proofs/cbmc/measured-fold-model.c checks `measured_event()` and
 `measured_holds()` against `fold` and `held` on every sequence of up to
-six records.
+six records, deferrals among them.
 -/
 
 namespace Shirudo.UpatchLoad

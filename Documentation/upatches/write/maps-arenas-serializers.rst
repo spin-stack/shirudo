@@ -74,8 +74,8 @@ which a hook calls with a key to get the entry it updates.
 
 The operator package does not install ``obs_table.h``. ``shirudo build``
 and ``bpm build`` put libbpf's headers and ``misc.h``, ``serializer.h``,
-``policy.h``, ``xattr.h`` and ``decoder.h`` on the include path, from
-``bpf/lib/`` in a checkout or from ``/usr/share/shirudo/bpf/include``.
+``policy.h``, ``xattr.h``, ``decoder.h`` and ``observer.h`` on the include
+path, from ``bpf/lib/`` in a checkout or from ``/usr/share/shirudo/bpf/include``.
 ``obs_table.h`` also needs :src:`upatches/kernel-obs/obs_common.h`,
 which defines the arena map ``obs_i_arena``, the ``shirudo_ser`` map, the
 page header and the helpers the table calls. A upatch outside the tree
@@ -211,7 +211,8 @@ A manual ``shirudo upatch map <upatch> <map>`` that prints to standard
 output peeks, so the records stay for the export timer. A run with
 ``--json=<path>``, ``--otel`` or ``--all`` exports and drains like the
 timer's run, and takes the records away from it unless you add
-``--peek``.
+``--peek``. A map of a confidential upatch is drained only for a collector
+or for the file the config image names (:ref:`upatch-map-confidential`).
 
 What the export reads
 ---------------------
@@ -234,6 +235,54 @@ Only tasks with shirudo's runtime authority can do any of this. The LSM
 refuses ``BPF_PROG_TEST_RUN``, opening a pinned map or obtaining a map
 descriptor by id to every other task, root included, so the records reach
 the operator only through shirudo's own export path.
+
+.. _only-observes:
+
+Saying that a upatch only observes
+----------------------------------
+
+A upatch whose programs refuse, change and delay nothing has only records
+to lose when it is loaded late. Its source says so once, after including
+``observer.h``:
+
+.. code-block:: c
+
+   UPATCH_ONLY_OBSERVES;
+
+``shirudo build`` then signs a mark into the upatch, the ``OBSV`` section,
+which ``shirudo upatch info`` shows as ``Observes only:``. Nobody without
+the signing key can add the mark or take it away.
+
+The kernel hands an ``lsm`` program and a ``cgroup_skb`` program the same
+context whether they decide or only watch. So what the mark says is the
+word of whoever signs it, and the build only refuses what it can tell is
+not true:
+
+- a program of a kind other than ``lsm``, ``cgroup_skb``, ``fentry``,
+  ``fexit``, ``tp_btf`` and ``syscall``;
+- an ``lsm`` program that may return anything but 0 or a ``cgroup_skb``
+  program that may return anything but 1, on any path. The value has to
+  be a constant the build can follow to each exit of the program itself,
+  not one that a call or a map gives;
+- a call to a helper or a kfunc that is not on the build's list of those
+  that only read or write the upatch's own maps, and a write through the
+  program's context;
+- policy labels, a map with slots for config upatches, and a config
+  upatch.
+
+A target restores the upatches it had when it boots, in the initrd and
+before anything on the root file system runs, and the boot waits for each.
+One with the mark that a tree loaded it leaves for the tree's next sync
+instead: the ``init`` event of the measurement register lists it as
+deferred, the sync loads it before it asks a tree service or a registry,
+and that load is measured like any other. Until then, as at the first boot
+of a target, the upatch records no events. One loaded by hand, or on a
+target that no longer follows the tree, is restored like any other,
+because no sync would load it.
+
+A program refused by mistake is no loss: without the declaration the
+upatch is restored before the root file system is entered, like any
+other. ``kernel-obs`` carries the declaration.
 
 Limits
 ------

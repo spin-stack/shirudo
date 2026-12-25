@@ -204,6 +204,80 @@ static int raw_extend_check(const char *device, enum extend_probe probe,
 	return ret;
 }
 
+/* A definition as the TPM takes one, or any other command on the index. */
+static size_t nv_command(__u8 *command, __u32 code, __u32 index)
+{
+	size_t size = code == TPM2_CC_NV_UndefineSpaceSpecial ||
+		      code == TPM2_CC_NV_ChangeAuth ? 14 : 18;
+
+	memset(command, 0, 32);
+	command[0] = 0x80;
+	command[1] = 0x01;
+	put_be32(command + 6, code);
+	put_be32(command + 10, TPM2_RH_OWNER);
+	if (code == TPM2_CC_NV_DefineSpace) {
+		/* An empty authorization, then a public area of 14 bytes. */
+		command[17] = 14;
+		put_be32(command + 18, index);
+		size = 32;
+	} else {
+		put_be32(command + size - 4, index);
+	}
+	put_be32(command + 2, (__u32)size);
+	return size;
+}
+
+/*
+ * Every command that changes an NV index, on the records index or its
+ * neighbor: the guard refuses the first and lets the TPM judge the second.
+ */
+static int records_check(const char *device, bool neighbor)
+{
+	static const struct {
+		__u32 code;
+		const char *name;
+	} commands[] = {
+		{ TPM2_CC_NV_UndefineSpaceSpecial, "NV_UndefineSpaceSpecial" },
+		{ TPM2_CC_NV_UndefineSpace, "NV_UndefineSpace" },
+		{ TPM2_CC_NV_DefineSpace, "NV_DefineSpace" },
+		{ TPM2_CC_NV_Increment, "NV_Increment" },
+		{ TPM2_CC_NV_SetBits, "NV_SetBits" },
+		{ TPM2_CC_NV_Extend, "NV_Extend" },
+		{ TPM2_CC_NV_Write, "NV_Write" },
+		{ TPM2_CC_NV_WriteLock, "NV_WriteLock" },
+		{ TPM2_CC_NV_ChangeAuth, "NV_ChangeAuth" },
+		{ TPM2_CC_NV_ReadLock, "NV_ReadLock" },
+	};
+	__u8 command[32];
+	ssize_t written;
+	int ret = 0;
+	size_t size;
+	size_t i;
+	bool ok;
+	int fd;
+
+	for (i = 0; i < ARRAY_SIZE(commands); i++) {
+		size = nv_command(command, commands[i].code,
+				  RECORDS_INDEX + (neighbor ? 1 : 0));
+		fd = open(device, O_RDWR | O_CLOEXEC);
+		if (fd < 0) {
+			perror(device);
+			return 1;
+		}
+		errno = 0;
+		written = write(fd, command, size);
+		ok = neighbor ? written == (ssize_t)size :
+				written == -1 && errno == EACCES;
+		if (!ok) {
+			fprintf(stderr, "%s %s: wrote %zd/%zu, errno=%d\n",
+				device, commands[i].name, written, size, errno);
+			ret = 1;
+		}
+		close(fd);
+	}
+	return ret;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 3 && !strcmp(argv[1], "public"))
@@ -224,5 +298,9 @@ int main(int argc, char **argv)
 		return raw_extend_check(argv[2], EXTEND_OTHER, true, false);
 	if (!strcmp(argv[1], "raw-extend-short"))
 		return raw_extend_check(argv[2], EXTEND_SHORT, false, false);
+	if (!strcmp(argv[1], "records-refused"))
+		return records_check(argv[2], false);
+	if (!strcmp(argv[1], "records-neighbor"))
+		return records_check(argv[2], true);
 	return 2;
 }

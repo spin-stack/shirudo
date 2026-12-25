@@ -278,19 +278,19 @@ size_t conditions(const struct conditions_input *in,
 		c[n].type = "XdpCovered";
 		if (in->xdp_uncovered)
 			set_detail(&c[n], "WARN",
-				   "%d selected devices run without their XDP upatch: %s",
+				   "%d selected devices run without their XDP or tcx upatch: %s",
 				   in->xdp_uncovered,
 				   in->xdp_uncovered_detail ?
 				   in->xdp_uncovered_detail : "?");
 		else if (in->xdp_coverage_rc == -EXDEV)
-			set_detail(&c[n], "WARN", "XDP coverage not checked: %s",
+			set_detail(&c[n], "WARN", "device coverage not checked: %s",
 				   "not in the initial network namespace");
 		else if (in->xdp_coverage_rc)
-			set_detail(&c[n], "WARN", "XDP coverage not checked: %s",
+			set_detail(&c[n], "WARN", "device coverage not checked: %s",
 				   strerror(-in->xdp_coverage_rc));
 		else
 			set_detail(&c[n], "OK",
-				   "every device an XDP upatch selects runs it");
+				   "every device an XDP or tcx upatch selects runs it");
 		n++;
 	}
 	if (n < cap)
@@ -380,7 +380,7 @@ const char *status_reason(const struct conditions_input *in)
 		return in->tpm_reachable ? "no register bound this boot" :
 		       "no TPM answered";
 	if (strcmp(v, "degraded") == 0 && in->xdp_uncovered)
-		return "a device an XDP upatch selects does not run it";
+		return "a device an XDP or tcx upatch selects does not run it";
 	if (strcmp(v, "degraded") == 0 && in->binaries_uncovered)
 		return "a file a upatch labels or probes runs without it";
 	if (strcmp(v, "degraded") == 0)

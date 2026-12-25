@@ -23,12 +23,15 @@ Usage
 
    shirudo upatch load [--expect-chain <register>]
                        [--expect-version-id <version-id>]
-                       [--report <path>] [--no-java-attach] <file>
+                       [--report <path>] [--no-java-attach]
+                       [--get <path>] <file>
 
 Every option with a value takes it after ``=`` or as the next argument.
 ``--help`` anywhere on the line prints the help. Progress and error
-messages go to standard error, so with ``--report=-`` standard output
-carries only the report.
+messages go to standard error, so with ``--report=-`` or ``--get=-``
+standard output carries only that document. The two cannot name the
+same file, standard output included, and ``--get`` cannot name the
+``<file>`` loaded.
 
 Description
 -----------
@@ -60,7 +63,10 @@ Description
    are loaded and the artifact names another. A upatch of the same name
    that is loaded, BPF or Java, is refused (``already_loaded``), a Java
    one also when its jar is missing or another, until its signed
-   directive unloads it.
+   directive unloads it. A name whose archive, or the archive boot
+   restore holds for it (``<name>.upatch.held``), records the tree whose
+   sync loaded it is refused (``tree_bound``): the load would write the
+   archive anew without the record.
 #. It parses the artifact: a LOAD artifact, a safe and signed name, a
    payload digest that matches the payload, valid attach metadata
    (``parser_rejected``). For a uprobe or a usdt program it checks each
@@ -88,12 +94,24 @@ Description
    ``security.bpf.shirudo.uprobe`` (``link_create`` phase). A config
    upatch attaches no program: its map goes in the ``config`` pin there,
    its binding in ``security.bpf.shirudo.config``, and the map into the
-   slot of the base's outer map.
+   slot of the base's outer map. A upatch signed as confidential gets
+   the mark on its pin directory, ``security.bpf.shirudo.confidential``,
+   before its first map is pinned.
 #. It copies the artifact to ``/var/lib/shirudo/upatches/<name>.upatch``,
    the archive that ``init`` restores at boot (``persist`` phase).
 #. It extends the register with the ``upatch_load`` event for the name and
    payload digest, and appends the event to the eventlog (``tpm_extend``
    phase).
+#. With ``--get``, it reads the upatch back from its pins and writes the
+   document :doc:`upatch-get` prints with ``--json --show-full``, so that
+   a caller that checks what it loaded runs no second command. The
+   report, written before, does not cover this step. ``load`` opens the
+   ``--get`` file, truncated, before the pre-flight, and refuses with
+   nothing loaded when it cannot (``parse`` phase, ``unknown``); a load
+   that fails later leaves it empty. It refuses the same way a upatch
+   signed as confidential on a target without a records key, whose maps
+   the document could not show
+   (:doc:`/reference/formats/sealed-records`).
 
 A Java upatch (see :doc:`/upatches/write/java-agents`) takes these steps
 in place of loading, running and attaching a loader: ``load`` checks its
@@ -169,6 +187,15 @@ Options
        upatch. The upatch is loaded and measured as without the option,
        and a JVM that starts later takes the agent. No effect on a BPF
        upatch.
+   * - ``--get``
+     - ``<path>`` or ``-``
+     - none
+     - Once the upatch is loaded, write what ``upatch get <name> --json
+       --show-full`` prints of it, every map's entries included, to
+       ``<path>``, made mode 0600 before the load whether it was there
+       or not, or to standard output with ``-``. A path in sealed state is refused,
+       and so is a Java upatch, which has no pins to read
+       (``parser_rejected``).
 
 .. _upatch-report:
 
@@ -231,14 +258,19 @@ Exit status and failure categories
      - The upatch is loaded and measured.
    * - 1
      - Refused or failed. The report and the message name the category.
+       With ``--get``, also a upatch loaded and measured that could not
+       be read back or written: the report says ``ok``, and the message
+       says what failed.
    * - 2
      - A usage error: an unknown option or one given twice, a value
-       missing or empty, a second file, no file, or an
-       ``--expect-chain`` that is not 64 hexadecimal characters.
+       missing or empty, a second file, no file, an
+       ``--expect-chain`` that is not 64 hexadecimal characters,
+       ``--report`` and ``--get`` naming the same file, or ``--get``
+       naming ``<file>``.
 
 ``load`` reports these categories: ``version_mismatch``,
 ``kernel_abi_unsupported``, ``keyring_missing``, ``tampered``,
-``eventlog_full``, ``upatches_full``, ``already_loaded``,
+``eventlog_full``, ``upatches_full``, ``already_loaded``, ``tree_bound``,
 ``parser_rejected``,
 ``signature_rejected``, ``signature_unsupported``, ``lsm_denied``,
 ``verifier_rejected``, ``attach_target_missing``, ``binary_mismatch``,

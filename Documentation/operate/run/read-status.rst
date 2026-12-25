@@ -49,7 +49,7 @@ Print the report
         UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
         TpmMeasured        OK      NV index 0x01818E00 readable
         ConfigActive       OK      config 0bf6491fdc7b.. is active
-        XdpCovered         OK      every device an XDP upatch selects runs it
+        XdpCovered         OK      every device an XDP or tcx upatch selects runs it
         BinariesCovered    OK      every labeled or probed file has its label or its probes
         TreeApplied        OK      no upatch tree configured
 
@@ -111,7 +111,7 @@ on its last line; a section unfolds on its own when its condition is not ``OK``.
      UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
      TpmMeasured        OK      NV index 0x01818E00 readable
      ConfigActive       OK      config 0bf6491fdc7b.. is active
-     XdpCovered         OK      every device an XDP upatch selects runs it
+     XdpCovered         OK      every device an XDP or tcx upatch selects runs it
      BinariesCovered    OK      every labeled or probed file has its label or its probes
      TreeApplied        OK      no upatch tree configured
 
@@ -260,8 +260,8 @@ verdict is derived from them.
      - The config PCR, the activation records and the mounted config
        image agree.
    * - ``XdpCovered``
-     - Every device the signed class mask of a loaded XDP upatch selects
-       runs that upatch.
+     - Every device the signed class mask of a loaded XDP or tcx upatch
+       selects runs that upatch.
    * - ``BinariesCovered``
      - Every file a loaded upatch probes is the inode its load put the
        probes in and still the build they were made for, and every file
@@ -327,7 +327,8 @@ The details other than ``OK`` are below, with what each means.
      - ``<n> upatches are missing a link or their archive: <names>``
      - A loaded upatch has fewer link pins than its signed metadata
        implies, so part of it is detached, or its sealed archive is gone
-       or unusable. For XDP that is an ``xdp_prog_<i>`` pin or the link
+       or unusable. For XDP or tcx that is an ``xdp_prog_<i>`` or
+       ``tcx_prog_<i>`` pin or the link
        of another attach program: a device going away is not a missing
        link, but a loaded upatch whose whole pin directory is gone is.
        Handle it as an incident.
@@ -364,12 +365,15 @@ The details other than ``OK`` are below, with what each means.
      - See :ref:`status-tampered`.
    * - ``XdpCovered``
      - ``WARN``
-     - ``<n> selected devices run without their XDP upatch: <upatch>
+     - ``<n> selected devices run without their XDP or tcx upatch: <upatch>
        on <device> (<why>)``
      - Each device that does not run it, with what it reports: ``no
        native XDP``, ``no multi-buffer XDP``, ``another XDP program
        attached``, generic or offloaded included, which shirudo never
-       attaches, or ``not attached``. ``not classified: <error>`` is a
+       attaches, or ``not attached``, the only reason a tcx upatch gives,
+       as a device's tcx chain holds any number of programs, or
+       ``tcx chain not read: <error>`` when the kernel refused to list
+       that chain. ``not classified: <error>`` is a
        device whose driver or devlink port could not be read, listed
        under every XDP upatch, since any might select it. A device added
        in the last seconds shows ``not attached`` until ``upatch
@@ -380,7 +384,7 @@ The details other than ``OK`` are below, with what each means.
        stopped. See :ref:`status-degraded`.
    * - ``XdpCovered``
      - ``WARN``
-     - ``XDP coverage not checked: <error>``
+     - ``device coverage not checked: <error>``
      - The check could not run, and a device may be unfiltered. With
        ``not in the initial network namespace``, ``status`` ran in a
        container or another namespace: run it in the host's.
@@ -514,6 +518,15 @@ happens, and ``shirudo upatch get`` splits the count by program. A
 loaded Java agent follows them with the location ``java``, no maps and
 ``none`` for ``MISSED``. ``Loaded upatches (0):`` followed by
 ``none`` means nothing is loaded.
+
+``Deferred to the next tree sync:`` follows when boot restore left
+upatches for the tree's sync because they only observe
+(:ref:`only-observes`), and no sync has loaded them yet: the name and the
+payload digest of each. Until then they record no events. That is how a
+target starts, so the verdict stays ``ok``; a list
+that is still there minutes after the boot means that no sync ran, see
+``systemctl status shirudo-bpm-tree-sync.timer``, and the condition
+``BinariesCovered`` names those a sync could not load.
 
 TPM measurement
 ~~~~~~~~~~~~~~~
@@ -676,8 +689,9 @@ precedence: ``tampered``, ``lsm-off``, ``init-pending``,
        :doc:`/operate/run/attest`.
    * - ``degraded``
      - Enforcement is up, but this report has no register to check, a
-       device an XDP upatch selects runs without it, a file a upatch
-       labels or probes does, or a tree operation did not complete.
+       device an XDP or tcx upatch selects runs without it, a file a
+       upatch labels or probes does, or a tree operation did not
+       complete.
      - Read the reason. See :ref:`status-degraded`.
    * - ``reboot-pending``
      - A config activation is pending until the next reboot. Every
@@ -890,9 +904,9 @@ the index takes TPM owner authorization, which root has on a TPM whose
 owner authorization is empty. Collect the evidence as for ``tampered``,
 see :doc:`/operate/troubleshoot/incident-tampered`, then reboot.
 
-The reason ``a device an XDP upatch selects does not run it`` comes with
-an ``XdpCovered`` warning that names each device and why. A device
-listed in one report and gone from the next was new and has been
+The reason ``a device an XDP or tcx upatch selects does not run it``
+comes with an ``XdpCovered`` warning that names each device and why. A
+device listed in one report and gone from the next was new and has been
 attached since. One that stays has no filter. Restore what took its XDP
 away, such as an LRO setting, a smaller queue count or another XDP
 program, and the next ``upatch reconcile`` attaches it. Where the
@@ -940,12 +954,20 @@ archive is removed, its uprobe target <path> is another build``, or
 at boot`` from then on: the upatch is not loaded, the ``Loaded
 upatches`` section and the evidence are without it, and ``attest
 verify`` fails when you name the upatch among the artifacts you expect
-(``--upatch``). Load a upatch built for the binary that is there, which
+(``--upatch``). The archive of a upatch a tree loaded is held instead
+of removed (``its archive is held for its tree``), and the tree's next
+sync after the binary is that build again loads it. Load a upatch built
+for the binary that is there, which
 takes the entry away, or run ``upatch unload`` with the unload
 directive of the old one to say that it is to stay unloaded. The entry
 lasts for the boot at most: after the next reboot ``status`` reads
 ``ok`` without the upatch, and only the loaded set says that it is
-missing.
+missing. A held archive is the exception: every later boot lists its
+upatch on the held archive's path, ``(held for its tree)``, until the
+tree's sync loads it. A sync that cannot load the archive of a upatch
+boot restore left for it lists that one too, ``(not loaded by its
+tree's sync)``; the reason is in the journal of
+``shirudo-bpm-tree-sync.service``.
 
 ``status`` looks at the paths as its own mount namespace has them. Run
 in a container or a chroot with another file at a path, it reports that

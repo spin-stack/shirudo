@@ -294,6 +294,17 @@ bpf_object__open_mem(const void *obj_buf, size_t obj_buf_sz,
 LIBBPF_API int bpf_object__prepare(struct bpf_object *obj);
 
 /**
+ * @brief **bpf_object__set_vmlinux_btf()** has *obj* use *btf* as the
+ * kernel's BTF when it prepares and loads, instead of reading its own.
+ * *btf* stays the caller's and must outlive *obj*.
+ * @param obj an object not prepared yet
+ * @param btf the kernel's vmlinux BTF
+ * @return 0, on success; -EBUSY when *obj* has its vmlinux BTF already
+ */
+LIBBPF_API int bpf_object__set_vmlinux_btf(struct bpf_object *obj,
+					   const struct btf *btf);
+
+/**
  * @brief **bpf_object__load()** loads BPF object into kernel.
  * @param obj Pointer to a valid BPF object instance returned by
  * **bpf_object__open*()** APIs

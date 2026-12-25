@@ -1376,7 +1376,7 @@ static void state_names_its_publication_head_and_base(void)
 	s.segment_base_seq = 4;
 	strscpy_literal(s.endpoint, "oci://registry.example/trees/prod");
 	strscpy_literal(s.reference, "stable");
-	ASSERT_EQ(tree_state_write(&s), 0);
+	ASSERT_EQ(tree_state_write(&s, &(struct tree_adds){}), 0);
 	ASSERT_EQ(tree_state_read(&back), 0);
 	EXPECT_STREQ(back.tree_id, "prod");
 	EXPECT_EQ(back.generation, 3);
@@ -1416,7 +1416,7 @@ static void state_records_a_join_whole(void)
 	EXPECT_STREQ(s.join_manifest_digest, PENDING_DIGEST);
 	s.last_seq = 8;
 	s.join_cursor = 7;
-	ASSERT_EQ(tree_state_write(&s), 0);
+	ASSERT_EQ(tree_state_write(&s, &(struct tree_adds){}), 0);
 	ASSERT_EQ(tree_state_read(&back), 0);
 	EXPECT_EQ(back.last_seq, 8);
 	EXPECT_EQ(back.join_seq, 7);
@@ -1444,7 +1444,7 @@ static void state_records_a_join_whole(void)
 		  -EINVAL);
 	EXPECT_EQ(read_state(STATE_JOIN(5, 0, 2, "", ""), &s), -EINVAL);
 	ASSERT_EQ(read_state(STATE_JOIN(5, 0, 0, "", ""), &s), 0);
-	ASSERT_EQ(tree_state_write(&s), 0);
+	ASSERT_EQ(tree_state_write(&s, &(struct tree_adds){}), 0);
 	ASSERT_EQ(read_file(state_path, 4096, &text, &len), 0);
 	EXPECT_TRUE(!span_find(text, len, "join"));
 	xfree(text, len + 1);
@@ -1508,6 +1508,55 @@ static void eventlog_matches_only_a_state_read(void)
 	drop_tree();
 }
 
+/*
+ * The state holds an add until its delete is applied, a later add of the
+ * name replacing its payload, and a state written before any add holds
+ * none.
+ */
+static void state_holds_an_add_until_its_delete(void)
+{
+	struct tree_operation op = { .op = "add", .id = "fix" };
+	struct tree_adds adds = {}, back;
+	__u8 payload[32];
+	struct tree_state s;
+
+	use_tree();
+	ASSERT_EQ(tree_adds_read(&back), 0);
+	EXPECT_EQ(back.n, 0);
+	ASSERT_EQ(read_state(STATE_HEAD ",\"head_seq\":7,"
+			     "\"segment_base_seq\":2}", &s), 0);
+	ASSERT_EQ(tree_adds_read(&back), 0);
+	EXPECT_EQ(back.n, 0);
+
+	strscpy_literal(op.artifact.payload_sha256, PENDING_DIGEST);
+	ASSERT_EQ(tree_adds_apply(&adds, &op), 0);
+	strscpy_literal(op.id, "other");
+	ASSERT_EQ(tree_adds_apply(&adds, &op), 0);
+	strscpy_literal(op.id, "fix");
+	strscpy_literal(op.artifact.payload_sha256, "sha256:" STATE_ROOT);
+	ASSERT_EQ(tree_adds_apply(&adds, &op), 0);
+	ASSERT_EQ(tree_state_write(&s, &adds), 0);
+	ASSERT_EQ(tree_adds_read(&back), 0);
+	ASSERT_EQ(back.n, 2);
+	EXPECT_STREQ(back.v[0].id, "fix");
+	ASSERT_EQ(sha256_digest_decode("sha256:" STATE_ROOT, payload), 0);
+	EXPECT_TRUE(!memcmp(back.v[0].payload, payload, sizeof(payload)));
+	EXPECT_STREQ(back.v[1].id, "other");
+	tree_adds_free(&back);
+
+	strscpy_literal(op.op, "delete");
+	ASSERT_EQ(tree_adds_apply(&adds, &op), 0);
+	ASSERT_EQ(tree_state_write(&s, &adds), 0);
+	ASSERT_EQ(tree_adds_read(&back), 0);
+	ASSERT_EQ(back.n, 1);
+	EXPECT_STREQ(back.v[0].id, "other");
+	EXPECT_EQ(tree_state_read(&s), 0);
+	EXPECT_EQ(s.last_seq, 5);
+	tree_adds_free(&back);
+	tree_adds_free(&adds);
+	drop_tree();
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(long_line_is_one_line),
 	UNIT_CASE(config_with_a_nul_is_no_config),
@@ -1536,6 +1585,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(outcomes_cover_the_state),
 	UNIT_CASE(state_names_its_publication_head_and_base),
 	UNIT_CASE(state_records_a_join_whole),
+	UNIT_CASE(state_holds_an_add_until_its_delete),
 	UNIT_CASE(state_needs_both_projection_roots),
 	UNIT_CASE(eventlog_matches_only_a_state_read),
 	{}
