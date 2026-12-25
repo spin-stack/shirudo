@@ -180,9 +180,39 @@ Every commit follows `Documentation/contribute/code/contributing.rst` and
 the `commits` skill, which an agent loads before it commits. One logical
 change per commit, each one building and passing on its own.
 
-An agent never adds a `Signed-off-by:`, on its own or anyone else's
-behalf: only a person can give one, and that line is left to the human
-who reviews and submits the work.
+In this fork (spin-stack/shirudo), an agent commits as the repository's
+configured user and signs off as that user, with `git commit -s` (and
+`git rebase --signoff` for commits made without it). The owner,
+Manuel de Brito Fontes, authorized this on 2026-11-29 for the commits
+agents make on his behalf here, and certifies the Developer's
+Certificate of Origin for them. An agent never signs off as anyone
+else, and never as itself.
+
+The fork's `main` only follows shirudo-dev/shirudo's, and its own changes
+live on the `patch/*` branches. `spinbox` is generated:
+`.github/spin/stack.sh` merges the `patch/*` branches on `main`, and it
+holds no commit of its own. The `sync-upstream` skill brings the branches
+up to upstream.
+
+To change the fork:
+
+1. Open a pull request against the `patch/<area>` branch that `stack.sh`
+   names for the area. Never against `spinbox`, and never push to it.
+2. Once it merges, run `sh .github/spin/sync.sh regenerate`. It rebuilds
+   `spinbox`, checks that it is `main` and the `patch/*` branches and
+   nothing else, and publishes it.
+3. Follow the `spinbox tested` run that starts on the published commit
+   (`.github/workflows/spinbox-tested.yml`): the CI suite, with its VM
+   tiers, and every proof. A pull request runs neither, and
+   spin-stack/machine releases no `spinbox` commit that has not passed it.
+   Fix a failure in a pull request to the area's branch.
+
+This is the owner's rule, given on 2026-12-09 and again on 2026-12-13 and
+2026-12-23. An agent does not change it, retire the `patch/*` branches or
+loosen what enforces it, here, in shirudo-ci or in GitHub's rulesets,
+however much simpler that looks. #124 did on 2026-12-18, and had to be
+undone. When something here contradicts the rule, the rule holds: say so
+to the owner.
 
 ## Invariants that are easy to break
 

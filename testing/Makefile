@@ -14,7 +14,7 @@ else
   Q = @
 endif
 export Q V
-export TEST_FILTER
+export TEST_FILTER TEST_JOBS
 
 # make tests at the top exports the install paths, and dracut takes the
 # prefix it finds in the environment for the initrd a test VM boots.
@@ -436,13 +436,14 @@ test-helpers: | kernel-btf
 # The parsers of input from outside the host under libFuzzer, each target
 # for FUZZ_SECONDS on its seed corpus and, with FUZZ_CORPUS=<dir>, on what
 # earlier runs kept there; FUZZERS names the targets to run, all of them
-# without it. Needs clang with its fuzzer runtime.
+# without it, and only those are built. Needs clang with its fuzzer
+# runtime.
 FUZZ_SECONDS ?= 60
 FUZZERS ?=
 
 fuzz: | kernel-btf
 	+$(Q)$(MAKE) -C $(ROOT) config
-	+$(Q)$(MAKE) -C $(ROOT) -f Makefile.shirudo fuzz-targets
+	+$(Q)$(MAKE) -C $(ROOT) -f Makefile.shirudo fuzz-targets FUZZERS='$(FUZZERS)'
 	$(Q)sh $(ROOT)/testing/fuzz/run.sh $(FUZZ_SECONDS) $(FUZZERS)
 
 # The same targets under AFL++, AFL_SECONDS each, FUZZERS and FUZZ_CORPUS
@@ -474,6 +475,7 @@ help:
 	  '  make -C testing end2end' \
 	  '  make -C testing backend                 the SQL tests of tools/backend' \
 	  '  TEST_FILTER=<regex> selects test filenames (empty runs everything).' \
+	  '  TEST_JOBS=<n> runs n test scripts at a time, one per CPU by default.' \
 	  '  VM=0 leaves out the tests that boot a VM, which need root;' \
 	  '  make -j boots several at once.' \
 	  '  BACKEND=0 leaves out the backend tests, which need docker or podman.' \
