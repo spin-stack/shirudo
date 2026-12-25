@@ -171,6 +171,12 @@ The plaintext is a JSON object:
      - ``1``
    * - ``upatch``, ``map``
      - The upatch and the map the records are of.
+   * - ``loaded_boottime_ns``
+     - When the kernel loaded the upatch, in nanoseconds of its boot
+       clock (``CLOCK_BOOTTIME``), which nothing on the target sets. In
+       the first interval of a boot it is how long the target had run
+       with nothing recorded, whatever the clock of its log records says.
+       Absent for a upatch with no program that runs.
    * - ``records``
      - The value the map's decoder returns. Without a decoder, with
        ``--raw`` and in ``upatch get``, the map as read, with the keys of

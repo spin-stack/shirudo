@@ -1,17 +1,27 @@
 // SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
 #include "decoder.h"
 #include "serializer.h"
 
 #define EINVAL 22
 
-/* The confidential build of it has another name. */
-#ifndef FIXTURE_NAME
+char _license[] SEC("license") = "Dual BSD/GPL";
+
+/*
+ * The confidential build of it has another name, and a program that
+ * runs, whose load dates its records.
+ */
+#ifdef FIXTURE_NAME
+SEC("tp_btf/sched_process_free")
+int BPF_PROG(shirudo_test_dated)
+{
+	return 0;
+}
+#else
 #define FIXTURE_NAME "shirudo-test-serialized-metric"
 #endif
-
-char _license[] SEC("license") = "Dual BSD/GPL";
 
 struct counter_value { __u64 packets; __u64 bytes; };
 struct counter_record {

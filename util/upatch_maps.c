@@ -1238,11 +1238,17 @@ static int read_map(int dir, const char *upatch, const char *map,
 	ret = upatch_pins_confidential(dir);
 	if (ret > 0 && !(flags & MAP_READ_SEALED))
 		ret = -EPERM;
+	if (ret > 0) {
+		out->confidential = true;
+		ret = upatch_loaded_boottime(upatch, &out->loaded_ns);
+		/* One with no program that runs has recorded nothing to date. */
+		if (ret == -ENOENT)
+			ret = 0;
+	}
 	if (ret < 0) {
 		close(fd);
 		return ret;
 	}
-	out->confidential = ret > 0;
 	out->type = info.type;
 	out->type_name = map_type_name(info.type);
 	out->key_size = info.key_size;

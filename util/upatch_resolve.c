@@ -330,6 +330,19 @@ static int location_copy(char *out, size_t cap, const char *text)
 	return -E2BIG;
 }
 
+int upatch_loaded_boottime(const char *name, __u64 *ns)
+{
+	struct bpf_prog_info info = {};
+	__u32 id;
+	int ret;
+
+	ret = upatch_first_prog_id(name, &id);
+	if (!ret)
+		ret = prog_info_by_id(id, &info);
+	*ns = ret ? 0 : info.load_time;
+	return ret;
+}
+
 /* pinfo is the program's info when the caller has read it already. */
 static int link_location(const struct btf *vbtf, int link_fd,
 			 const struct bpf_link_info *linfo,

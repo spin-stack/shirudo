@@ -38,6 +38,12 @@ int upatch_each_link_info(const char *name,
 int upatch_first_prog_id(const char *name, __u32 *out);
 
 /*
+ * When the kernel took that program, in nanoseconds of its boot clock,
+ * which nothing on the host sets.
+ */
+int upatch_loaded_boottime(const char *name, __u64 *ns);
+
+/*
  * vbtf may be NULL; the location then degrades to the bare prefix. On
  * failure out is empty.
  */

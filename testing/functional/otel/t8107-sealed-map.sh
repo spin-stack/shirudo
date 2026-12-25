@@ -96,7 +96,8 @@ counted() {
 	number, plain = open(path).read().split(" ", 1)
 	doc = json.loads(plain)
 	assert number == seq, number
-	assert list(doc) == ["schema", "upatch", "map", "records"], doc
+	assert list(doc) == ["schema", "upatch", "map", "loaded_boottime_ns",
+	                     "records"], doc
 	assert (doc["upatch"], doc["map"]) == (upatch, "counters"), doc
 	got = [m["sum"]["dataPoints"][0]["asInt"] for m in doc["records"]]
 	assert got == [packets, octets], got
@@ -240,6 +241,33 @@ test_expect_success 'what the upatch holds is listed, and its maps are sealed in
 	open(sys.argv[2], "wb").write(base64.b64decode(maps["counters"]["envelope"]))
 	EOF
 	"$R" open "$SEED" "$WORK/env" | grep -q "^0 .*data_hex"
+'
+
+# Set the wall clock $1 seconds on.
+clock_by() {
+	date -s "@$(($(date +%s) + $1))" >/dev/null
+}
+
+uptime_now() {
+	cut -d" " -f1 /proc/uptime
+}
+
+test_expect_success 'an envelope says when its upatch was loaded, whatever the clock says' '
+	unload $NAME &&
+	before=$(uptime_now) &&
+	clock_by -3600 &&
+	{ "$SHIRUDO_BIN" upatch load "$FIXTURES/$NAME.upatch" >/dev/null 2>&1; loaded=$?; } &&
+	after=$(uptime_now) &&
+	"$SHIRUDO_BIN" upatch map $NAME counters >"$WORK/out" &&
+	clock_by 3600 &&
+	[ "$loaded" -eq 0 ] &&
+	counted "$WORK/out" 0 10 150 &&
+	python3 - "$WORK/plain" "$before" "$after" <<-\EOF
+	import json, sys
+	doc = json.loads(open(sys.argv[1]).read().split(" ", 1)[1])
+	at = doc["loaded_boottime_ns"] / 1e9
+	assert float(sys.argv[2]) - .01 <= at <= float(sys.argv[3]) + .01, (at, sys.argv)
+	EOF
 '
 
 # Its decoder makes metrics of the map: they stay in the envelope.
