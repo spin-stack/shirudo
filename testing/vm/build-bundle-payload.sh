@@ -837,6 +837,70 @@ for name in ("own-1", "own-2", "own-3", "other", "source", "held-1",
 PY
 }
 
+# The publication t7137 takes, defer-1 beside those of
+# build_tree_bound_registry(): own-2, whose two upatches are not marked as
+# only observing, with one more add, of a upatch that is.
+build_tree_deferred_publication()
+{
+	python3 - "$TMP_DIR/fixtures/bound-oci/shirudo" \
+		"$TMP_DIR/fixtures/shirudo-test-observer.upatch" \
+		"$FIXTURE_WORK/trusted" \
+		"$("$REPO_ROOT/shirudo" upatch info --json \
+			"$TMP_DIR/fixtures/shirudo-test-observer.upatch")" <<'PY'
+import hashlib
+import json
+import pathlib
+import subprocess
+import sys
+
+root, upatch, keys = map(pathlib.Path, sys.argv[1:4])
+payload = json.loads(sys.argv[4])["payload_sha256"]
+tree = root / "upatch-tree"
+
+def digest(body):
+    return "sha256:" + hashlib.sha256(body).hexdigest()
+
+def compact(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+def layer(repository, body, **fields):
+    path = repository / "blobs" / digest(body)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return dict(fields, digest=digest(body), size=len(body))
+
+manifest = json.loads((tree / "manifests" / "own-2").read_bytes())
+document = json.loads(
+    (tree / "blobs" / manifest["layers"][0]["digest"]).read_bytes())
+
+body = layer(root / "observer", upatch.read_bytes(),
+             mediaType="application/vnd.shirudo.upatch.v1",
+             annotations={"org.opencontainers.image.title": upatch.name})
+artifact = compact({"schemaVersion": 2, "mediaType": manifest["mediaType"],
+                    "layers": [body]})
+(root / "observer" / "manifests").mkdir()
+(root / "observer" / "manifests" / digest(artifact)).write_bytes(artifact)
+
+add = {"seq": 3, "op": "add", "id": "shirudo-test-observer", "selector": {},
+       "artifact": {"repository": "oci://127.0.0.1:5443/shirudo/observer",
+                    "manifest_digest": digest(artifact),
+                    "layer_digest": body["digest"],
+                    "payload_sha256": "sha256:" + payload}}
+document["operations"].append(dict(add, operation_digest=digest(compact(add))))
+document["head"]["seq"] = 3
+signed = compact(document)
+signature = subprocess.run(
+    ["openssl", "cms", "-sign", "-binary", "-md", "sha512", "-signer",
+     keys / "cert.der", "-inkey", keys / "signing_key.pem", "-outform",
+     "DER", "-nosmimecap", "-nocerts", "-keyid"],
+    input=signed, capture_output=True, check=True).stdout
+manifest["layers"] = [layer(tree, body, mediaType=old["mediaType"])
+                      for old, body in zip(manifest["layers"],
+                                           (signed, signature))]
+(tree / "manifests" / "defer-1").write_bytes(compact(manifest))
+PY
+}
+
 # The tree t7108 walks: one operation per append with --segment-ops 2, so
 # segments of two, published by bpm tree append to a registry on the
 # loopback. The head each append leaves stays as g<k> and the segment it
@@ -1638,6 +1702,8 @@ queue_fixture build_fixture basic.bpf.c shirudo-test-basic "$FIXTURE_WORK/truste
 queue_fixture build_fixture basic.bpf.c shirudo-test-lifecycle "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture basic.bpf.c shirudo-test-tree-match "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture basic.bpf.c shirudo-test-tree-skip "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture observer.bpf.c shirudo-test-observer "$FIXTURE_WORK/trusted"
+queue_fixture build_fixture observer.bpf.c shirudo-test-observer-hand "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture marker.bpf.c shirudo-test-marker "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture map-export.bpf.c shirudo-test-map-export "$FIXTURE_WORK/trusted"
 queue_fixture build_fixture map-by-id.bpf.c shirudo-test-map-by-id "$FIXTURE_WORK/trusted"
@@ -1883,6 +1949,7 @@ java_unload_payload="$($REPO_ROOT/shirudo upatch info \
 build_tree_test_registry
 build_tree_segments_registry
 build_tree_bound_registry
+build_tree_deferred_publication
 
 mv /tmp/shirudo-test-uprobe-target \
 	"$TMP_DIR/fixtures/shirudo-test-uprobe-target"

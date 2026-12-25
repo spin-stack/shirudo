@@ -138,7 +138,8 @@ the label as foreign. In the initrd, ``init`` binds
      - ``init``
      - ``0644``
      - The archive of a upatch a tree loaded, renamed by boot restore
-       when it did not find a uprobe target as built. The next
+       when it did not find a uprobe target as built, or because the
+       upatch only observes and the boot need not wait for it. The next
        ``bpm tree sync`` of the tree recorded on it loads it again, and
        otherwise only that tree's delete removes it.
    * - ``eventlog``
@@ -507,7 +508,9 @@ written as ``~d``.
 A upatch that boot restore left out, because its uprobe target was
 missing or another build, has an empty directory
 ``unrestored/<bpffs-name>/`` instead, whose extended attributes say
-which file and why. It holds no pin and lasts until the next boot.
+which file and why. It holds no pin and lasts until the next boot. One
+that it left for the tree's sync because it only observes has none,
+unless that sync could not load it.
 
 Extended attributes
 -------------------
@@ -595,7 +598,9 @@ Extended attributes
        for, and ``not restored at boot: missing`` or ``not restored at
        boot: another build``; for a config upatch left out with its
        base, the base's name and ``not restored at boot: base not
-       loaded``. Set by ``init``, read by ``status`` for
+       loaded``. For a held archive, its path and ``held for its tree``,
+       or ``not loaded by its tree's sync`` when ``bpm tree sync`` could
+       not. Set by ``init`` and ``bpm tree sync``, read by ``status`` for
        ``BinariesCovered``, guarded the same way. A load of the upatch
        or its unload directive removes the second, and the directory
        stays until the next boot.

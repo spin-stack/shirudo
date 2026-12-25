@@ -1758,6 +1758,57 @@ static void verify_anchor(struct verify *v)
 	}
 }
 
+/*
+ * Whether the last event after boot that measures m, a member boot
+ * restore deferred, is a load of it. The replay ties the events to the
+ * register, so their digests alone say what was loaded.
+ */
+static int loaded_since(const struct parse *p, const struct measured_upatch *m,
+			bool *loaded)
+{
+	__u8 load[32], unload[32], payload[UPATCH_PAYLOAD_HASH_LEN];
+	size_t i;
+
+	*loaded = false;
+	if (hex_decode(m->payload_hex, payload, sizeof(payload)))
+		return -EINVAL;
+	if (chain_upatch_event(chain_upatch_tag(m->type, true), m->name,
+			       payload, load) ||
+	    chain_upatch_event(chain_upatch_tag(m->type, false), m->name,
+			       payload, unload))
+		return -EIO;
+	for (i = 1; i < p->n_recs; i++) {
+		if (!memneq_explicit(p->recs[i].digest, load, sizeof(load)))
+			*loaded = true;
+		else if (!memneq_explicit(p->recs[i].digest, unload,
+					  sizeof(unload)))
+			*loaded = false;
+	}
+	return 0;
+}
+
+/* No failure: how long a target may take to load one is the reader's. */
+static void verify_deferred(struct verify *v)
+{
+	const struct attest_expect *expect = v->expect;
+	bool loaded;
+	size_t i;
+
+	for (i = 0; i < expect->n_members; i++) {
+		const struct measured_upatch *m = &expect->members[i];
+
+		if (!m->deferred)
+			continue;
+		if (loaded_since(v->p, m, &loaded))
+			say(&v->rep, false, "state: cannot tell whether %s, which boot restore deferred, is loaded",
+			    m->name);
+		else
+			note(&v->rep, "state: boot restore deferred %s, which %s",
+			     m->name, loaded ? "was loaded since" :
+			     "is not loaded");
+	}
+}
+
 static void verify_state(struct verify *v)
 {
 	const struct attest_expect *expect = v->expect;
@@ -1770,6 +1821,7 @@ static void verify_state(struct verify *v)
 		    !memneq_explicit(p->init.digest, expect->init_event, 32),
 		    "state: init event covers the expected certificate, set "
 		    "and tree root");
+	verify_deferred(v);
 	if (expect->have_chain) {
 		say(rep, !memneq_explicit(v->reg_value, expect->chain, 32),
 		    "state: register equals the expected value");

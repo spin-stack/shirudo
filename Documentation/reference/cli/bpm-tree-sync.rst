@@ -35,7 +35,18 @@ that an earlier sync recorded, as step 1 says, and otherwise exits with
 
 #. It finishes a leave that an earlier sync recorded in
    ``/var/lib/shirudo/bpm/tree-leaving.json`` and did not finish, also
-   without a ``upatch-tree.conf``. When the file's ``tree_id`` names
+   without a ``upatch-tree.conf``.
+#. Unless ``--dry-run``, it loads each archive boot restore held,
+   ``/var/lib/shirudo/upatches/<name>.upatch.held``, that records the
+   tree ID of the node's state, as that tree's add: a measured load that
+   checks its uprobe targets and removes the held archive. That comes
+   before it asks the tree service or the registry, so neither can put
+   off a upatch boot restore left for this sync (:ref:`only-observes`). It loads one only for an add
+   ``state.json`` still holds with the payload the held archive carries,
+   and reads it from one file it opens below the sealed archive directory,
+   refusing a mount on the way. One that fails to load stays held,
+   ``status`` lists it under ``BinariesCovered``, and the sync goes on.
+#. When the file's ``tree_id`` names
    another tree than the state does, it leaves the tree of the state: it
    unloads what that tree loaded, measures the leave, drops the tree's
    state and records the tree named as the one it follows, with nothing
@@ -55,14 +66,6 @@ that an earlier sync recorded, as step 1 says, and otherwise exits with
    report whose ``assigned`` is false, and the target unloads no upatch.
    A service that cannot be reached fails the sync, and the target keeps
    what it has loaded.
-#. Unless ``--dry-run``, it loads again each archive boot restore held,
-   ``/var/lib/shirudo/upatches/<name>.upatch.held``, that records the
-   tree ID of the node's state, as that tree's add: a measured load that
-   checks its uprobe targets and removes the held archive. It loads one
-   only for an add ``state.json`` still holds with the payload the held
-   archive carries, and reads it from one file it opens below the sealed
-   archive directory, refusing a mount on the way. One that still fails
-   to load stays held, and the sync goes on.
 #. It fetches the publication, refuses one of another tree than the
    file's ``tree_id`` names, when it names one, and checks the
    publication's tree ID, generation, parent and sequence numbers

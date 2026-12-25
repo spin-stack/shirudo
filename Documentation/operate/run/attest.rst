@@ -765,7 +765,8 @@ only which of them to pass:
        without tree state.
    * - Boot set
      - ``--expect=<id>=<payload>``, ``java:`` before the name of a Java
-       upatch
+       upatch, ``deferred:`` before that of one the target's ``init``
+       record lists under ``deferred``
      - The ``add`` operations the node applied (``code`` 1) up to that
        ``seq``, the newest of each ``id`` and none that an applied
        ``delete`` follows, with the ``payload_sha256`` of
@@ -844,7 +845,10 @@ only which of them to pass:
 
    A upatch whose uprobe target is missing at boot is left out of the
    restore and of the set, and ``shirudo status`` on the target reports
-   it until the next boot.
+   it until the next boot. One the record lists under ``deferred`` is not
+   in the set either: check that you signed it to only observe
+   (``Observes only:`` of ``shirudo upatch info``), because ``init``
+   defers no other, and that a load of it follows.
 
 6. Predict the register with one ``--event`` for each note of step 2,
    in the order of the notes, its value taken from your records as the

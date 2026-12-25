@@ -53,12 +53,15 @@ out:
 }
 
 /*
- * A payload digest is hex alone, so the prefix cannot be read as part of
- * one: a Java member and a BPF member never list alike.
+ * A payload digest is 64 hex digits, so a prefix cannot be read as part
+ * of one: no two of a Java member, a BPF member boot restore loaded and
+ * one it deferred list alike.
  */
 static const char *member_prefix(const struct measured_upatch *m)
 {
-	return m->type == UPATCH_TYPE_JAVA ? "java " : "";
+	if (m->type == UPATCH_TYPE_JAVA)
+		return "java ";
+	return m->deferred ? "deferred " : "";
 }
 
 static int member_cmp(const void *a, const void *b)
@@ -77,7 +80,7 @@ int chain_init_event(const __u8 cert_sha[32],
 	char *listing;
 	int ret;
 
-	/* set_digest = SHA256(sorted "[java ]<payload_hex> <name>\n" listing) */
+	/* set_digest = SHA256(sorted "[java |deferred ]<payload_hex> <name>\n") */
 	if (n > 1)
 		qsort(set, n, sizeof(*set), member_cmp);
 	for (i = 0; i < n; i++)

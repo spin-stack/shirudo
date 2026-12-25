@@ -307,6 +307,12 @@ struct upatch_target_err {
 int upatch_restore(const char *path, int root_fd,
 		   struct upatch_target_err *target);
 /*
+ * Has the kernel check the signature of u and its data as a restore
+ * would, and loads nothing: 0, or 1 once it has said why, naming u as
+ * label.
+ */
+int upatch_verify(struct upatch *u, const char *label);
+/*
  * An install and a removal that a sync of the tree with ID tree applies:
  * the install records that tree on the archive, and a upatch whose
  * archive records a tree is removed only by that tree's.
@@ -328,16 +334,17 @@ int upatch_archive_tree(int dir, const char *name, bool held,
 
 /*
  * Where boot restore holds the archive of a upatch a tree loaded and it
- * could not restore: beside the archives, under a name no scan of them
- * selects, until that tree's sync loads it again or its delete removes
- * it.
+ * could not restore, or did not as its signer says that it only observes:
+ * beside the archives, under a name no scan of them selects, until that
+ * tree's sync loads it again or its delete removes it.
  */
 #define UPATCH_HELD_SUFFIX	".upatch.held"
 /*
  * Loads again the held archive of name, as the add of the tree with ID
  * tree whose state still holds the payload: only when the archive
  * records that tree and carries that payload. The load removes the held
- * archive; one that fails leaves it held. With configs it loads a config
+ * archive; one that fails leaves it held and marks the upatch for status,
+ * unless boot restore did. With configs it loads a config
  * upatch alone, and without it any other, as a config loads only after
  * its base. 0 when there is none, it is of the other kind or it is
  * loaded, or -errno.

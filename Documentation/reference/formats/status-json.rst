@@ -364,9 +364,10 @@ bytes: a longer one, such as a long list of names, is cut and ends with
        (<why>), ...``, with ``<why>`` one of ``replaced by a copy of
        the same build``, ``replaced by another build``, ``rewritten in
        place``, ``no policy label``, ``not restored at boot: missing``,
-       ``not restored at boot: another build`` and ``not restored at
-       boot: base not loaded``, the last with the base's name for
-       ``<path>``
+       ``not restored at boot: another build``, ``not restored at
+       boot: base not loaded``, with the base's name for ``<path>``, and
+       for a held archive, with its path, ``held for its tree`` and ``not
+       loaded by its tree's sync``
    * -
      - ``WARN``
      - ``file coverage not checked: <error>``, with ``<error>`` an

@@ -1804,13 +1804,13 @@ ethernets:
     optional: false
 EOF
 
-# The image-reboot and bpm-reboot families run their target tests over two
-# boots of one VM: the guest reboots between them, which keeps the disk and
-# resets the TPM.
+# The image-reboot, bpm-defer and bpm-reboot families run their target
+# tests over two boots of one VM: the guest reboots between them, which
+# keeps the disk and resets the TPM.
 VM_BOOTS=1
 if [[ "$VM_MODE" == test ]]; then
 	case "$VM_SUITE" in
-	image-reboot | bpm-reboot) VM_BOOTS=2 ;;
+	image-reboot | bpm-defer | bpm-reboot) VM_BOOTS=2 ;;
 	esac
 fi
 
