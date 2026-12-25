@@ -314,6 +314,14 @@ unit tests offline with the pinned Rust toolchain.
        signs none; with ``--bpf``, ``--config-base``, ``--unload``, a
        jar, an ``[upatches.config]`` or a value that is no boolean the
        build is refused.
+   * - ``t3025-observer-build``
+     - An object that declares it only observes is signed with the mark
+       that ``upatch info`` shows, ``kernel-obs`` among them, and one
+       without the declaration with none; an lsm or cgroup_skb program
+       that may return another value than the one that lets through, a
+       program of a kind that is there to change something, a helper or
+       kfunc not known to only read, a write to the context, a map with
+       slots for config upatches and policy labels fail the build.
    * - ``t3018-tcx-metadata``
      - Every device-class mask of ``tcx/ingress`` and ``tcx/egress``
        signs with its direction and parses back, bit 4 fails, an object

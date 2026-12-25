@@ -33,6 +33,7 @@ last column, never aligned with the names here.
 | Outer map of that base | `Config map:`, under `Signed sections:` in `upatch info` | | `config_map` | `upatch info`, `upatch get` | |
 | Key of the config's slot in it | `Config key:`, under `Signed sections:` in `upatch info` | | `config_key` | `upatch info`, `upatch get` | |
 | Whether its maps are shown sealed alone | `Confidential:`, `yes`, under `Signed sections:`, left out of any other upatch | | `confidential` | `upatch info` | |
+| Whether its programs only observe | `Observes only:`, `yes`, under `Signed sections:`, left out of any other upatch | | `observes_only` | `upatch info` | |
 | Path of the file | `Path:` | | `path` | `upatch info`, `keys` | |
 | Version of the container format | `Format version:` | | `format_version` | `upatch info` | |
 | Verifier log size the writer set | `Log buffer size:` | | `log_buffer_size` | `upatch info` | `log_buf_sz` in the header, as the format names it |

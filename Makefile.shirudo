@@ -382,7 +382,8 @@ BPF_LIB_HEADERS    := bpf/lib/misc.h \
                       bpf/lib/serializer.h \
                       bpf/lib/policy.h \
                       bpf/lib/xattr.h \
-                      bpf/lib/decoder.h
+                      bpf/lib/decoder.h \
+                      bpf/lib/observer.h
 
 # bpf/*.bpf.c sources compiled with clang -target bpf and embedded via
 # .incbin into util/loader.o. bpf/lib/ is include-only.
@@ -398,6 +399,7 @@ BUILD_SRCS := \
     tools/shirudo-build/shirudo-build.c \
     tools/shirudo-build/compile.c \
     tools/shirudo-build/package.c \
+    tools/shirudo-build/observer.c \
     tools/shirudo-build/uprobe-source.c \
     tools/shirudo-build/usdt-build.c \
     tools/shirudo-build/vmlinux.c \
@@ -1271,6 +1273,9 @@ build/unit/tree_merge: UNIT_OBJS := tools/shirudo-build/tree-merge.o \
 build/unit/tree_merge: tools/shirudo-build/tree-merge.o \
 		       tools/shirudo-build/tree-classes.o \
 		       tools/shirudo-build/tree-snapshot.o
+# And for the check of a upatch that says it only observes.
+build/unit/observer: UNIT_OBJS := tools/shirudo-build/observer.o
+build/unit/observer: tools/shirudo-build/observer.o
 build/unit/tree_classes: UNIT_OBJS := tools/shirudo-build/tree-classes.o
 build/unit/tree_classes: tools/shirudo-build/tree-classes.o
 

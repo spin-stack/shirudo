@@ -38,6 +38,7 @@
 #include "log.h"
 #include "options.h"
 #include "malloc.h"
+#include "observer.h"
 #include "package.h"
 #include "paths.h"
 #include "sign.h"
@@ -1992,10 +1993,12 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 			   const __u8 *unload_payload, const char *src_path,
 			   const void *policy_labels, __u32 policy_labels_len,
 			   const struct upatch_config_binding *config,
-			   bool confidential, struct uprobe_source *uprobe_src,
+			   bool confidential, bool observer,
+			   struct uprobe_source *uprobe_src,
 			   const char *pkey_path, const char *cert_path)
 {
 	const __le32 mark = cpu_to_le32(UPATCH_CONFIDENTIAL_VERSION);
+	const __le32 observes = cpu_to_le32(UPATCH_OBSERVER_VERSION);
 	LIBBPF_OPTS(gen_loader_opts, opts);
 	struct signed_section sections[UPATCH_SIGNED_SECTIONS_MAX];
 	__u32 loader_off, sig_off, data_off, data_len, attach_meta_len = 0;
@@ -2088,6 +2091,11 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 		pr_err("%s: bpf_object__load: %d", build_cmd, err);
 		goto out;
 	}
+	if (observer) {
+		err = observer_check_programs(obj, upatch_name, build_cmd);
+		if (err)
+			goto out;
+	}
 	/*
 	 * The name the pin, the archive and the register event carry, the
 	 * attach sites, the unload target: signed with the data, since the
@@ -2127,6 +2135,11 @@ static int finalize_object(struct bpf_object *obj, const char *out_path,
 		if (confidential)
 			sections[nr_sections++] = (struct signed_section){
 				UPATCH_SECTION_CONFIDENTIAL, &mark, sizeof(mark),
+			};
+		if (observer)
+			sections[nr_sections++] = (struct signed_section){
+				UPATCH_SECTION_OBSERVER, &observes,
+				sizeof(observes),
 			};
 	}
 	err = compose_signed_data(opts.data, (__u32)opts.data_sz, sections,
@@ -2244,6 +2257,35 @@ static int check_upatch_name(const char *name)
 }
 
 /*
+ * Whether obj, opened from bpf_o, says that its programs only observe: 0
+ * or 1, or a negative errno where the object alone shows that they do
+ * more or that the upatch is one to load with the others.
+ */
+static int observer_manifest_of(struct bpf_object *obj, const char *bpf_o,
+				const char *upatch_name, bool labels_or_config)
+{
+	struct bpf_map *rodata = find_rodata(obj);
+	const void *data;
+	size_t len = 0;
+	int ret;
+
+	data = rodata ? bpf_map__initial_value(rodata, &len) : NULL;
+	ret = data ? observer_declared(data, len) : 0;
+	if (ret < 0)
+		pr_err("%s: %s says it only observes in a version this builder does not know",
+		       build_cmd, upatch_name);
+	if (ret <= 0)
+		return ret;
+	if (labels_or_config) {
+		pr_err("%s: %s says it only observes, and carries policy labels or is a config",
+		       build_cmd, upatch_name);
+		return -EINVAL;
+	}
+	ret = observer_check_object(obj, bpf_o, upatch_name, build_cmd);
+	return ret ? ret : 1;
+}
+
+/*
  * A config upatch carries its .rodata and no program for the target to
  * attach: the binding names that map by its place among the object's.
  */
@@ -2310,7 +2352,7 @@ int build_package_load(const char *bpf_o, const char *src_path,
 	struct upatch_policy_label_header *label_blob = NULL;
 	struct bpf_map *map, *task_map, *sock_map;
 	struct upatch_config_binding binding;
-	int handler_ids[NR_TARGET_SECTIONS];
+	int handler_ids[NR_TARGET_SECTIONS], observer;
 	struct bpf_object *obj;
 	__u32 map_idx = 0;
 	int err;
@@ -2342,6 +2384,12 @@ int build_package_load(const char *bpf_o, const char *src_path,
 		err = config_binding(obj, upatch_name, config, &binding);
 		if (err)
 			goto out;
+	}
+	observer = observer_manifest_of(obj, bpf_o, upatch_name,
+					config || nr_policies);
+	if (observer < 0) {
+		err = observer;
+		goto out;
 	}
 	if (nr_policies) {
 		task_map = bpf_object__find_map_by_name(obj,
@@ -2414,7 +2462,8 @@ int build_package_load(const char *bpf_o, const char *src_path,
 	}
 	err = finalize_object(obj, out_path, upatch_name, 0, NULL, src_path,
 			      label_blob, label_len, config ? &binding : NULL,
-			      confidential, uprobe_src, pkey_path, cert_path);
+			      confidential, observer, uprobe_src, pkey_path,
+			      cert_path);
 	obj = NULL;
 out:
 	bpf_object__close(obj);
@@ -2477,8 +2526,8 @@ int build_package_unload(const char *upatch_name,
 	 */
 	return finalize_object(obj, out_upatch, upatch_name,
 			       DIRECTIVE_UNLOAD, payload_sha256,
-			       NULL, NULL, 0, NULL, false, NULL, pkey_path,
-			       cert_path);
+			       NULL, NULL, 0, NULL, false, false, NULL,
+			       pkey_path, cert_path);
 }
 
 /*

@@ -214,6 +214,11 @@ shirudo build --unload <name> --keys-dir <keys> -o <name>.unload.upatch \
   that what the upatch's maps hold is confidential. The target then
   shows them only sealed to the records key of its config image, and
   refuses to show them without that key.
+- `UPATCH_ONLY_OBSERVES;` of `observer.h` in the source says that no
+  program of the upatch refuses, changes or delays anything. The build
+  signs that as a mark and refuses an object that does more as far as it
+  can tell. Which programs, returns and calls it takes is in
+  `Documentation/upatches/write/maps-arenas-serializers.rst`.
 
 ## Build a package
 

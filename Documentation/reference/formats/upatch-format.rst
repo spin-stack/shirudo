@@ -365,12 +365,19 @@ Section tags
        little-endian ``__u32`` equal to ``1``. Present in a BPF load
        artifact that ``shirudo build --confidential`` made, never beside
        ``UCFG``.
+   * - ``OBSV``
+     - ``0x5653424f``
+     - 4
+     - The mark that the upatch's programs only observe, a little-endian
+       ``__u32`` equal to ``1``. Present in a BPF load artifact whose
+       object declares it, see `OBSV section`_, never beside ``SHPL`` or
+       ``UCFG``.
 
 For a BPF payload the writer emits ``NAME``, then ``UNLD`` for an unload
-directive, or ``UPGM`` and optional ``DCDB``, ``SHPL``, ``UCFG`` and
-``CONF`` sections for a load artifact. For a Java payload it emits ``NAME`` and
-``PTYP``, then ``UNLD`` for an unload directive or ``JAVA`` for a load
-artifact.
+directive, or ``UPGM`` and optional ``DCDB``, ``SHPL``, ``UCFG``,
+``CONF`` and ``OBSV`` sections for a load artifact. For a Java payload it
+emits ``NAME`` and ``PTYP``, then ``UNLD`` for an unload directive or
+``JAVA`` for a load artifact.
 
 Java payloads
 ~~~~~~~~~~~~~
@@ -897,6 +904,16 @@ source file, at most 16 MiB. A decoder whose ``language``,
 values above fails the build. :doc:`/upatches/write/decoders` covers the decoder
 API.
 
+OBSV section
+~~~~~~~~~~~~
+
+The writer signs ``OBSV`` for an object that declares a ``struct
+observer_manifest`` in ``.rodata`` (:src:`bpf/lib/observer.h`, 16 bytes,
+the magic ``0x524556524553424f``, the bytes ``OBSERVER``, a ``u32``
+``version`` of 1 and a ``u32`` ``reserved`` of 0). It scans ``.rodata`` at
+4-byte steps for it, and fails the build where it can tell that the
+object does more than observe. :ref:`only-observes` lists what it looks at.
+
 SHPL section
 ~~~~~~~~~~~~
 
@@ -1084,12 +1101,13 @@ unload later refuses for the section it lacks, and
 #. Each entry has ``reserved`` 0 and a section that ends at or before
    ``dir_off``.
 #. Each tag is ``NAME``, ``UPGM``, ``UNLD``, ``DCDB``, ``SHPL``, ``PTYP``,
-   ``JAVA``, ``UCFG`` or ``CONF``, and appears at most once, ``UCFG``
-   not with ``SHPL``, ``UNLD``, ``PTYP`` or ``JAVA``, and ``CONF`` not
-   with ``UCFG``, ``UNLD``, ``PTYP`` or ``JAVA``.
+   ``JAVA``, ``UCFG``, ``CONF`` or ``OBSV``, and appears at most once,
+   ``UCFG`` not with ``SHPL``, ``UNLD``, ``PTYP`` or ``JAVA``, ``CONF``
+   not with ``UCFG``, ``UNLD``, ``PTYP`` or ``JAVA``, and ``OBSV`` not
+   with those or ``SHPL``.
 #. ``NAME`` is 256 bytes and contains a NUL. ``UPGM`` is not empty.
    ``UNLD`` is 32 bytes. ``PTYP`` is 4 bytes. ``JAVA`` is not empty.
-   ``CONF`` is 4 bytes that hold 1.
+   ``CONF`` and ``OBSV`` are 4 bytes that hold 1.
 #. ``DCDB`` has magic ``DCDB``, version 1, at least one entry, all entries
    inside the section, NUL-terminated strings, non-zero ``language``,
    ``api_version``, ``input_format`` and ``export_signal``, and each source
@@ -1198,9 +1216,15 @@ Versioning
    * - ``CONF``
      - 1
      - Treats the directory as absent.
+   * - ``OBSV``
+     - 1
+     - Treats the directory as absent.
    * - Decoder manifest in ``.rodata``
      - 1
      - The writer skips the candidate.
+   * - Observer manifest in ``.rodata``
+     - 1
+     - The writer fails the build.
 
 A section tag the reader does not know makes it treat the directory as
 absent. A new section therefore needs readers that know its tag before

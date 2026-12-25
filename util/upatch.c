@@ -309,6 +309,7 @@ static void forget_signed_sections(struct upatch *u)
 	u->signed_jar_len = 0;
 	u->signed_config = NULL;
 	u->signed_confidential = false;
+	u->signed_observer = false;
 }
 
 /*
@@ -434,6 +435,13 @@ static void parse_signed_sections(struct upatch *u)
 				goto reject;
 			u->signed_confidential = true;
 			break;
+		case UPATCH_SECTION_OBSERVER:
+			bit = 512;
+			if (len != sizeof(__le32) || get_le32(data + off) !=
+			    UPATCH_OBSERVER_VERSION)
+				goto reject;
+			u->signed_observer = true;
+			break;
 		default:
 			goto reject;
 		}
@@ -445,9 +453,12 @@ static void parse_signed_sections(struct upatch *u)
 	    (u->signed_policy_labels || u->signed_unload_payload ||
 	     u->signed_type || u->signed_jar))
 		goto reject;
-	if (u->signed_confidential &&
+	if ((u->signed_confidential || u->signed_observer) &&
 	    (u->signed_config || u->signed_unload_payload || u->signed_type ||
 	     u->signed_jar))
+		goto reject;
+	/* A label is there for a program that enforces it. */
+	if (u->signed_observer && u->signed_policy_labels)
 		goto reject;
 	return;
 reject:
@@ -672,6 +683,11 @@ bool upatch_signed_config(const struct upatch *u, struct upatch_config *out)
 bool upatch_signed_confidential(const struct upatch *u)
 {
 	return u->map && u->signed_confidential;
+}
+
+bool upatch_signed_observer(const struct upatch *u)
+{
+	return u->map && u->signed_observer;
 }
 
 bool upatch_has_decoders(const struct upatch *u)

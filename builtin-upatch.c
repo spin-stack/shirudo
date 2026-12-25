@@ -590,6 +590,7 @@ static int cmd_upatch_info(int argc, const char **argv)
 			json_kv_null(&e, "config_key");
 		}
 		json_kv_bool(&e, "confidential", upatch_signed_confidential(&u));
+		json_kv_bool(&e, "observes_only", upatch_signed_observer(&u));
 		json_arr_open(&e, "decoders");
 		for (__u32 j = 0; j < u.nr_decoders; j++) {
 			struct upatch_decoder_view d;
@@ -684,6 +685,8 @@ static int cmd_upatch_info(int argc, const char **argv)
 	}
 	if (upatch_signed_confidential(&u))
 		printf("  %-22s yes\n", "Confidential:");
+	if (upatch_signed_observer(&u))
+		printf("  %-22s yes\n", "Observes only:");
 
 	print_decoders(&u);
 	ret = 0;

@@ -5,7 +5,8 @@
  *
  * The domains live in the neighbouring files and are included here so
  * that every hook shares one arena, one task identity and one serializer
- * output map.  Nothing in this upatch enforces; every hook observes.
+ * output map.  Nothing in this upatch enforces; every hook observes,
+ * which it declares, so that a target may load it once the root runs.
  */
 
 #define BPF_NO_KFUNC_PROTOTYPES
@@ -13,10 +14,13 @@
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 #include "decoder.h"
+#include "observer.h"
 #include "serializer.h"
 #include "obs_common.h"
 
 char _license[] SEC("license") = "Dual BSD/GPL";
+
+UPATCH_ONLY_OBSERVES;
 
 /*
  * The exporter associates serializers with named maps and libbpf permits
