@@ -519,6 +519,15 @@ loaded Java agent follows them with the location ``java``, no maps and
 ``none`` for ``MISSED``. ``Loaded upatches (0):`` followed by
 ``none`` means nothing is loaded.
 
+``Deferred to the next tree sync:`` follows when boot restore left
+upatches for the tree's sync because they only observe
+(:ref:`only-observes`), and no sync has loaded them yet: the name and the
+payload digest of each. Until then they record no events. That is how a
+target starts, so the verdict stays ``ok``; a list
+that is still there minutes after the boot means that no sync ran, see
+``systemctl status shirudo-bpm-tree-sync.timer``, and the condition
+``BinariesCovered`` names those a sync could not load.
+
 TPM measurement
 ~~~~~~~~~~~~~~~
 

@@ -43,6 +43,7 @@ last column, never aligned with the names here.
 | Where a program attaches | `Location:` | LOCATION | `location` | `upatch get`, `status` | |
 | Runs the kernel skipped | `Missed runs:` | MISSED | `missed_runs` | `upatch get`, `status` | |
 | Kernel program ID | `Program ID:` | PROGRAM ID | `program_id` | `upatch get` | |
+| Upatches left for the next tree sync | `Deferred to the next tree sync:` | | `deferred`, with `name` and `payload_sha256` | `status`, the `init` record | `deferred:` before a name in `--expect` |
 | When a upatch was loaded | `Loaded at:` | | `loaded_at` | `upatch get`, `status` | |
 | Time since the load | `Age:` | AGE | `age_sec`, seconds | `upatch get`, `status` | |
 | upatch a map belongs to | `upatch:` | UPATCH | `upatch` | `upatch map`, `upatch info` | |
