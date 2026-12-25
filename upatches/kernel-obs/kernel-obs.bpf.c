@@ -87,7 +87,7 @@ int track_dns_query(struct __sk_buff *skb)
 
 	if (parsed)
 		obs_net_packet(skb, &pkt, true);
-	dns_parse_packet(skb, &pkt, parsed, true);
+	obs_dns_query(skb, &pkt, parsed);
 	return 1;
 }
 
@@ -99,7 +99,7 @@ int track_dns_response(struct __sk_buff *skb)
 
 	if (parsed)
 		obs_net_packet(skb, &pkt, false);
-	dns_parse_packet(skb, &pkt, parsed, false);
+	obs_dns_response(skb, &pkt, parsed);
 	return 1;
 }
 
