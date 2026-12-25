@@ -80,6 +80,8 @@ int sealed_map_make(const struct map_view *v, bool raw,
 	json_kv_int(&e, "schema", 1);
 	json_kv_string(&e, "upatch", v->upatch);
 	json_kv_string(&e, "map", v->name);
+	if (v->loaded_ns)
+		json_kv_u64(&e, "loaded_boottime_ns", v->loaded_ns);
 	ret = emit_records(&e, v, raw);
 	json_obj_close(&e);
 	if (!ret)

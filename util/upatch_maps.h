@@ -68,6 +68,7 @@ struct map_view {
 	bool		has_payload;	/* the pin directory's payload digest */
 	__u8		payload[UPATCH_PAYLOAD_HASH_LEN];
 	bool		confidential;	/* signed as one: shown sealed alone */
+	__u64		loaded_ns;	/* boot clock at its load, when confidential */
 	bool		truncated;
 	__u32		n_truncated_at;
 	bool		serialized;

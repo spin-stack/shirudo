@@ -1564,7 +1564,9 @@ unit tests offline with the pinned Rust toolchain.
        key ``upatch map`` in each form, ``upatch get`` and ``upatch load
        --get`` refuse and show nothing, and ``--all`` exports the other
        upatches. With one, each shows envelopes alone, which open to the
-       map's records. Standard output and a file of the command line,
+       map's records and to when the kernel loaded the upatch, which the
+       clock of the target does not change. Standard output and a file of
+       the command line,
        with ``--all`` too, get looks, which leave the records in the map
        and the records index as it is. An export to the collector or to
        the file of the config drains the map and extends the index, whose

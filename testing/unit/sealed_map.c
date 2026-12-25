@@ -99,6 +99,7 @@ static void records_are_sealed_under_their_names(void)
 {
 	static const char head[] =
 		"{\"schema\":1,\"upatch\":\"watch\",\"map\":\"events\","
+		"\"loaded_boottime_ns\":4100200300,"
 		"\"records\":{\"name\":\"events\",";
 	struct json_emit e = { .max = JSON_MAX_BYTES };
 	char plain[512], want[8192];
@@ -108,6 +109,7 @@ static void records_are_sealed_under_their_names(void)
 	size_t len;
 
 	a_map(&v);
+	v.loaded_ns = 4100200300ULL;
 	ASSERT_TRUE(hpke_receiver_new(&r, seed));
 	ASSERT_EQ(sealed_map_make(&v, true, r.key, 0, NULL, &s), 0);
 	len = s.len - RECORDS_OVERHEAD;
