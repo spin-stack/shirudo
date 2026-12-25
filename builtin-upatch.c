@@ -1018,7 +1018,7 @@ static int prog_load_signed(const struct bpf_insn *insns, size_t insn_cnt,
 	attr.license = ptr_to_u64("Dual BSD/GPL");
 	attr.prog_flags = BPF_F_SLEEPABLE;
 	attr.log_level = log_buf ? 1 : 0;
-	attr.log_size = (__u32)log_sz;
+	attr.log_size = log_buf ? (__u32)log_sz : 0;
 	attr.log_buf = ptr_to_u64(log_buf);
 	attr.signature = ptr_to_u64(signature);
 	attr.signature_size = signature_sz;
@@ -2824,7 +2824,7 @@ struct signed_load {
 	key_serial_t		keyring;
 	key_serial_t		serial;
 	struct prog_spec	*prog_specs;
-	char			*vlog;		/* shared PROG_LOAD / TEST_RUN log_buf */
+	char			*vlog;		/* the verifier's, NULL for none */
 	int			map_fd;
 	int			prog_fd;
 	struct loader_ctx	*cx;
@@ -3046,7 +3046,6 @@ static int loader_prog_load(struct signed_load *sl)
 	 * The kernel attests the metadata itself; the loader carries no
 	 * self-check.
 	 */
-	vlog[0] = '\0';
 	sl->prog_fd = prog_load_signed(insns, insn_cnt, prog_name,
 				       sig, u->hdr.signature_len,
 				       (__s32)sl->keyring, sl->map_fd,
@@ -3054,6 +3053,8 @@ static int loader_prog_load(struct signed_load *sl)
 	if (sl->prog_fd < 0) {
 		int e = errno;
 
+		if (!vlog)
+			return -EAGAIN;
 		pr_err("upatch: BPF_PROG_LOAD of the signed loader failed: %s",
 		       strerror(e));
 		if (vlog[0])
@@ -3110,16 +3111,17 @@ static int loader_ctx_alloc(struct signed_load *sl)
 			 "ctx alloc failed");
 		return 1;
 	}
-	sl->vlog[0] = '\0';
 	cx->sz = (__u32)ctx_sz;
-	/*
-	 * Keep inner verifier diagnostics enabled without bpftool's full
-	 * accepted-program trace; the verbose mode can make valid payload
-	 * loads fail with -ENOSPC when the log buffer fills.
-	 */
-	cx->log_level = 1;
-	cx->log_size = VERIFIER_LOG_MAX;
-	cx->log_buf = ptr_to_u64(sl->vlog);
+	if (sl->vlog) {
+		sl->vlog[0] = '\0';
+		/*
+		 * Level 2 keeps the log of the programs that pass, which can
+		 * fill the buffer and fail a valid load with -ENOSPC.
+		 */
+		cx->log_level = 1;
+		cx->log_size = VERIFIER_LOG_MAX;
+		cx->log_buf = ptr_to_u64(sl->vlog);
+	}
 	sl->cx = cx;
 	sl->ctx_sz = ctx_sz;
 	return 0;
@@ -3184,6 +3186,8 @@ static int loader_run(struct signed_load *sl)
 	if (ret) {
 		int err = errno;
 
+		if (!vlog)
+			return -EAGAIN;
 		pr_err("upatch: BPF_PROG_TEST_RUN of the signed loader failed: %s",
 		       strerror(err));
 		if (vlog[0])
@@ -3204,6 +3208,8 @@ static int loader_run(struct signed_load *sl)
 		 * numbers left in the context name nothing of ours now.
 		 */
 		memset(cx->maps, 0, ctx_sz - sizeof(*cx));
+		if (!vlog)
+			return -EAGAIN;
 		pr_err("upatch: the signed loader returned %d",
 		       (__s32)retval);
 		fprintf(stderr, "upatch: runtime log of the signed loader, %zu bytes, the first 4096:\n%.4096s\n",
@@ -3221,6 +3227,61 @@ static int loader_run(struct signed_load *sl)
 		u->hdr.nr_progs, u->hdr.nr_progs == 1 ? "" : "s");
 	sl->retval = retval;
 	return 0;
+}
+
+static void loader_release(struct signed_load *sl)
+{
+	const struct upatch *u = sl->u;
+
+	if (sl->cx)
+		close_loader_fds(sl->cx, u->hdr.nr_maps, u->hdr.nr_progs);
+	xfree(sl->cx, sl->ctx_sz);
+	if (sl->prog_fd >= 0)
+		close(sl->prog_fd);
+	if (sl->map_fd >= 0)
+		close(sl->map_fd);
+	sl->cx = NULL;
+	sl->prog_fd = -1;
+	sl->map_fd = -1;
+}
+
+/* 0, 1 once a failure is reported, or -EAGAIN for one that needs the log. */
+static int loader_load_and_run(struct signed_load *sl)
+{
+	int ret;
+
+	if (loader_map_prepare(sl))
+		return 1;
+	ret = loader_prog_load(sl);
+	if (ret || sl->verify_only)
+		return ret;
+	if (loader_ctx_alloc(sl) || loader_ctx_bind_policy_maps(sl))
+		return 1;
+	return loader_run(sl);
+}
+
+/*
+ * With a log the verifier writes out each instruction it checks and the
+ * registers around it, and drops that text when the program passes: half
+ * of the CPU time of a load. So only a loader that failed gets one, on a
+ * second pass that starts over, because a run changes the metadata map.
+ */
+static int loader_execute(struct signed_load *sl)
+{
+	int ret;
+
+	ret = loader_load_and_run(sl);
+	if (ret != -EAGAIN)
+		return ret;
+	loader_release(sl);
+	sl->vlog = xmalloc(VERIFIER_LOG_MAX);
+	if (!sl->vlog) {
+		pr_err("upatch: cannot allocate the verifier log");
+		rep_fail(sl->rep, "signed_loader_load", "unknown", ENOMEM,
+			 "out of memory");
+		return 1;
+	}
+	return loader_load_and_run(sl);
 }
 
 /* The first usdt program's copy of the specs, NULL without one. */
@@ -3528,13 +3589,11 @@ static int signed_load_run(struct signed_load *sl)
 	    upatch_signed_name_check(sl) || upatch_payload_check(sl) ||
 	    upatch_attach_prepare(sl) ||
 	    (!sl->verify_only && config_prepare(sl)) ||
-	    loader_map_prepare(sl) || loader_prog_load(sl))
+	    loader_execute(sl))
 		return 1;
 	if (sl->verify_only)
 		return 0;
-	if (loader_ctx_alloc(sl) || loader_ctx_bind_policy_maps(sl) ||
-	    loader_run(sl) ||
-	    (sl->is_config ? config_attach(sl) :
+	if ((sl->is_config ? config_attach(sl) :
 			     usdt_prepare(sl) || upatch_attach(sl)) ||
 	    confidential_record(sl))
 		return 1;
@@ -3570,17 +3629,9 @@ static int signed_load_run(struct signed_load *sl)
 
 static void signed_load_release(struct signed_load *sl)
 {
-	const struct upatch *u = sl->u;
-
-	prog_specs_free(sl->prog_specs, u->hdr.nr_progs);
+	prog_specs_free(sl->prog_specs, sl->u->hdr.nr_progs);
 	xfree(sl->vlog, VERIFIER_LOG_MAX);
-	if (sl->cx)
-		close_loader_fds(sl->cx, u->hdr.nr_maps, u->hdr.nr_progs);
-	xfree(sl->cx, sl->ctx_sz);
-	if (sl->prog_fd >= 0)
-		close(sl->prog_fd);
-	if (sl->map_fd >= 0)
-		close(sl->map_fd);
+	loader_release(sl);
 	if (sl->base_map_fd >= 0)
 		close(sl->base_map_fd);
 }
@@ -3706,12 +3757,6 @@ static int upatch_apply(struct upatch *u, const char *label, bool verify_only,
 
 	if (u->hdr.type == UPATCH_TYPE_JAVA)
 		return java_apply(u, label, verify_only, rep);
-	sl.vlog = xmalloc(VERIFIER_LOG_MAX);
-	if (!sl.vlog) {
-		rep_fail(rep, "parse", "unknown", ENOMEM, "out of memory");
-		return 1;
-	}
-	sl.vlog[0] = '\0';
 	ret = signed_load_run(&sl);
 	signed_load_release(&sl);
 	return ret;

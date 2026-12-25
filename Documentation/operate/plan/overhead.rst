@@ -182,8 +182,8 @@ Larger inputs raise the peak. These limits bound it:
    * - Input
      - Limit
    * - upatch file
-     - 16 MiB. ``upatch load`` holds the file twice and allocates a
-       16 MiB verifier log.
+     - 16 MiB. ``upatch load`` holds the file twice, and allocates a
+       16 MiB verifier log when a load fails.
    * - Registry responses read into memory
      - 16 MiB: manifests, the repository index and its signature, tree
        publications and the upatch artifacts they name.
