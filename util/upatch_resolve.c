@@ -396,6 +396,23 @@ int upatch_tracing_link_hook(const struct bpf_link_info *link,
 	return ret;
 }
 
+/*
+ * The name in the kernel's BTF of what the program attaches to; NULL for a
+ * target in another object, where its type ID is another type's.
+ */
+static const char *kernel_attach_name(const struct btf *vbtf,
+				      const struct bpf_prog_info *prog)
+{
+	const struct btf_type *t;
+	__u32 vmlinux_id;
+
+	if (!vbtf || kernel_btf_vmlinux(&vbtf, &vmlinux_id) ||
+	    prog->attach_btf_obj_id != vmlinux_id)
+		return NULL;
+	t = btf__type_by_id(vbtf, prog->attach_btf_id);
+	return t ? btf__name_by_offset(vbtf, t->name_off) : NULL;
+}
+
 /* Empty when text does not fit, as strsprintf() leaves a location. */
 static int location_copy(char *out, size_t cap, const char *text)
 {
@@ -411,7 +428,7 @@ static int link_location(const struct btf *vbtf, int link_fd,
 			 const struct bpf_prog_info *pinfo, char *out, size_t cap)
 {
 	struct bpf_prog_info info = {};
-	const char *attach_name = NULL;
+	const char *attach_name;
 	__u32 attach_type = 0;
 	const char *prefix;
 	int ret;
@@ -438,14 +455,7 @@ static int link_location(const struct btf *vbtf, int link_fd,
 		pinfo = &info;
 	}
 
-	if (vbtf && pinfo->attach_btf_id &&
-	    pinfo->attach_btf_id < btf__type_cnt(vbtf)) {
-		const struct btf_type *t = btf__type_by_id(vbtf,
-							   pinfo->attach_btf_id);
-
-		if (t)
-			attach_name = btf__name_by_offset(vbtf, t->name_off);
-	}
+	attach_name = kernel_attach_name(vbtf, pinfo);
 
 	prefix = loc_prefix(pinfo->type, attach_type);
 	if (!prefix)

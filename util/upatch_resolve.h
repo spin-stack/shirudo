@@ -39,7 +39,7 @@ int upatch_first_prog_id(const char *name, __u32 *out);
 
 /*
  * vbtf may be NULL; the location then degrades to the bare prefix. On
- * failure out is empty.
+ * failure out is empty. A target outside the kernel's BTF degrades it too.
  */
 int upatch_resolve_location(const struct btf *vbtf, const char *name,
 			    char *out, size_t cap);

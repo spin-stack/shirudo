@@ -31,7 +31,9 @@ the test ``upatch list`` and ``status`` take for loaded:
 - ``Location`` and ``Program ID``: the attach point of its first link in
   ``SEC()`` form, for example ``fentry/do_nanosleep``, and its program's
   ID, ``?`` when they cannot be read, or ``none`` for a upatch of
-  serializers and maps alone, which attaches no program. A ``uprobe`` or
+  serializers and maps alone, which attaches no program. An ``fentry``,
+  ``fexit`` or ``fmod_ret`` program at a function outside the kernel's own
+  BTF, such as a module's, is named by its kind alone. A ``uprobe`` or
   ``uretprobe`` is named by its signed path and file offset,
   ``uprobe/<path>+0x<offset>``. A config upatch, which attaches no program
   either, has the slot it fills for its location,
