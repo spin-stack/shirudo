@@ -23,6 +23,7 @@
 #include <shirudo/string.h>
 #include <shirudo/upatch.h>
 
+#include "kernel_btf.h"
 #include "malloc.h"
 #include "paths.h"
 #include "hex.h"
@@ -32,9 +33,6 @@
 #include "tcx.h"
 #include "timefmt.h"
 #include "xdp.h"
-
-/* The kernel's MODULE_NAME_LEN: a module's BTF object takes its name. */
-#define BTF_OBJ_NAME_MAX		56
 
 #ifndef NFPROTO_IPV6
 #define NFPROTO_IPV6			10
@@ -324,47 +322,21 @@ static int prog_info_by_id(__u32 prog_id, struct bpf_prog_info *info)
 	return ret;
 }
 
-/*
- * 1 for the kernel's own BTF object, 0 for a module's, -EXDEV for one of
- * neither, such as a program's.
- */
-static int kernel_btf_is_vmlinux(__u32 id)
+/* 0 for a BTF object of the kernel's, -EXDEV for another, such as a program's. */
+static int kernel_btf_check(__u32 id)
 {
 	struct bpf_btf_info info = {};
-	char name[BTF_OBJ_NAME_MAX] = {};
 	__u32 len = sizeof(info);
 	int fd, ret;
 
 	fd = bpf_btf_get_fd_by_id(id);
 	if (fd < 0)
 		return -errno;
-	info.name = ptr_to_u64(name);
-	info.name_len = sizeof(name);
 	ret = bpf_btf_get_info_by_fd(fd, &info, &len);
 	close(fd);
 	if (ret)
 		return ret;
-	if (!info.kernel_btf || !memchr(name, '\0', sizeof(name)))
-		return -EXDEV;
-	return strcmp(name, "vmlinux") == 0;
-}
-
-int kernel_vmlinux_btf(struct btf **vmlinux)
-{
-	__u32 id = 0;
-	int ret;
-
-	while (!bpf_btf_get_next_id(id, &id)) {
-		ret = kernel_btf_is_vmlinux(id);
-		/* A module's, a program's or one freed since its id was read. */
-		if (!ret || ret == -EXDEV || ret == -ENOENT)
-			continue;
-		if (ret < 0)
-			return ret;
-		*vmlinux = btf__load_from_kernel_by_id(id);
-		return *vmlinux ? 0 : -errno;
-	}
-	return -EXDEV;
+	return info.kernel_btf ? 0 : -EXDEV;
 }
 
 /*
@@ -387,14 +359,14 @@ static int btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
 	return strscpy(out, name, cap) < 0 ? -E2BIG : 0;
 }
 
-int upatch_tracing_link_hook(struct btf **vmlinux,
-			     const struct bpf_link_info *link,
+int upatch_tracing_link_hook(const struct bpf_link_info *link,
 			     char *out, size_t cap)
 {
 	bool lsm = link->tracing.attach_type == BPF_LSM_MAC;
 	struct bpf_prog_info prog = {};
+	const struct btf *vmlinux;
 	struct btf *module;
-	bool is_vmlinux;
+	__u32 vmlinux_id;
 	int ret;
 
 	if (link->type != BPF_LINK_TYPE_TRACING)
@@ -406,19 +378,17 @@ int upatch_tracing_link_hook(struct btf **vmlinux,
 	    prog.attach_btf_obj_id != link->tracing.target_obj_id ||
 	    prog.attach_btf_id != link->tracing.target_btf_id)
 		return -EXDEV;
-	ret = kernel_btf_is_vmlinux(prog.attach_btf_obj_id);
-	if (ret < 0)
+	ret = kernel_btf_vmlinux(&vmlinux, &vmlinux_id);
+	if (ret)
 		return ret;
-	is_vmlinux = ret;
-	if (!*vmlinux) {
-		ret = kernel_vmlinux_btf(vmlinux);
-		if (ret)
-			return ret;
-	}
-	if (is_vmlinux)
-		return btf_hook_name(*vmlinux, prog.attach_btf_id, lsm, out, cap);
+	if (prog.attach_btf_obj_id == vmlinux_id)
+		return btf_hook_name(vmlinux, prog.attach_btf_id, lsm, out, cap);
+	ret = kernel_btf_check(prog.attach_btf_obj_id);
+	if (ret)
+		return ret;
+	/* libbpf keeps the pointer in the module's BTF and only reads it. */
 	module = btf__load_from_kernel_by_id_split(prog.attach_btf_obj_id,
-						   *vmlinux);
+						   (struct btf *)vmlinux);
 	if (!module)
 		return -errno;
 	ret = btf_hook_name(module, prog.attach_btf_id, lsm, out, cap);
