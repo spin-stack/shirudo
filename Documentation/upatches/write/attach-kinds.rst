@@ -136,7 +136,9 @@ the program with ``BPF_PROG()`` and the function's parameters. The
 verifier checks the prototype against the kernel's BTF.
 
 The signed loader looks the function up in the target's BTF and loads the
-program with that BTF id as its attach target. shirudo then calls
+program with that BTF id as its attach target. The kernel searches its own
+BTF and then the BTF of each loaded module, so a name that both have gives
+the kernel's function. shirudo then calls
 ``BPF_RAW_TRACEPOINT_OPEN`` with no name, so the kernel attaches at the
 BTF id the program carries. A function that is not in the target's BTF,
 often because the compiler inlined it, fails inside the loader, as
@@ -1076,7 +1078,8 @@ signed metadata:
      - a tracing link with attach type ``BPF_TRACE_FENTRY``,
        ``BPF_TRACE_FEXIT``, ``BPF_MODIFY_RETURN`` or ``BPF_LSM_MAC``, at
        the recorded function or LSM hook as the kernel's own BTF names
-       it; an ``fmod_ret`` entry that records no function, at any
+       it, or at a module's function whose name the kernel's BTF does not
+       have; an ``fmod_ret`` entry that records no function, at any
    * - ``tcx/ingress``, ``tcx/egress``
      - a tcx link on the selected device's ifindex, in the signed
        direction

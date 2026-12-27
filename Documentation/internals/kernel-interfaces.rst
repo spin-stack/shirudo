@@ -375,8 +375,9 @@ A tracing link's function is the one its program's
 link's ``target_obj_id`` and ``target_btf_id``. The object is the
 kernel's BTF or a module's, its data read with
 ``BPF_OBJ_GET_INFO_BY_FD``, never from ``/sys/kernel/btf``, which the
-caller can mount over. An LSM hook's function is ``bpf_lsm_`` and the
-hook.
+caller can mount over. A module's function whose name the kernel's BTF
+has too is a mismatch, because the kernel looks a name up in its own BTF
+first. An LSM hook's function is ``bpf_lsm_`` and the hook.
 
 An unload directive makes the first four calls and no others. The
 unload of a config upatch then empties its slot, with

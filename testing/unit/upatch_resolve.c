@@ -138,6 +138,42 @@ static void only_a_tracing_link_has_a_btf_hook(void)
 	EXPECT_STREQ(hook, "unchanged");
 }
 
+static __u32 add_func(struct btf *btf, const char *name)
+{
+	int proto = btf__add_func_proto(btf, 0);
+	int func = btf__add_func(btf, name, BTF_FUNC_STATIC, proto);
+
+	ASSERT_TRUE(proto > 0 && func > 0);
+	return (__u32)func;
+}
+
+/* The kernel's own lookup of "lookup" ends in its BTF, before a module's. */
+static void a_name_two_functions_have_is_the_kernels(void)
+{
+	struct btf *kernel = btf__new_empty(), *module;
+	__u32 in_kernel, in_module, module_only;
+	char hook[16] = "unchanged";
+
+	ASSERT_TRUE(kernel);
+	in_kernel = add_func(kernel, "lookup");
+	module = btf__new_empty_split(kernel);
+	ASSERT_TRUE(module);
+	in_module = add_func(module, "lookup");
+	module_only = add_func(module, "wg_xmit");
+
+	EXPECT_EQ(upatch_btf_hook_name(module, in_module, false, hook,
+				       sizeof(hook)), -EXDEV);
+	EXPECT_STREQ(hook, "unchanged");
+	EXPECT_EQ(upatch_btf_hook_name(kernel, in_kernel, false, hook,
+				       sizeof(hook)), 0);
+	EXPECT_STREQ(hook, "lookup");
+	EXPECT_EQ(upatch_btf_hook_name(module, module_only, false, hook,
+				       sizeof(hook)), 0);
+	EXPECT_STREQ(hook, "wg_xmit");
+	btf__free(module);
+	btf__free(kernel);
+}
+
 static const struct bpf_insn return_0[] = {
 	{ .code = BPF_ALU64 | BPF_MOV | BPF_K, .dst_reg = BPF_REG_0 },
 	{ .code = BPF_JMP | BPF_EXIT },
@@ -212,12 +248,21 @@ static void a_function_of_the_kernel_is_named(void)
 	close(fd);
 }
 
-/* The first function of the module that takes a program, NULL without one. */
+static bool has_func(const struct btf *btf, const char *name)
+{
+	return btf__find_by_name_kind(btf, name, BTF_KIND_FUNC) > 0;
+}
+
+/*
+ * The first function of the module that takes a program, NULL without one:
+ * with shared of those whose name the kernel has too, else of the others.
+ */
 static const char *module_link(__u32 id, const struct btf *vmlinux,
-			       struct btf **module, int *link_fd,
+			       bool shared, struct btf **module, int *link_fd,
 			       struct bpf_link_info *info)
 {
 	const struct btf_type *t;
+	const char *name;
 	__u32 i;
 
 	*module = btf__load_from_kernel_by_id_split(id, (struct btf *)vmlinux);
@@ -227,9 +272,12 @@ static const char *module_link(__u32 id, const struct btf *vmlinux,
 		t = btf__type_by_id(*module, i);
 		if (!btf_is_func(t))
 			continue;
+		name = btf__name_by_offset(*module, t->name_off);
+		if (has_func(vmlinux, name) != shared)
+			continue;
 		*link_fd = fentry_link(id, i, info);
 		if (*link_fd >= 0)
-			return btf__name_by_offset(*module, t->name_off);
+			return name;
 	}
 	btf__free(*module);
 	return NULL;
@@ -249,26 +297,54 @@ static bool is_module(__u32 id, __u32 vmlinux_id)
 	return !ret && info.kernel_btf && id != vmlinux_id;
 }
 
-static void a_function_of_a_module_is_named(void)
+/* module_link() in the first module that has such a function. */
+static const char *any_module_link(bool shared, struct btf **module,
+				   int *link_fd, struct bpf_link_info *info)
 {
-	struct bpf_link_info info = {};
 	const struct btf *vmlinux;
 	__u32 id = 0, vmlinux_id;
 	const char *name = NULL;
-	struct btf *module;
-	char hook[256];
-	int fd = -1;
 
 	vmlinux = kernel_btf_or_skip(&vmlinux_id);
 	while (!name && !bpf_btf_get_next_id(id, &id)) {
 		if (is_module(id, vmlinux_id))
-			name = module_link(id, vmlinux, &module, &fd, &info);
+			name = module_link(id, vmlinux, shared, module, link_fd,
+					   info);
 	}
+	if (name)
+		EXPECT_UEQ(info->tracing.target_obj_id, id);
+	return name;
+}
+
+static void a_function_of_a_module_is_named(void)
+{
+	struct bpf_link_info info = {};
+	struct btf *module;
+	const char *name;
+	char hook[256];
+	int fd = -1;
+
+	name = any_module_link(false, &module, &fd, &info);
 	if (!name)
 		unit_skip("no module here has a function to attach to");
-	EXPECT_UEQ(info.tracing.target_obj_id, id);
 	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), 0);
 	EXPECT_STREQ(hook, name);
+	close(fd);
+	btf__free(module);
+}
+
+static void a_modules_function_does_not_pass_for_the_kernels(void)
+{
+	struct bpf_link_info info = {};
+	struct btf *module;
+	const char *name;
+	char hook[256];
+	int fd = -1;
+
+	name = any_module_link(true, &module, &fd, &info);
+	if (!name)
+		unit_skip("no module here shares a function's name with the kernel");
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), -EXDEV);
 	close(fd);
 	btf__free(module);
 }
@@ -341,8 +417,10 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_kprobe_link_adds_what_it_counts_itself),
 	UNIT_CASE(a_tracing_link_names_the_kind_of_its_program),
 	UNIT_CASE(only_a_tracing_link_has_a_btf_hook),
+	UNIT_CASE(a_name_two_functions_have_is_the_kernels),
 	UNIT_CASE(a_function_of_the_kernel_is_named),
 	UNIT_CASE(a_function_of_a_module_is_named),
+	UNIT_CASE(a_modules_function_does_not_pass_for_the_kernels),
 	UNIT_CASE(a_function_of_a_program_has_no_hook),
 	{}
 };

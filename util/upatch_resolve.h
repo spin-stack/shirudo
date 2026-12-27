@@ -64,12 +64,20 @@ struct upatch_link_misses {
 const char *upatch_tracing_link_kind(const struct bpf_link_info *info);
 
 /*
- * The name the program behind a tracing link hooks in the kernel's BTF,
- * vmlinux's or a module's, into out: the function of an fentry, fexit or
- * fmod_ret program, the LSM hook of an lsm one without the bpf_lsm_ of
- * its function. -EXDEV for a link of another type, or of a program
- * attached to anything but the kernel's BTF, as to another program;
- * -E2BIG when the name does not fit.
+ * The hook at the function type_id of btf, the kernel's BTF or a module's
+ * split on it, into out: the function's name, for an LSM hook without its
+ * bpf_lsm_. -EXDEV for a type that is no function, or a function its name
+ * does not find: the kernel looks a name up in its own BTF first, so a
+ * module's function that shares one with the kernel's is not the hook of
+ * that name. -E2BIG when the name does not fit.
+ */
+int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
+			 char *out, size_t cap);
+
+/*
+ * upatch_btf_hook_name() of the program behind a tracing link. Also
+ * -EXDEV for a link of another type, or of a program attached to anything
+ * but the kernel's BTF or a module's, as to another program.
  */
 int upatch_tracing_link_hook(const struct bpf_link_info *link,
 			     char *out, size_t cap);

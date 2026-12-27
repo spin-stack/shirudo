@@ -339,11 +339,7 @@ static int kernel_btf_check(__u32 id)
 	return info.kernel_btf ? 0 : -EXDEV;
 }
 
-/*
- * The name of the function type_id gives in btf: an LSM hook takes the
- * name of its hook, without the bpf_lsm_ of its function.
- */
-static int btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
+int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
 			 char *out, size_t cap)
 {
 	const struct btf_type *t = btf__type_by_id(btf, type_id);
@@ -352,9 +348,12 @@ static int btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
 	if (!t || !btf_is_func(t))
 		return -EXDEV;
 	name = btf__name_by_offset(btf, t->name_off);
-	if (name && lsm && !str_skip_prefix(&name, "bpf_lsm_"))
+	if (!name ||
+	    (__u32)btf__find_by_name_kind(btf, name, BTF_KIND_FUNC) != type_id)
 		return -EXDEV;
-	if (!name || !*name)
+	if (lsm && !str_skip_prefix(&name, "bpf_lsm_"))
+		return -EXDEV;
+	if (!*name)
 		return -EXDEV;
 	return strscpy(out, name, cap) < 0 ? -E2BIG : 0;
 }
@@ -382,7 +381,8 @@ int upatch_tracing_link_hook(const struct bpf_link_info *link,
 	if (ret)
 		return ret;
 	if (prog.attach_btf_obj_id == vmlinux_id)
-		return btf_hook_name(vmlinux, prog.attach_btf_id, lsm, out, cap);
+		return upatch_btf_hook_name(vmlinux, prog.attach_btf_id, lsm,
+					    out, cap);
 	ret = kernel_btf_check(prog.attach_btf_obj_id);
 	if (ret)
 		return ret;
@@ -391,7 +391,7 @@ int upatch_tracing_link_hook(const struct bpf_link_info *link,
 						   (struct btf *)vmlinux);
 	if (!module)
 		return -errno;
-	ret = btf_hook_name(module, prog.attach_btf_id, lsm, out, cap);
+	ret = upatch_btf_hook_name(module, prog.attach_btf_id, lsm, out, cap);
 	btf__free(module);
 	return ret;
 }
