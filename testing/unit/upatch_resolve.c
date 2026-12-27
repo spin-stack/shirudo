@@ -2,7 +2,11 @@
 /* Copyright (c) 2026 Authors of shirudo */
 
 #include <errno.h>
+#include <limits.h>
 #include <linux/bpf.h>
+#include <sched.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <bpf/bpf.h>
@@ -11,6 +15,7 @@
 #include <shirudo/misc.h>
 
 #include "kernel_btf.h"
+#include "paths.h"
 #include "unit.h"
 #include "upatch_resolve.h"
 
@@ -410,6 +415,68 @@ static void a_function_of_a_program_has_no_hook(void)
 	close(target_fd);
 }
 
+/* A bpffs only this case sees, where shirudo pins its upatches. */
+static void private_bpffs(void)
+{
+	if (unshare(CLONE_NEWNS))
+		unit_skip("cannot make a mount namespace");
+	ASSERT_EQ(mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL), 0);
+	ASSERT_EQ(mount("tmpfs", "/run", "tmpfs", 0, NULL), 0);
+	ASSERT_EQ(mkdir(RUN_DIR, 0700), 0);
+	ASSERT_EQ(mkdir(BPFFS_DIR, 0700), 0);
+	ASSERT_EQ(mount("bpf", BPFFS_DIR, "bpf", 0, NULL), 0);
+	ASSERT_EQ(mkdir(BPFFS_UPATCHES_DIR, 0700), 0);
+}
+
+static void pin_upatch(const char *name, int link_fd)
+{
+	char path[PATH_MAX];
+
+	ASSERT_EQ(upatch_pin_path(path, sizeof(path), name, NULL), 0);
+	ASSERT_EQ(mkdir(path, 0700), 0);
+	ASSERT_EQ(upatch_pin_path(path, sizeof(path), name, "link", NULL), 0);
+	ASSERT_EQ(bpf_obj_pin(link_fd, path), 0);
+}
+
+/* The function of the program attached to has the type ID of the kernel's. */
+static void only_a_function_of_the_kernel_is_a_location(void)
+{
+	int func, on_kernel, target, prog, on_program;
+	char location[UPATCH_LOCATION_MAX];
+	struct bpf_link_info info = {};
+	const struct btf *vmlinux;
+	__u32 id;
+
+	vmlinux = kernel_btf_or_skip(&id);
+	func = btf__find_by_name_kind(vmlinux, "bpf_fentry_test1",
+				      BTF_KIND_FUNC);
+	if (func < 0)
+		unit_skip("the kernel has no bpf_fentry_test1()");
+	on_kernel = fentry_link(id, (__u32)func, &info);
+	if (on_kernel < 0)
+		unit_skip("the kernel attaches no fentry program");
+	target = described_prog((__u32)func);
+	ASSERT_TRUE(target >= 0);
+	prog = fentry_load(target, (__u32)func);
+	ASSERT_TRUE(prog >= 0);
+	on_program = bpf_link_create(prog, 0, BPF_TRACE_FENTRY, NULL);
+	ASSERT_TRUE(on_program >= 0);
+	private_bpffs();
+	pin_upatch("on-kernel", on_kernel);
+	pin_upatch("on-program", on_program);
+
+	EXPECT_EQ(upatch_resolve_location(vmlinux, "on-kernel", location,
+					  sizeof(location)), 0);
+	EXPECT_STREQ(location, "fentry/bpf_fentry_test1");
+	EXPECT_EQ(upatch_resolve_location(vmlinux, "on-program", location,
+					  sizeof(location)), 0);
+	EXPECT_STREQ(location, "fentry");
+	close(on_program);
+	close(prog);
+	close(target);
+	close(on_kernel);
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(links_of_an_absent_upatch_are_not_read),
 	UNIT_CASE(the_kinds_the_kernel_counts_skipped_runs_of_count),
@@ -422,6 +489,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_function_of_a_module_is_named),
 	UNIT_CASE(a_modules_function_does_not_pass_for_the_kernels),
 	UNIT_CASE(a_function_of_a_program_has_no_hook),
+	UNIT_CASE(only_a_function_of_the_kernel_is_a_location),
 	{}
 };
 
