@@ -3,9 +3,14 @@
 
 #include <errno.h>
 #include <linux/bpf.h>
+#include <unistd.h>
+
+#include <bpf/bpf.h>
+#include <bpf/btf.h>
 
 #include <shirudo/misc.h>
 
+#include "kernel_btf.h"
 #include "unit.h"
 #include "upatch_resolve.h"
 
@@ -121,20 +126,212 @@ static void a_tracing_link_names_the_kind_of_its_program(void)
 	EXPECT_TRUE(!upatch_tracing_link_kind(&info));
 }
 
-/* Refused before the kernel is asked, and with no BTF read. */
+/* Refused before the kernel is asked. */
 static void only_a_tracing_link_has_a_btf_hook(void)
 {
 	struct bpf_link_info info = perf_link(BPF_PERF_EVENT_KPROBE);
 	char hook[16] = "unchanged";
-	struct btf *vmlinux = NULL;
 
-	EXPECT_EQ(upatch_tracing_link_hook(&vmlinux, &info, hook, sizeof(hook)),
-		  -EXDEV);
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), -EXDEV);
 	info = (struct bpf_link_info){ .type = BPF_LINK_TYPE_RAW_TRACEPOINT };
-	EXPECT_EQ(upatch_tracing_link_hook(&vmlinux, &info, hook, sizeof(hook)),
-		  -EXDEV);
-	EXPECT_TRUE(!vmlinux);
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), -EXDEV);
 	EXPECT_STREQ(hook, "unchanged");
+}
+
+static const struct bpf_insn return_0[] = {
+	{ .code = BPF_ALU64 | BPF_MOV | BPF_K, .dst_reg = BPF_REG_0 },
+	{ .code = BPF_JMP | BPF_EXIT },
+};
+
+static const struct btf *kernel_btf_or_skip(__u32 *id)
+{
+	const struct btf *btf;
+
+	if (kernel_btf_vmlinux(&btf, id))
+		unit_skip("needs root to read the kernel's BTF");
+	return btf;
+}
+
+/* target_fd is a BTF object of the kernel's or a program. */
+static int fentry_load(int target_fd, __u32 func_id)
+{
+	LIBBPF_OPTS(bpf_prog_load_opts, opts,
+		    .expected_attach_type = BPF_TRACE_FENTRY,
+		    .attach_btf_obj_fd = (__u32)target_fd,
+		    .attach_btf_id = func_id);
+
+	return bpf_prog_load(BPF_PROG_TYPE_TRACING, "unit_fentry", "GPL",
+			     return_0, ARRAY_SIZE(return_0), &opts);
+}
+
+/* Attaches to func_id of the BTF object, and reads back the link. */
+static int fentry_link(__u32 btf_id, __u32 func_id, struct bpf_link_info *info)
+{
+	__u32 len = sizeof(*info);
+	int btf_fd, prog_fd, link_fd;
+
+	btf_fd = bpf_btf_get_fd_by_id(btf_id);
+	if (btf_fd < 0)
+		return -1;
+	prog_fd = fentry_load(btf_fd, func_id);
+	close(btf_fd);
+	if (prog_fd < 0)
+		return -1;
+	link_fd = bpf_link_create(prog_fd, 0, BPF_TRACE_FENTRY, NULL);
+	close(prog_fd);
+	if (link_fd < 0)
+		return -1;
+	ASSERT_EQ(bpf_link_get_info_by_fd(link_fd, info, &len), 0);
+	return link_fd;
+}
+
+static void a_function_of_the_kernel_is_named(void)
+{
+	struct bpf_link_info info = {};
+	const struct btf *btf;
+	char hook[32];
+	__u32 id = 0;
+	int func, fd;
+
+	btf = kernel_btf_or_skip(&id);
+	func = btf__find_by_name_kind(btf, "bpf_fentry_test1", BTF_KIND_FUNC);
+	if (func < 0)
+		unit_skip("the kernel has no bpf_fentry_test1()");
+	fd = fentry_link(id, (__u32)func, &info);
+	if (fd < 0)
+		unit_skip("the kernel attaches no fentry program");
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), 0);
+	EXPECT_STREQ(hook, "bpf_fentry_test1");
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, 4), -E2BIG);
+	/* A link that names another target than its program does. */
+	info.tracing.target_btf_id++;
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), -EXDEV);
+	info.tracing.target_btf_id--;
+	info.tracing.target_obj_id++;
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), -EXDEV);
+	close(fd);
+}
+
+/* The first function of the module that takes a program, NULL without one. */
+static const char *module_link(__u32 id, const struct btf *vmlinux,
+			       struct btf **module, int *link_fd,
+			       struct bpf_link_info *info)
+{
+	const struct btf_type *t;
+	__u32 i;
+
+	*module = btf__load_from_kernel_by_id_split(id, (struct btf *)vmlinux);
+	if (!*module)
+		return NULL;
+	for (i = btf__type_cnt(vmlinux); i < btf__type_cnt(*module); i++) {
+		t = btf__type_by_id(*module, i);
+		if (!btf_is_func(t))
+			continue;
+		*link_fd = fentry_link(id, i, info);
+		if (*link_fd >= 0)
+			return btf__name_by_offset(*module, t->name_off);
+	}
+	btf__free(*module);
+	return NULL;
+}
+
+static bool is_module(__u32 id, __u32 vmlinux_id)
+{
+	struct bpf_btf_info info = {};
+	__u32 len = sizeof(info);
+	int fd, ret;
+
+	fd = bpf_btf_get_fd_by_id(id);
+	if (fd < 0)
+		return false;
+	ret = bpf_btf_get_info_by_fd(fd, &info, &len);
+	close(fd);
+	return !ret && info.kernel_btf && id != vmlinux_id;
+}
+
+static void a_function_of_a_module_is_named(void)
+{
+	struct bpf_link_info info = {};
+	const struct btf *vmlinux;
+	__u32 id = 0, vmlinux_id;
+	const char *name = NULL;
+	struct btf *module;
+	char hook[256];
+	int fd = -1;
+
+	vmlinux = kernel_btf_or_skip(&vmlinux_id);
+	while (!name && !bpf_btf_get_next_id(id, &id)) {
+		if (is_module(id, vmlinux_id))
+			name = module_link(id, vmlinux, &module, &fd, &info);
+	}
+	if (!name)
+		unit_skip("no module here has a function to attach to");
+	EXPECT_UEQ(info.tracing.target_obj_id, id);
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), 0);
+	EXPECT_STREQ(hook, name);
+	close(fd);
+	btf__free(module);
+}
+
+/* A program with a BTF object of its own, where func_id is its function. */
+static int described_prog(__u32 func_id)
+{
+	LIBBPF_OPTS(bpf_prog_load_opts, opts,
+		    .func_info_rec_size = sizeof(struct bpf_func_info),
+		    .func_info_cnt = 1);
+	struct bpf_func_info func_info = { .type_id = func_id };
+	struct btf *btf = btf__new_empty();
+	int proto, fd;
+
+	ASSERT_TRUE(btf);
+	ASSERT_EQ(btf__add_int(btf, "int", 4, BTF_INT_SIGNED), 1);
+	while (btf__type_cnt(btf) < func_id - 1)
+		ASSERT_TRUE(btf__add_ptr(btf, 1) > 0);
+	proto = btf__add_func_proto(btf, 1);
+	ASSERT_EQ(btf__add_func(btf, "unit_target", BTF_FUNC_GLOBAL, proto),
+		  func_id);
+	if (btf__load_into_kernel(btf))
+		unit_skip("the kernel takes no BTF");
+	opts.prog_btf_fd = (__u32)btf__fd(btf);
+	opts.func_info = &func_info;
+	fd = bpf_prog_load(BPF_PROG_TYPE_SOCKET_FILTER, "unit_target", "GPL",
+			   return_0, ARRAY_SIZE(return_0), &opts);
+	btf__free(btf);
+	return fd;
+}
+
+/*
+ * The kernel reports the BTF of the program an fentry program is loaded
+ * for until it is attached, so the link is made up: its IDs agree with
+ * the program's, and its function's ID is one of the kernel's own.
+ */
+static void a_function_of_a_program_has_no_hook(void)
+{
+	struct bpf_link_info info = tracing_link(BPF_TRACE_FENTRY);
+	struct bpf_prog_info prog = {};
+	__u32 len = sizeof(prog);
+	char hook[32] = "unchanged";
+	int target_fd, fd, func;
+
+	func = btf__find_by_name_kind(kernel_btf_or_skip(NULL),
+				      "bpf_fentry_test1", BTF_KIND_FUNC);
+	if (func < 0)
+		unit_skip("the kernel has no bpf_fentry_test1()");
+	target_fd = described_prog((__u32)func);
+	if (target_fd < 0)
+		unit_skip("the kernel takes no program");
+	fd = fentry_load(target_fd, (__u32)func);
+	if (fd < 0)
+		unit_skip("the kernel takes no fentry program");
+	ASSERT_EQ(bpf_prog_get_info_by_fd(fd, &prog, &len), 0);
+	ASSERT_TRUE(prog.attach_btf_obj_id);
+	info.prog_id = prog.id;
+	info.tracing.target_obj_id = prog.attach_btf_obj_id;
+	info.tracing.target_btf_id = prog.attach_btf_id;
+	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), -EXDEV);
+	EXPECT_STREQ(hook, "unchanged");
+	close(fd);
+	close(target_fd);
 }
 
 static const struct unit_case cases[] = {
@@ -144,6 +341,9 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_kprobe_link_adds_what_it_counts_itself),
 	UNIT_CASE(a_tracing_link_names_the_kind_of_its_program),
 	UNIT_CASE(only_a_tracing_link_has_a_btf_hook),
+	UNIT_CASE(a_function_of_the_kernel_is_named),
+	UNIT_CASE(a_function_of_a_module_is_named),
+	UNIT_CASE(a_function_of_a_program_has_no_hook),
 	{}
 };
 

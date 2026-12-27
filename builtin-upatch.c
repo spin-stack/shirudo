@@ -1586,8 +1586,7 @@ static __u32 tracing_attach_type(__u32 kind)
  * the attach type alone.
  */
 static int tracing_link_matches(const struct bpf_link_info *info,
-				const struct prog_spec *spec,
-				struct btf **vmlinux)
+				const struct prog_spec *spec)
 {
 	char hook[UPATCH_ATTACH_TARGET_MAX];
 	int ret;
@@ -1597,7 +1596,7 @@ static int tracing_link_matches(const struct bpf_link_info *info,
 		return -EXDEV;
 	if (!spec->target[0])
 		return 0;
-	ret = upatch_tracing_link_hook(vmlinux, info, hook, sizeof(hook));
+	ret = upatch_tracing_link_hook(info, hook, sizeof(hook));
 	if (ret == -E2BIG)
 		return -EXDEV;
 	if (ret)
@@ -1616,8 +1615,7 @@ static int tracing_link_matches(const struct bpf_link_info *info,
  * kernel reports about the link is compared with the spec before the
  * link is pinned; -EXDEV when they differ. A uprobe's file name is not:
  * the descriptor it was opened through fixes the inode, and the name the
- * kernel reports can differ from the signed path by a symlink. vmlinux
- * is the cache upatch_tracing_link_hook() takes, NULL for a device kind.
+ * kernel reports can differ from the signed path by a symlink.
  */
 struct usdt_link_sites {
 	__u64	*offsets;
@@ -1669,7 +1667,7 @@ static int usdt_link_matches(int link_fd, const struct prog_spec *spec)
 }
 
 static int link_matches_spec(int link_fd, const struct prog_spec *spec,
-			     __u32 ifindex, struct btf **vmlinux)
+			     __u32 ifindex)
 {
 	char func[UPATCH_ATTACH_TARGET_MAX] = {};
 	struct bpf_link_info info = {};
@@ -1758,7 +1756,7 @@ static int link_matches_spec(int link_fd, const struct prog_spec *spec,
 	case UPATCH_ATTACH_FEXIT:
 	case UPATCH_ATTACH_FMOD_RET:
 	case UPATCH_ATTACH_LSM:
-		return tracing_link_matches(&info, spec, vmlinux);
+		return tracing_link_matches(&info, spec);
 	case UPATCH_ATTACH_TP_BTF:
 		if (info.type != BPF_LINK_TYPE_RAW_TRACEPOINT ||
 		    strcmp(func, spec->target))
@@ -1942,7 +1940,7 @@ static int xdp_attach_one(int prog_fd, const struct prog_spec *spec,
 	}
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
+	ret = link_matches_spec(fd, spec, dev->ifindex);
 	/* Not to be read as xdp_device_verify()'s "the device changed". */
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
@@ -1972,7 +1970,7 @@ static int tcx_attach_one(int prog_fd, const struct prog_spec *spec,
 			     tcx_attach_type(spec->kind), &opts);
 	if (fd < 0)
 		return fd;
-	ret = link_matches_spec(fd, spec, dev->ifindex, NULL);
+	ret = link_matches_spec(fd, spec, dev->ifindex);
 	if (ret == -EXDEV)
 		ret = XDP_ERR_LINK_SCOPE;
 	if (!ret)
@@ -2052,7 +2050,6 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 	bool made_dir = false, made_serializers = false;
 	__u32 i, attach_count = 0, attach_seen = 0;
 	struct xdp_device *devices = NULL;
-	struct btf *vmlinux = NULL;
 	char pin[PATH_MAX + 32];
 	__u32 pinned_links = 0;
 	size_t nr_devices = 0;
@@ -2198,7 +2195,7 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 			goto out;
 		}
 		/* Unpinned, a closed link detaches. */
-		ret = link_matches_spec(link_fd, spec, 0, &vmlinux);
+		ret = link_matches_spec(link_fd, spec, 0);
 		if (ret) {
 			if (kind_is_kprobe_multi(spec->kind))
 				pr_err("upatch: program %u (%s, %u symbols) is not linked at the site the metadata names: %s",
@@ -2269,7 +2266,6 @@ out:
 		if (made_dir)
 			rmdir(dir);
 	}
-	btf__free(vmlinux);
 	xfree(devices, size_mul(nr_devices, sizeof(*devices)));
 	xfree(made, nr_progs * sizeof(*made));
 	return ret;
