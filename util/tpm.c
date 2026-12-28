@@ -6,9 +6,11 @@
  */
 
 #include <errno.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "tpm_internal.h"
 
@@ -137,6 +139,77 @@ int tpm_tcti(char *buf, size_t size)
 }
 
 /*
+ * libtss2 writes with write(2) to a TPM behind a pipe or a socket, as a
+ * software one is. When the other end is gone, that is a SIGPIPE, which
+ * ends the process. Held over the call, it is an error the call returns.
+ */
+struct held_sigpipe {
+	sigset_t	mask;
+	bool		pending;
+};
+
+static void sigpipe_hold(struct held_sigpipe *h)
+{
+	sigset_t set;
+
+	h->pending = !sigpending(&set) && sigismember(&set, SIGPIPE) == 1;
+	sigemptyset(&set);
+	sigaddset(&set, SIGPIPE);
+	pthread_sigmask(SIG_BLOCK, &set, &h->mask);
+}
+
+/* Drop the signal the call raised, and leave one that waited before it. */
+static void sigpipe_release(const struct held_sigpipe *h)
+{
+	const struct timespec now = {};
+	sigset_t set;
+
+	sigemptyset(&set);
+	sigaddset(&set, SIGPIPE);
+	if (!h->pending)
+		sigtimedwait(&set, NULL, &now);
+	pthread_sigmask(SIG_SETMASK, &h->mask, NULL);
+}
+
+static TSS2_RC tcti_initialize(const char *name, TSS2_TCTI_CONTEXT **tcti)
+{
+	struct held_sigpipe h;
+	TSS2_RC ret;
+
+	/* A cmd: TCTI writes nothing yet, and its command inherits the mask. */
+	if (str_has_prefix(name, "cmd:"))
+		return Tss2_TctiLdr_Initialize(name, tcti);
+	sigpipe_hold(&h);
+	ret = Tss2_TctiLdr_Initialize(name, tcti);
+	sigpipe_release(&h);
+	return ret;
+}
+
+static void tcti_finalize(TSS2_TCTI_CONTEXT **tcti)
+{
+	struct held_sigpipe h;
+
+	sigpipe_hold(&h);
+	Tss2_TctiLdr_Finalize(tcti);
+	sigpipe_release(&h);
+}
+
+/* The loader's own transmit, the same for each TCTI it opens. */
+static TSS2_TCTI_TRANSMIT_FCN loader_transmit;
+
+static TSS2_RC tcti_transmit(TSS2_TCTI_CONTEXT *tcti, size_t size,
+			     const __u8 *command)
+{
+	struct held_sigpipe h;
+	TSS2_RC ret;
+
+	sigpipe_hold(&h);
+	ret = loader_transmit(tcti, size, command);
+	sigpipe_release(&h);
+	return ret;
+}
+
+/*
  * The connection every open of this process shares. One of its own would
  * cost another session key and session, and the resource manager's
  * context traffic around them.
@@ -204,7 +277,7 @@ static int open_tpm(struct tpm **out, bool quiet)
 	if (!t)
 		return -ENOMEM;
 	t->session = ESYS_TR_NONE;
-	ret = Tss2_TctiLdr_Initialize(tcti, &t->tcti);
+	ret = tcti_initialize(tcti, &t->tcti);
 	if (ret != TSS2_RC_SUCCESS) {
 		if (!quiet)
 			pr_err("tpm: TctiLdr_Initialize(%s): rc=0x%08x", tcti,
@@ -212,11 +285,13 @@ static int open_tpm(struct tpm **out, bool quiet)
 		xfree(t, sizeof(*t));
 		return -EIO;
 	}
+	loader_transmit = TSS2_TCTI_TRANSMIT(t->tcti);
+	TSS2_TCTI_TRANSMIT(t->tcti) = tcti_transmit;
 	ret = Esys_Initialize(&t->esys, t->tcti, NULL);
 	if (ret != TSS2_RC_SUCCESS) {
 		if (!quiet)
 			pr_err("tpm: Esys_Initialize: rc=0x%08x", (__u32)ret);
-		Tss2_TctiLdr_Finalize(&t->tcti);
+		tcti_finalize(&t->tcti);
 		xfree(t, sizeof(*t));
 		return -EIO;
 	}
@@ -257,7 +332,7 @@ void tpm_close(struct tpm *t)
 		Esys_Finalize(&t->esys);
 	}
 	if (t->tcti)
-		Tss2_TctiLdr_Finalize(&t->tcti);
+		tcti_finalize(&t->tcti);
 	xfree(t, sizeof(*t));
 }
 

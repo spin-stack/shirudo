@@ -1274,6 +1274,8 @@ build/unit/%: testing/unit/%.c testing/unit/unit.c testing/unit/unit.h \
 		$(UNIT_OBJS) $(UNIT_LIB) $(LIBBPF_A) $(DYNAMIC_LIBS)
 
 build/unit/curl: LDFLAGS += -Wl,--wrap=curl_slist_free_all
+build/unit/tpm: LDFLAGS += -Wl,--wrap=Tss2_TctiLdr_Initialize \
+			   -Wl,--wrap=Tss2_TctiLdr_Finalize
 build/unit/bpm_state: LDFLAGS += -Wl,--wrap=state_root_open
 build/unit/bpm_state: testing/unit/bpm_state_test.h
 build/unit/upatch_pins: testing/unit/upatch_pins_test.h

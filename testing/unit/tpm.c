@@ -2,12 +2,16 @@
 /* Copyright (c) 2026 Authors of shirudo */
 
 #include <errno.h>
+#include <signal.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "tpm_internal.h"
 
 #include <shirudo/misc.h>
+#include <shirudo/string.h>
 
 #include "chain.h"
 #include "malloc.h"
@@ -316,6 +320,117 @@ static void tpm_pcr_read_returns_one_pcr(void)
 	EXPECT_EQ(tpm_pcr_read(&t, TPM_PCR_COUNT, value), -EINVAL);
 }
 
+/*
+ * A TPM behind a pipe whose other end is gone, opened by the calls of the
+ * TCTI loader. It writes as the software ones do: as it is opened, but
+ * for a cmd: one, for each command, and as it is closed.
+ */
+static struct {
+	TSS2_TCTI_CONTEXT_COMMON_V2 tcti;
+	int fd;
+	__u32 writes;
+	bool held;
+} gone;
+
+static int blocked(sigset_t *set)
+{
+	return sigprocmask(SIG_BLOCK, NULL, set);
+}
+
+static bool sigpipe_in(int (*get)(sigset_t *))
+{
+	sigset_t set;
+
+	EXPECT_EQ(get(&set), 0);
+	return sigismember(&set, SIGPIPE) == 1;
+}
+
+static void write_to_gone(void)
+{
+	gone.writes++;
+	EXPECT_EQ(write(gone.fd, "", 1), -1);
+	EXPECT_EQ(errno, EPIPE);
+}
+
+static TSS2_RC gone_transmit(TSS2_TCTI_CONTEXT *tcti, size_t size,
+			     const __u8 *command)
+{
+	write_to_gone();
+	return TSS2_TCTI_RC_IO_ERROR;
+}
+
+static TSS2_RC gone_receive(TSS2_TCTI_CONTEXT *tcti, size_t *size,
+			    __u8 *response, __s32 timeout)
+{
+	return TSS2_TCTI_RC_IO_ERROR;
+}
+
+TSS2_RC __wrap_Tss2_TctiLdr_Initialize(const char *name,
+				       TSS2_TCTI_CONTEXT **tcti);
+TSS2_RC __wrap_Tss2_TctiLdr_Initialize(const char *name,
+				       TSS2_TCTI_CONTEXT **tcti)
+{
+	gone.held = sigpipe_in(blocked);
+	if (!str_has_prefix(name, "cmd:"))
+		write_to_gone();
+	*tcti = (TSS2_TCTI_CONTEXT *)&gone.tcti;
+	return TSS2_RC_SUCCESS;
+}
+
+void __wrap_Tss2_TctiLdr_Finalize(TSS2_TCTI_CONTEXT **tcti);
+void __wrap_Tss2_TctiLdr_Finalize(TSS2_TCTI_CONTEXT **tcti)
+{
+	write_to_gone();
+	*tcti = NULL;
+}
+
+static void open_gone(const char *name)
+{
+	struct tpm *t = NULL;
+	int fds[2];
+
+	ASSERT_EQ(pipe(fds), 0);
+	close(fds[0]);
+	memset(&gone, 0, sizeof(gone));
+	gone.fd = fds[1];
+	gone.tcti.v1.version = 2;
+	gone.tcti.v1.transmit = gone_transmit;
+	gone.tcti.v1.receive = gone_receive;
+	ASSERT_EQ(setenv("SHIRUDO_TPM_TCTI", name, 1), 0);
+	EXPECT_EQ(tpm_open(&t), -EIO);
+	EXPECT_TRUE(!t);
+	close(fds[1]);
+}
+
+static void a_tpm_that_is_gone_is_an_io_error(void)
+{
+	open_gone("swtpm:path=/gone");
+	EXPECT_UEQ(gone.writes, 3);
+	EXPECT_TRUE(!sigpipe_in(blocked));
+	EXPECT_TRUE(!sigpipe_in(sigpending));
+}
+
+static void a_sigpipe_that_waited_before_still_waits(void)
+{
+	sigset_t set;
+
+	sigemptyset(&set);
+	sigaddset(&set, SIGPIPE);
+	ASSERT_EQ(sigprocmask(SIG_BLOCK, &set, NULL), 0);
+	ASSERT_EQ(raise(SIGPIPE), 0);
+	open_gone("swtpm:path=/gone");
+	EXPECT_UEQ(gone.writes, 3);
+	EXPECT_TRUE(sigpipe_in(blocked));
+	EXPECT_TRUE(sigpipe_in(sigpending));
+}
+
+static void the_command_of_a_tcti_does_not_inherit_the_mask(void)
+{
+	open_gone("cmd:exec false");
+	EXPECT_TRUE(!gone.held);
+	EXPECT_UEQ(gone.writes, 2);
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(the_chain_pcrs_take_one_command),
 	UNIT_CASE(a_wide_mask_takes_a_command_per_eight_pcrs),
@@ -329,6 +444,9 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_tpm_failure_is_an_io_error),
 	UNIT_CASE(a_bad_mask_sends_no_command),
 	UNIT_CASE(tpm_pcr_read_returns_one_pcr),
+	UNIT_CASE(a_tpm_that_is_gone_is_an_io_error),
+	UNIT_CASE(a_sigpipe_that_waited_before_still_waits),
+	UNIT_CASE(the_command_of_a_tcti_does_not_inherit_the_mask),
 	{}
 };
 
