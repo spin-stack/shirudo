@@ -444,6 +444,23 @@ static ssize_t reply_read(int sock, char *buf, size_t cap)
 	return (ssize_t)got;
 }
 
+/* The JVM's user can close the connection at any time: an error, not a SIGPIPE. */
+static int request_send(int sock, const char *request, size_t len)
+{
+	ssize_t n;
+
+	while (len) {
+		n = send(sock, request, len, MSG_NOSIGNAL);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			return -errno;
+		request += n;
+		len -= (size_t)n;
+	}
+	return 0;
+}
+
 /*
  * A listener takes one request on a connection and closes it after its
  * answer, whose length this returns.
@@ -457,7 +474,7 @@ static ssize_t listener_ask(struct attach *a, const struct jvm *j, int listener_
 	sock = listener_connect(a, j, listener_fd);
 	if (sock < 0)
 		return sock;
-	len = write_complete(sock, request, request_len);
+	len = request_send(sock, request, request_len);
 	if (!len)
 		len = reply_read(sock, buf, cap);
 	close(sock);

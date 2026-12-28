@@ -1285,7 +1285,9 @@ build/unit/image_cache: CFLAGS += -pthread
 # for /proc to show its executable mapping and SIGQUIT disposition.
 JAVA_ATTACH_JVM ?= build/unit-helpers/java-attach-jvm
 build/unit/java_attach: private CFLAGS += -DJAVA_ATTACH_JVM='"$(abspath $(JAVA_ATTACH_JVM))"'
-build/unit/java_attach: testing/helper/java-attach-jvm.h $(JAVA_ATTACH_JVM)
+build/unit/java_attach: testing/helper/java-attach-jvm.h $(JAVA_ATTACH_JVM) \
+			testing/unit/java_attach_test.h
+build/unit/java_attach: LDFLAGS += -Wl,--wrap=getsockopt
 
 build/unit-helpers/java-attach-jvm-host: LDFLAGS += -static
 build/unit-helpers/java-attach-jvm build/unit-helpers/java-attach-jvm-host: \
