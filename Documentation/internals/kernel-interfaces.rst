@@ -333,6 +333,11 @@ numbered as in the signed attach metadata. Every call is
      - ``target_fd`` a perf event of the uprobe PMU, below.
      - Perf event type, the file offset as signed and
        ``ref_ctr_offset`` 0.
+   * - 12, 13: ``kprobe.multi``, ``kretprobe.multi``
+     - ``BPF_TRACE_KPROBE_MULTI``
+     - ``target_fd`` 0, ``syms`` the signed names, ``cnt``, ``flags``
+       ``BPF_F_KPROBE_MULTI_RETURN`` for kind 13.
+     - Function count, the return flag and the functions, below.
    * - 14: ``usdt`` and ``usdt.s``
      - ``BPF_TRACE_UPROBE_MULTI``
      - As for kind 7, with ``cookies`` each site's spec id and
@@ -378,6 +383,20 @@ kernel's BTF or a module's, its data read with
 caller can mount over. A module's function whose name the kernel's BTF
 has too is a mismatch, because the kernel looks a name up in its own BTF
 first. An LSM hook's function is ``bpf_lsm_`` and the hook.
+
+A kprobe multi link's functions are the ones its ``fdinfo`` in procfs
+lists, each with its module when it is a module's. Those that are the
+kernel's must be as many as the signed names that the symbol table has
+as functions of the kernel: with fewer, one of these names is linked at
+a module's function. Neither file needs the right to read kernel
+addresses, which ``kernel.kptr_restrict`` can take away. The link holds
+the modules it is at, and the kernel's own symbols come first in the
+table, so a module that is unloaded meanwhile changes neither.
+
+Both files are from a procfs that the load mounts for itself, with no
+path, by ``fsopen(2)``, ``fsconfig(2)`` and ``fsmount(2)``, because the
+caller can mount another file over ``/proc/kallsyms``. A load reads the
+symbol table once for each kprobe multi link.
 
 An unload directive makes the first four calls and no others. The
 unload of a config upatch then empties its slot, with

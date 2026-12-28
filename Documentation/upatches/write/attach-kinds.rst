@@ -266,6 +266,12 @@ and empty list elements are unsupported. The target creates a
 ``BPF_F_KPROBE_MULTI_RETURN``. Programs receive ``struct pt_regs`` as
 regular kprobes do.
 
+The kernel takes the first function of each name that ftrace can trace,
+its own before a module's. Where ftrace cannot trace the kernel's, the
+link is at a module's function of the same name, and the load refuses it
+with ``attach_scope_mismatch``. A ``kprobe`` on such a name fails to
+attach.
+
 uprobe and uretprobe
 --------------------
 
@@ -1061,7 +1067,8 @@ signed metadata:
      - a perf event link of the kprobe or kretprobe type, with the same
        symbol and offset
    * - ``kprobe.multi``, ``kretprobe.multi``
-     - a kprobe multi link with the same symbol count and direction
+     - a kprobe multi link with the same symbol count and direction, at
+       the kernel's function for each symbol the kernel has
    * - ``uprobe``, ``uretprobe``
      - a perf event link of the uprobe or uretprobe type, with the recorded
        file offset and no reference counter. Not the file name: the

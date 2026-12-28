@@ -23,6 +23,7 @@
 #include <shirudo/string.h>
 #include <shirudo/upatch.h>
 
+#include "kallsyms.h"
 #include "kernel_btf.h"
 #include "malloc.h"
 #include "paths.h"
@@ -394,6 +395,18 @@ int upatch_tracing_link_hook(const struct bpf_link_info *link,
 	ret = upatch_btf_hook_name(module, prog.attach_btf_id, lsm, out, cap);
 	btf__free(module);
 	return ret;
+}
+
+int upatch_kprobe_multi_check(int link_fd, const char *const *syms, __u32 nr)
+{
+	int kernels = kallsyms_count(syms, nr), at_kernels;
+
+	if (kernels < 0)
+		return kernels;
+	at_kernels = kprobe_multi_count(link_fd, nr);
+	if (at_kernels < 0)
+		return at_kernels;
+	return at_kernels == kernels ? 0 : -EXDEV;
 }
 
 /*

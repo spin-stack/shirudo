@@ -880,10 +880,13 @@ mount onto it.
 Root also controls part of the site a load attaches at, since root
 runs ``shirudo upatch load``. A ``cgroup_skb`` program attaches at the
 root of the caller's cgroup namespace, a ``netfilter`` program in the
-caller's network namespace, and a kprobe through the PMU that sysfs
-names. The load compares the link the kernel reports with the signed
-attach metadata before it pins the link, and refuses
-``attach_scope_mismatch``.
+caller's network namespace, a kprobe through the PMU that sysfs names,
+and a kprobe multi program at the function of a module root loaded, where
+ftrace cannot trace the kernel's of the same name. The load compares the
+link the kernel reports with the signed attach metadata before it pins
+the link, and refuses ``attach_scope_mismatch``. It tells the kernel's
+functions from a module's by the kernel's symbol table and the link's
+``fdinfo``, which it reads from a procfs mount that only it has.
 XDP and tcx discovery requires the initial network namespace, classifies
 devices from kernel interfaces and expands the signed device-class mask
 there. It selects one endpoint per veth pair and checks device class,
@@ -908,7 +911,7 @@ around attachment.
    ``PinXattr``, ``BpffsUmount``, ``BpffsUmountAbove``, ``BpffsMount``
 :Tests: ``t6105``, ``t6106``, ``t6107``, ``t6108``, ``t6109``,
    ``t6116``, ``t6119``, ``t6120``, ``t6121``, ``t6138``, ``t6155``,
-   ``t6158``, ``t3111``, ``t3126``
+   ``t6158``, ``t3111``, ``t3126``, ``t3132``
 :Residual: :ref:`R1 <tm-r1>`, :ref:`R2 <tm-r2>`, :ref:`R3 <tm-r3>`,
    :ref:`U17 <tm-u17>`
 

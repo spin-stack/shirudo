@@ -83,6 +83,16 @@ int upatch_tracing_link_hook(const struct bpf_link_info *link,
 			     char *out, size_t cap);
 
 /*
+ * Whether a link the kernel made for a kprobe multi program at these nr
+ * names, sorted as its metadata has them, is at the kernel's function of
+ * each that the kernel has: 0, or -EXDEV. The kernel takes a module's
+ * function of the name where ftrace cannot trace its own, and never its
+ * own for a name it does not have, so the two numbers are the same or one
+ * is a module's.
+ */
+int upatch_kprobe_multi_check(int link_fd, const char *const *syms, __u32 nr);
+
+/*
  * Whether the runs the kernel skips of the program behind this link are
  * reported: kprobe, kretprobe, their multi forms, fentry, fexit, fmod_ret
  * and tp_btf. The kernel skips no lsm, xdp, cgroup_skb or netfilter run,

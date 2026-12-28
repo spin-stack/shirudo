@@ -4,9 +4,11 @@
 #include <errno.h>
 #include <limits.h>
 #include <linux/bpf.h>
+#include <linux/capability.h>
 #include <sched.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <bpf/bpf.h>
@@ -14,6 +16,7 @@
 
 #include <shirudo/misc.h>
 
+#include "kallsyms.h"
 #include "kernel_btf.h"
 #include "paths.h"
 #include "unit.h"
@@ -258,9 +261,18 @@ static bool has_func(const struct btf *btf, const char *name)
 	return btf__find_by_name_kind(btf, name, BTF_KIND_FUNC) > 0;
 }
 
+static bool has_symbol(const char *name)
+{
+	int ret = kallsyms_count(&name, 1);
+
+	ASSERT_TRUE(ret >= 0);
+	return ret;
+}
+
 /*
  * The first function of the module that takes a program, NULL without one:
- * with shared of those whose name the kernel has too, else of the others.
+ * with shared of those whose name the kernel's BTF has too, else of those
+ * whose name the kernel does not have.
  */
 static const char *module_link(__u32 id, const struct btf *vmlinux,
 			       bool shared, struct btf **module, int *link_fd,
@@ -281,8 +293,11 @@ static const char *module_link(__u32 id, const struct btf *vmlinux,
 		if (has_func(vmlinux, name) != shared)
 			continue;
 		*link_fd = fentry_link(id, i, info);
-		if (*link_fd >= 0)
+		if (*link_fd < 0)
+			continue;
+		if (shared || !has_symbol(name))
 			return name;
+		close(*link_fd);
 	}
 	btf__free(*module);
 	return NULL;
@@ -350,6 +365,95 @@ static void a_modules_function_does_not_pass_for_the_kernels(void)
 	if (!name)
 		unit_skip("no module here shares a function's name with the kernel");
 	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), -EXDEV);
+	close(fd);
+	btf__free(module);
+}
+
+static int kprobe_multi_link(const char *const *syms, __u32 nr)
+{
+	LIBBPF_OPTS(bpf_prog_load_opts, load,
+		    .expected_attach_type = BPF_TRACE_KPROBE_MULTI);
+	LIBBPF_OPTS(bpf_link_create_opts, link,
+		    .kprobe_multi.syms = (const char **)syms,
+		    .kprobe_multi.cnt = nr);
+	int prog_fd, link_fd;
+
+	prog_fd = bpf_prog_load(BPF_PROG_TYPE_KPROBE, "unit_multi", "GPL",
+				return_0, ARRAY_SIZE(return_0), &load);
+	if (prog_fd < 0)
+		return -1;
+	link_fd = bpf_link_create(prog_fd, 0, BPF_TRACE_KPROBE_MULTI, &link);
+	close(prog_fd);
+	return link_fd;
+}
+
+static int kprobe_multi_link_or_skip(const char *const *syms, __u32 nr)
+{
+	int fd;
+
+	if (geteuid())
+		unit_skip("needs root to attach a program");
+	fd = kprobe_multi_link(syms, nr);
+	if (fd < 0)
+		unit_skip("the kernel attaches no kprobe multi program");
+	return fd;
+}
+
+static void a_kprobe_multi_link_is_at_the_kernels_functions(void)
+{
+	static const char *const syms[] = { "vfs_read", "vfs_write" };
+	static const char *const one_is_a_modules[] = { "shirudo_unit_no_such_func", "vfs_read" };
+	int fd = kprobe_multi_link_or_skip(syms, ARRAY_SIZE(syms));
+
+	EXPECT_EQ(upatch_kprobe_multi_check(fd, syms, ARRAY_SIZE(syms)), 0);
+	EXPECT_EQ(upatch_kprobe_multi_check(fd, one_is_a_modules,
+					    ARRAY_SIZE(one_is_a_modules)), -EXDEV);
+	EXPECT_EQ(upatch_kprobe_multi_check(fd, syms, 1), -EINVAL);
+	close(fd);
+}
+
+/* As a load with kernel.kptr_restrict at 2 is. */
+static void hide_addresses(int kprobe_multi_fd)
+{
+	struct __user_cap_header_struct header = {
+		.version = _LINUX_CAPABILITY_VERSION_3,
+	};
+	struct __user_cap_data_struct caps[_LINUX_CAPABILITY_U32S_3] = {};
+	struct bpf_link_info info = {};
+	__u32 len = sizeof(info);
+	__u64 addr = 1;
+
+	ASSERT_EQ(syscall(SYS_capget, &header, caps), 0);
+	caps[CAP_TO_INDEX(CAP_SYSLOG)].effective &= ~CAP_TO_MASK(CAP_SYSLOG);
+	ASSERT_EQ(syscall(SYS_capset, &header, caps), 0);
+	info.kprobe_multi.addrs = ptr_to_u64(&addr);
+	info.kprobe_multi.count = 1;
+	ASSERT_EQ(bpf_link_get_info_by_fd(kprobe_multi_fd, &info, &len), 0);
+	if (addr)
+		unit_skip("anyone may read kernel addresses here");
+}
+
+static void a_kprobe_multi_link_at_a_modules_function_is_told_without_addresses(void)
+{
+	static const char *const kernels = "vfs_read";
+	struct bpf_link_info info = {};
+	struct btf *module;
+	const char *name;
+	int fd = -1;
+
+	name = any_module_link(false, &module, &fd, &info);
+	if (!name)
+		unit_skip("no module here has a function to attach to");
+	close(fd);
+	fd = kprobe_multi_link_or_skip(&name, 1);
+	hide_addresses(fd);
+	EXPECT_EQ(upatch_kprobe_multi_check(fd, &name, 1), 0);
+	/* As where the module has the name of a function of the kernel's. */
+	EXPECT_EQ(upatch_kprobe_multi_check(fd, &kernels, 1), -EXDEV);
+	close(fd);
+	fd = kprobe_multi_link(&kernels, 1);
+	ASSERT_TRUE(fd >= 0);
+	EXPECT_EQ(upatch_kprobe_multi_check(fd, &kernels, 1), 0);
 	close(fd);
 	btf__free(module);
 }
@@ -488,6 +592,8 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_function_of_the_kernel_is_named),
 	UNIT_CASE(a_function_of_a_module_is_named),
 	UNIT_CASE(a_modules_function_does_not_pass_for_the_kernels),
+	UNIT_CASE(a_kprobe_multi_link_is_at_the_kernels_functions),
+	UNIT_CASE(a_kprobe_multi_link_at_a_modules_function_is_told_without_addresses),
 	UNIT_CASE(a_function_of_a_program_has_no_hook),
 	UNIT_CASE(only_a_function_of_the_kernel_is_a_location),
 	{}
