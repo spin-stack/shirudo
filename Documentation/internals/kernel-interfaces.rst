@@ -382,7 +382,9 @@ kernel's BTF or a module's, its data read with
 ``BPF_OBJ_GET_INFO_BY_FD``, never from ``/sys/kernel/btf``, which the
 caller can mount over. A module's function whose name the kernel's BTF
 has too is a mismatch, because the kernel looks a name up in its own BTF
-first. An LSM hook's function is ``bpf_lsm_`` and the hook.
+first. So is one whose name only the kernel's symbol table has, since the
+kernel's BTF leaves out some of its functions. An LSM hook's function is
+``bpf_lsm_`` and the hook.
 
 A kprobe multi link's functions are the ones its ``fdinfo`` in procfs
 lists, each with its module when it is a module's. Those that are the
@@ -396,7 +398,8 @@ table, so a module that is unloaded meanwhile changes neither.
 Both files are from a procfs that the load mounts for itself, with no
 path, by ``fsopen(2)``, ``fsconfig(2)`` and ``fsmount(2)``, because the
 caller can mount another file over ``/proc/kallsyms``. A load reads the
-symbol table once for each kprobe multi link.
+symbol table once for each kprobe multi link and for each link at a
+module's function.
 
 An unload directive makes the first four calls and no others. The
 unload of a config upatch then empties its slot, with

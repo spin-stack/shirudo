@@ -159,7 +159,7 @@ static __u32 add_func(struct btf *btf, const char *name)
 static void a_name_two_functions_have_is_the_kernels(void)
 {
 	struct btf *kernel = btf__new_empty(), *module;
-	__u32 in_kernel, in_module, module_only;
+	__u32 in_kernel, in_module;
 	char hook[16] = "unchanged";
 
 	ASSERT_TRUE(kernel);
@@ -167,7 +167,6 @@ static void a_name_two_functions_have_is_the_kernels(void)
 	module = btf__new_empty_split(kernel);
 	ASSERT_TRUE(module);
 	in_module = add_func(module, "lookup");
-	module_only = add_func(module, "wg_xmit");
 
 	EXPECT_EQ(upatch_btf_hook_name(module, in_module, false, hook,
 				       sizeof(hook)), -EXDEV);
@@ -175,9 +174,32 @@ static void a_name_two_functions_have_is_the_kernels(void)
 	EXPECT_EQ(upatch_btf_hook_name(kernel, in_kernel, false, hook,
 				       sizeof(hook)), 0);
 	EXPECT_STREQ(hook, "lookup");
+	btf__free(module);
+	btf__free(kernel);
+}
+
+/* The symbols are the running kernel's, which always has vfs_read(). */
+static void a_function_the_kernels_btf_leaves_out_is_not_a_modules(void)
+{
+	struct btf *kernel = btf__new_empty(), *module;
+	__u32 left_out, module_only;
+	char hook[32] = "unchanged";
+	int ret;
+
+	ASSERT_TRUE(kernel);
+	module = btf__new_empty_split(kernel);
+	ASSERT_TRUE(module);
+	left_out = add_func(module, "vfs_read");
+	module_only = add_func(module, "shirudo_unit_no_such_func");
+
+	ret = upatch_btf_hook_name(module, left_out, false, hook, sizeof(hook));
+	if (ret == -EPERM)
+		unit_skip("needs root to mount a procfs");
+	EXPECT_EQ(ret, -EXDEV);
+	EXPECT_STREQ(hook, "unchanged");
 	EXPECT_EQ(upatch_btf_hook_name(module, module_only, false, hook,
 				       sizeof(hook)), 0);
-	EXPECT_STREQ(hook, "wg_xmit");
+	EXPECT_STREQ(hook, "shirudo_unit_no_such_func");
 	btf__free(module);
 	btf__free(kernel);
 }
@@ -589,6 +611,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_tracing_link_names_the_kind_of_its_program),
 	UNIT_CASE(only_a_tracing_link_has_a_btf_hook),
 	UNIT_CASE(a_name_two_functions_have_is_the_kernels),
+	UNIT_CASE(a_function_the_kernels_btf_leaves_out_is_not_a_modules),
 	UNIT_CASE(a_function_of_the_kernel_is_named),
 	UNIT_CASE(a_function_of_a_module_is_named),
 	UNIT_CASE(a_modules_function_does_not_pass_for_the_kernels),

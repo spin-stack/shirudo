@@ -69,7 +69,9 @@ const char *upatch_tracing_link_kind(const struct bpf_link_info *info);
  * bpf_lsm_. -EXDEV for a type that is no function, or a function its name
  * does not find: the kernel looks a name up in its own BTF first, so a
  * module's function that shares one with the kernel's is not the hook of
- * that name. -E2BIG when the name does not fit.
+ * that name. Also not where the kernel's BTF leaves out its function of
+ * the name, which only its symbol table tells. -E2BIG when the name does
+ * not fit.
  */
 int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
 			 char *out, size_t cap);
