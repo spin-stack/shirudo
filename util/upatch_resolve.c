@@ -340,11 +340,20 @@ static int kernel_btf_check(__u32 id)
 	return info.kernel_btf ? 0 : -EXDEV;
 }
 
+/* -EXDEV for a function the kernel has, in its BTF or not. */
+static int kernel_lacks_function(const char *name)
+{
+	int ret = kallsyms_count(&name, 1);
+
+	return ret > 0 ? -EXDEV : ret;
+}
+
 int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
 			 char *out, size_t cap)
 {
 	const struct btf_type *t = btf__type_by_id(btf, type_id);
 	const char *name;
+	int ret;
 
 	if (!t || !btf_is_func(t))
 		return -EXDEV;
@@ -352,6 +361,9 @@ int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
 	if (!name ||
 	    (__u32)btf__find_by_name_kind(btf, name, BTF_KIND_FUNC) != type_id)
 		return -EXDEV;
+	ret = btf__base_btf(btf) ? kernel_lacks_function(name) : 0;
+	if (ret)
+		return ret;
 	if (lsm && !str_skip_prefix(&name, "bpf_lsm_"))
 		return -EXDEV;
 	if (!*name)

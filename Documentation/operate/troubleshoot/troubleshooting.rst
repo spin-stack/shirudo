@@ -526,8 +526,9 @@ Causes
    The command ran in a namespace other than the host's initial ones: a
    ``cgroup_skb`` link not at the root cgroup, a ``netfilter`` link in
    another network namespace, a kprobe at another function or offset.
-   Or a ``kprobe.multi`` program names a kernel function the kind cannot
-   attach to, and a loaded module has a function of the same name.
+   Or a ``kprobe.multi``, ``fentry``, ``fexit`` or ``fmod_ret`` program
+   names a kernel function the kind cannot attach to, and a loaded module
+   has a function of the same name.
 
 Action
    Run the load from the host's initial namespaces, not from a container
