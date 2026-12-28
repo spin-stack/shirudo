@@ -607,6 +607,12 @@ unit tests offline with the pinned Rust toolchain.
        ``ENOEXEC``, and adds no pin, no archive and no eventlog line;
        its program loaded with ``bpf()`` is refused as
        ``LoadNotLoader``.
+   * - ``t3132-kprobe-multi-module``
+     - A ``kprobe.multi`` upatch at a kernel function ftrace cannot trace,
+       where ``can_raw`` has one of the name that it can, is refused as
+       ``attach_scope_mismatch`` and leaves no pin, and one at functions
+       ftrace can trace loads, with ``kernel.kptr_restrict`` at 1 and at
+       2. Skipped on a kernel without ``can_raw``, as the one CI boots.
    * - ``t3121-rust-upatches``
      - Functional CI shard 1 builds four Rust fixtures with Rust
        nightly-2026-09-17. The upatch guest checks socket and file denials, the
@@ -1949,14 +1955,15 @@ OCI registry. The macOS workflow checks the Lima template with
 Unit suites and fuzz targets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The unit suites in :src:`testing/unit/` cover 51 of the modules in
+The unit suites in :src:`testing/unit/` cover 52 of the modules in
 :src:`util/`: ``attest``, ``bpm_cleanup``, ``bpm_install``, ``bpm_oci``,
 ``bpm_package``, ``bpm_state``,
 ``bpm_tree``, ``bpm_tree_overlap``, ``bpm_tree_state``, ``certgen``, ``chain``,
 ``chain_history``, ``conditions``, ``config_update``, ``crypto_openssl``,
 ``curl``, ``enroll``, ``eventlog``, ``format``, ``hex``, ``http``,
 ``identity``, ``image_cache``, ``io``,
-``java_agent``, ``java_attach``, ``java_attach_wire``, ``json``, ``kconfig``,
+``java_agent``, ``java_attach``, ``java_attach_wire``, ``json``,
+``kallsyms``, ``kconfig``,
 ``kernel_abi``, ``kernel_btf``,
 ``keepalive``, ``keepalive_quote``, ``kernel_build_id``,
 ``kernel_prereq``, ``kernel_release``, ``keys``, ``log``, ``measured``,
@@ -1975,7 +1982,9 @@ truncation and byte flip of a jar, and the ``Shirudo-Agent-Version`` of
 a jar: read whatever the case of its name, none for a jar that names it
 nowhere or outside the main section, and refused when it is empty,
 continued on a second line or no number from 1 to 2\ :sup:`32` - 1.
-``tree_snapshot`` covers the
+``upatch_link`` covers the check of a kprobe multi link in
+:src:`builtin-upatch.c` against the names and the direction its metadata
+records. ``tree_snapshot`` covers the
 snapshot a sealed segment leaves in
 :src:`tools/shirudo-build/tree-snapshot.c`: the adds no delete took
 back, a delete of some nodes kept with its add, a delete left out once

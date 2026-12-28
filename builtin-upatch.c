@@ -1751,7 +1751,8 @@ static int link_matches_spec(int link_fd, const struct prog_spec *spec,
 		    info.kprobe_multi.count != spec->nr_kprobe_syms ||
 		    !!(info.kprobe_multi.flags & BPF_F_KPROBE_MULTI_RETURN) != ret)
 			return -EXDEV;
-		return 0;
+		return upatch_kprobe_multi_check(link_fd, spec->kprobe_syms,
+						 spec->nr_kprobe_syms);
 	case UPATCH_ATTACH_FENTRY:
 	case UPATCH_ATTACH_FEXIT:
 	case UPATCH_ATTACH_FMOD_RET:
@@ -2197,7 +2198,11 @@ static int attach_and_pin_progs(const struct prog_desc *progs,
 		/* Unpinned, a closed link detaches. */
 		ret = link_matches_spec(link_fd, spec, 0);
 		if (ret) {
-			if (kind_is_kprobe_multi(spec->kind))
+			if (ret != -EXDEV)
+				pr_err("upatch: cannot read where program %u (%s) is linked: %s",
+				       i, upatch_attach_kind_name(spec->kind),
+				       strerror(-ret));
+			else if (kind_is_kprobe_multi(spec->kind))
 				pr_err("upatch: program %u (%s, %u symbols) is not linked at the site the metadata names: %s",
 				       i, upatch_attach_kind_name(spec->kind),
 				       spec->nr_kprobe_syms, strerror(-ret));

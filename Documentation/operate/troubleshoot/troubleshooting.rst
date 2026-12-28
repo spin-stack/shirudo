@@ -515,18 +515,28 @@ Action
 
 Meaning
    The kernel created the link, but not at the site the metadata names,
-   so shirudo refused to pin it (``EXDEV``). The journal shows ``attach
-   prog <n> (<kind> <target>): the link is not at the site the metadata
-   names``.
+   so shirudo refused to pin it (``EXDEV``). The journal shows ``upatch:
+   program <n> (<kind> <target>) is not linked at the site the metadata
+   names``. A link whose site cannot be read is refused as well: the
+   journal shows ``upatch: cannot read where program <n> (<kind>) is
+   linked: <error>``, and the category is the error's, such as
+   ``unknown``.
 
 Causes
    The command ran in a namespace other than the host's initial ones: a
    ``cgroup_skb`` link not at the root cgroup, a ``netfilter`` link in
    another network namespace, a kprobe at another function or offset.
+   Or a ``kprobe.multi`` program names a kernel function the kind cannot
+   attach to, and a loaded module has a function of the same name.
 
 Action
    Run the load from the host's initial namespaces, not from a container
-   or from a unit with private namespaces.
+   or from a unit with private namespaces. ``grep -w <function>
+   /proc/kallsyms`` shows whether a module has a function of the name. If
+   one does, ship a upatch at another function. For a link that could not
+   be read, correct the error the line names and load again. The load
+   reads the kernel's symbols and the link's ``fdinfo`` from a procfs
+   mount of its own, which takes ``CAP_SYS_ADMIN``.
 
 ``verifier_rejected``
 ~~~~~~~~~~~~~~~~~~~~~

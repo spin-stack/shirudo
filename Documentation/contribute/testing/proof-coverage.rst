@@ -2643,7 +2643,7 @@ a proof covers.
        :src:`util/image_guards.c`, :src:`util/image_keys.c`,
        :src:`util/image_runtime.c`, :src:`util/initrd.c`,
        :src:`util/integrity.c`, :src:`util/java_agent.c`,
-       :src:`util/java_attach.c`,
+       :src:`util/java_attach.c`, :src:`util/kallsyms.c`,
        :src:`util/kernel_btf.c`,
        :src:`util/kernel_prereq.c`, :src:`util/keyring.c`,
        :src:`util/preflight.c`, :src:`util/runtime_entry.c`,

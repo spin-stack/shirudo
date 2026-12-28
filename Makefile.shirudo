@@ -287,6 +287,7 @@ UTIL_SRCS := \
     util/harden.c \
     util/preflight.c \
     util/kernel_abi.c \
+    util/kallsyms.c \
     util/kernel_btf.c \
     util/kernel_prereq.c \
     util/log.c \
@@ -1097,7 +1098,8 @@ testing/helper/test-otel-map: testing/helper/test-otel-map.c util/upatch_maps.o 
                         util/tls_openssl.o util/serializer.o util/seal.o \
                         util/config.o util/image_config.o util/tenant.o \
                         util/upatch_decode.o util/upatch_pins.o \
-                        util/upatch_resolve.o util/kernel_btf.o util/tcx.o \
+                        util/upatch_resolve.o util/kallsyms.o \
+                        util/kernel_btf.o util/tcx.o \
                         util/xdp.o \
                         util/upatch.o util/json.o util/string.o util/log.o \
                         util/paths.o \
@@ -1117,7 +1119,8 @@ testing/helper/test-upatch-prog-metadata: testing/helper/test-upatch-prog-metada
 
 testing/helper/test-upatch-serializer-pages: testing/helper/test-upatch-serializer-pages.c \
                                        util/upatch_maps.o util/upatch_pins.o util/upatch_resolve.o \
-                                       util/kernel_btf.o util/tcx.o util/upatch.o util/xdp.o \
+                                       util/kallsyms.o util/kernel_btf.o \
+                                       util/tcx.o util/upatch.o util/xdp.o \
                                        util/serializer.o util/seal.o \
                                        util/json.o util/string.o \
                                        util/config.o util/image_config.o \
@@ -1259,6 +1262,11 @@ $(UNIT_LIB): $(UTIL_OBJS) $(VERSION_OBJ)
 # object the program is built from.
 build/unit/quote_check: UNIT_OBJS := tools/quote-check/row.o
 build/unit/quote_check: tools/quote-check/row.o
+
+# The link of a load is checked in the builtin, which its suite includes.
+UPATCH_LINK_OBJS := $(filter-out $(call obj,builtin-upatch.o),$(BUILTIN_OBJS))
+build/unit/upatch_link: UNIT_OBJS := $(UPATCH_LINK_OBJS)
+build/unit/upatch_link: builtin-upatch.c $(UPATCH_LINK_OBJS)
 
 # And for the builder's USDT note reader.
 build/unit/usdt: UNIT_OBJS := util/usdt.o
@@ -1470,7 +1478,7 @@ $(FUZZ_OUT)/fuzz-elf: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-serializer: testing/fuzz/fuzz-serializer.c $(FUZZ_BASE) \
                               util/upatch_maps.c util/upatch_pins.c util/upatch.c \
                               util/upatch_resolve.c util/serializer.c $(FUZZ_SEAL) util/io.c util/paths.c \
-                              util/kernel_btf.c util/tcx.c util/xdp.c \
+                              util/kallsyms.c util/kernel_btf.c util/tcx.c util/xdp.c \
                               util/timefmt.c $(LIBBPF_A)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
@@ -1540,7 +1548,8 @@ $(FUZZ_OUT)/fuzz-upatch-info: testing/fuzz/fuzz-upatch-info.c $(FUZZ_BASE) \
                               util/curl.c util/elf_target.c util/eventlog.c \
                               util/help.c util/identity.c util/initrd.c \
                               util/io.c util/jar.c util/java_agent.c util/java_attach.c \
-                              util/java_attach_wire.c util/kernel_abi.c util/kernel_btf.c \
+                              util/java_attach_wire.c util/kallsyms.c \
+                              util/kernel_abi.c util/kernel_btf.c \
                               util/keyring.c util/keys.c util/measured.c \
                               util/nv_writer.c \
                               util/options.c util/paths.c util/report.c \

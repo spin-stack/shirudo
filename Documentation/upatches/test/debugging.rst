@@ -174,8 +174,10 @@ Find the cause
         - ``attach_scope_mismatch``
         - The kernel attached somewhere else than the metadata names,
           because the command ran in another cgroup or network namespace
-          or with a changed sysfs. Load from the host's initial
-          namespaces.
+          or with a changed sysfs, or because it took a module's function
+          for the kernel's of the same name. Load from the host's initial
+          namespaces, and see :doc:`/upatches/write/attach-kinds` for the
+          names.
       * - ``link_create``
         - ``kernel_abi_unsupported``, ``lsm_denied``, ``binary_mismatch``
         - The kernel does not support the attachment, the LSM refused it,
