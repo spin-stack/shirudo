@@ -1320,6 +1320,9 @@ build/unit/%: testing/unit/%.c testing/unit/unit.c testing/unit/unit.h \
 
 build/unit/curl: LDFLAGS += -Wl,--wrap=curl_slist_free_all
 build/unit/bpm_state: LDFLAGS += -Wl,--wrap=state_root_open
+# Private, as the prerequisites are linked with libbpf too.
+build/unit/kernel_btf: private LDFLAGS += -Wl,--wrap=syscall
+build/unit/kernel_btf: testing/unit/kernel_btf_test.h
 build/unit/bpm_state: testing/unit/bpm_state_test.h
 build/unit/upatch_pins: testing/unit/upatch_pins_test.h
 build/unit/upatch build/unit/bpm_install build/unit/bpm_cleanup: testing/unit/config_test.h
