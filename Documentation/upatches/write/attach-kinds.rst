@@ -1089,8 +1089,7 @@ signed metadata:
        ``BPF_TRACE_FEXIT``, ``BPF_MODIFY_RETURN`` or ``BPF_LSM_MAC``, at
        the recorded function or LSM hook as the kernel's own BTF names
        it, or at a module's function whose name the kernel does not have,
-       in its BTF or among its symbols; an ``fmod_ret`` entry that records
-       no function, at any
+       in its BTF or among its symbols
    * - ``tcx/ingress``, ``tcx/egress``
      - a tcx link on the selected device's ifindex, in the signed
        direction
@@ -1098,7 +1097,8 @@ signed metadata:
      - a raw tracepoint link of the recorded tracepoint
    * - ``raw_tracepoint``, an ``fentry``, ``fexit``, ``lsm`` or
        ``tp_btf`` entry that records no name
-     - a tracing or raw tracepoint link
+     - a raw tracepoint link, or a tracing link with attach type
+       ``BPF_TRACE_FENTRY``, ``BPF_TRACE_FEXIT`` or ``BPF_LSM_MAC``
 
 On a mismatch shirudo closes the link, which detaches it, removes the pins
 this load made and fails with ``attach_scope_mismatch`` in phase

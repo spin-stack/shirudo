@@ -1581,10 +1581,6 @@ static __u32 tracing_attach_type(__u32 kind)
 	}
 }
 
-/*
- * An fmod_ret spec may name no function, and its link is then held to
- * the attach type alone.
- */
 static int tracing_link_matches(const struct bpf_link_info *info,
 				const struct prog_spec *spec)
 {
@@ -1594,8 +1590,6 @@ static int tracing_link_matches(const struct bpf_link_info *info,
 	if (info->type != BPF_LINK_TYPE_TRACING ||
 	    info->tracing.attach_type != tracing_attach_type(spec->kind))
 		return -EXDEV;
-	if (!spec->target[0])
-		return 0;
 	ret = upatch_tracing_link_hook(info, hook, sizeof(hook));
 	if (ret == -E2BIG)
 		return -EXDEV;
@@ -1664,6 +1658,27 @@ static int usdt_link_matches(int link_fd, const struct prog_spec *spec)
 	xfree(sites.ref_ctr_offsets, size);
 	xfree(sites.cookies, size);
 	return ret;
+}
+
+/*
+ * The link of an entry that records no name, which a tp_btf, fentry, fexit
+ * or lsm program signed by an earlier shirudo has. The entry of every other
+ * program names its site.
+ */
+static int unnamed_link_matches(const struct bpf_link_info *info)
+{
+	if (info->type == BPF_LINK_TYPE_RAW_TRACEPOINT)
+		return 0;
+	if (info->type != BPF_LINK_TYPE_TRACING)
+		return -EXDEV;
+	switch (info->tracing.attach_type) {
+	case BPF_TRACE_FENTRY:
+	case BPF_TRACE_FEXIT:
+	case BPF_LSM_MAC:
+		return 0;
+	default:
+		return -EXDEV;
+	}
 }
 
 static int link_matches_spec(int link_fd, const struct prog_spec *spec,
@@ -1764,10 +1779,7 @@ static int link_matches_spec(int link_fd, const struct prog_spec *spec,
 			return -EXDEV;
 		return 0;
 	default:
-		if (info.type != BPF_LINK_TYPE_RAW_TRACEPOINT &&
-		    info.type != BPF_LINK_TYPE_TRACING)
-			return -EXDEV;
-		return 0;
+		return unnamed_link_matches(&info);
 	}
 }
 

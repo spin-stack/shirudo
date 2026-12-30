@@ -289,7 +289,8 @@ numbered as in the signed attach metadata. Every call is
    * - 0, any other program
      - None: ``BPF_RAW_TRACEPOINT_OPEN``
      - ``raw_tracepoint.name`` 0, ``prog_fd``.
-     - A raw tracepoint or tracing link.
+     - A raw tracepoint link, or a tracing link of ``BPF_TRACE_FENTRY``,
+       ``BPF_TRACE_FEXIT`` or ``BPF_LSM_MAC``.
    * - 1, 2: kprobe, kretprobe
      - ``BPF_PERF_EVENT``
      - ``target_fd`` a perf event of the kprobe PMU, below.
@@ -303,7 +304,7 @@ numbered as in the signed attach metadata. Every call is
      - ``BPF_MODIFY_RETURN``
      - ``target_fd`` 0.
      - A tracing link of ``BPF_MODIFY_RETURN`` at the signed function,
-       below; at any function when the entry names none.
+       below.
    * - 6: netfilter
      - ``BPF_NETFILTER``
      - ``pf`` 10 (``NFPROTO_IPV6``), ``hooknum`` 0

@@ -1984,7 +1984,8 @@ nowhere or outside the main section, and refused when it is empty,
 continued on a second line or no number from 1 to 2\ :sup:`32` - 1.
 ``upatch_link`` covers the check of a kprobe multi link in
 :src:`builtin-upatch.c` against the names and the direction its metadata
-records. ``tree_snapshot`` covers the
+records, and which links an entry that names no function takes.
+``tree_snapshot`` covers the
 snapshot a sealed segment leaves in
 :src:`tools/shirudo-build/tree-snapshot.c`: the adds no delete took
 back, a delete of some nodes kept with its add, a delete left out once

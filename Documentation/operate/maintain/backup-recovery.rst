@@ -287,7 +287,8 @@ Cause: ``init`` restores the archive in name order, config upatches
 after the others, and stops at the first upatch that fails, without
 unloading what it already loaded. The usual cause is a new kernel on
 which the upatch fails with ``verifier_rejected``,
-``attach_target_missing`` or ``kernel_abi_unsupported``. For an XDP
+``attach_target_missing`` or ``kernel_abi_unsupported``. A new shirudo can
+refuse one with ``parser_rejected`` (:ref:`upgrade-fmod-ret`). For an XDP
 upatch, a line ``xdp: the driver of <device> refused the program``
 before it names that device: a NIC added since the load, or a setting
 that survived the reboot, in the NIC's firmware or the hypervisor, such

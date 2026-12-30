@@ -215,7 +215,7 @@ struct upatch_decoder_blob {
  * tracepoint of an fentry, fexit, fmod_ret, lsm or tp_btf program in the
  * kernel's BTF by the name recorded here, and the target holds the link
  * to that name. A upatch that records no such name has RAW_TRACEPOINT
- * for these programs, or FMOD_RET with an empty target.
+ * for these programs, except fmod_ret, whose function is always named.
  */
 #define UPATCH_ATTACH_TARGET_MAX	128u
 #define UPATCH_PROG_MAGIC	0x4d475055u	/* "UPGM" le */

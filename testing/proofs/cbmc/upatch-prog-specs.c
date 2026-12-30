@@ -5,8 +5,8 @@
  * The signed attach metadata of a .upatch, for metadata of LEN bytes, each
  * length proofs.list names, with as many programs as it has room for:
  * prog_specs_parse() reads nothing outside it, gives every program a known
- * role and kind with terminated names, every fentry, fexit, lsm and
- * tp_btf program a BTF name and no offset, every uprobe an absolute path and
+ * role and kind with terminated names, every fentry, fexit, fmod_ret, lsm
+ * and tp_btf program a BTF name and no offset, every uprobe an absolute path and
  * rising offsets, every kprobe multi program terminated, strictly rising
  * names in its buffer, every usdt program a spec for each site, every XDP
  * and tcx program known device classes, and frees all it took on refusal,
@@ -121,8 +121,7 @@ static void attach_valid(const struct prog_spec *s)
 		kprobe_multi_valid(s);
 	if (kind_has_btf_target(s->kind)) {
 		__CPROVER_assert(!s->offset, "no offset for a BTF name");
-		__CPROVER_assert(s->target[0] || s->kind == UPATCH_ATTACH_FMOD_RET,
-				 "a BTF name, which fmod_ret alone may lack");
+		__CPROVER_assert(s->target[0], "a BTF name");
 		return;
 	}
 	if (!needs_target(s->kind)) {

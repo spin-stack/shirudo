@@ -108,7 +108,9 @@ static void btf_hooks_refuse_no_name_and_an_offset(void)
 	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
 	one_attach(buf, UPATCH_ATTACH_LSM, "file_open", 8);
 	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
-	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "", 8);
+	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "", 0);
+	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
+	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "vfs_fallocate", 8);
 	EXPECT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), -EINVAL);
 	one_attach(buf, UPATCH_ATTACH_TP_BTF, "", 0);
 	memset(buf + sizeof(struct upatch_prog_metadata) +
@@ -160,12 +162,6 @@ static void earlier_btf_hooks_name_none(void)
 	struct prog_spec *specs = NULL;
 	__u8 buf[ONE_PROG_LEN];
 
-	one_attach(buf, UPATCH_ATTACH_FMOD_RET, "", 0);
-	ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
-	EXPECT_UEQ(specs[0].kind, UPATCH_ATTACH_FMOD_RET);
-	EXPECT_STREQ(specs[0].target, "");
-	prog_specs_free(specs, 1);
-	specs = NULL;
 	one_attach(buf, UPATCH_ATTACH_RAW_TRACEPOINT, "", 0);
 	ASSERT_EQ(prog_specs_parse(buf, sizeof(buf), 0, 1, &specs), 0);
 	EXPECT_STREQ(specs[0].target, "");
