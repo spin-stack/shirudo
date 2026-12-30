@@ -166,7 +166,8 @@ Boot chain
    * - The ``enter-initrd`` phase measured into PCR 11 before init
      - The PCR 11 value is how a verifier tells a binding made in the
        initrd from a later one. systemd measures the phase only for a
-       UKI booted through its stub.
+       UKI booted through its stub or, from systemd 262, with
+       ``systemd.tpm2_measured_os=1`` on the kernel command line.
      - warns: ``tpm: PCR 11 holds no phase measurement``
    * - No unit seals ``.bpf`` or ``.dm-verity`` before
        ``shirudo-initrd.service``, for example systemd's

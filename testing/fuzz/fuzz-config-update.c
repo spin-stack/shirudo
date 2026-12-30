@@ -3,8 +3,9 @@
  * Copyright (c) 2026 Authors of shirudo
  *
  * The config activation history the target keeps in its state: one
- * record as the state file and as an event holds it, and the events file
- * as the replay reads it, line by line.
+ * record as the state file and as an event holds it, with the TPM it was
+ * written on named or not, and the events file as the replay reads it,
+ * line by line.
  */
 
 #include <fcntl.h>

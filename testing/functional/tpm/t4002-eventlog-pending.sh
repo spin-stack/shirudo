@@ -41,6 +41,16 @@ test_expect_success 'adopting the same record again changes nothing' '
 	[ "$(wc -l < "$SHIRUDO_EVENTLOG_PATH")" = 1 ]
 '
 
+# Adoption appends the record to the log and then removes the pending
+# file: a reader between the two finds the record in both.
+test_expect_success 'a reader between the append and the removal sees the record once' '
+	cp "$W/saved" "$SHIRUDO_EVENTLOG_PENDING_PATH" &&
+	./$H boot-init | grep -qx "records=1" &&
+	./$H lines | grep -qx "lines=1" &&
+	./$H adopt | grep -qx "pending=absent" &&
+	[ "$(wc -l < "$SHIRUDO_EVENTLOG_PATH")" = 1 ]
+'
+
 test_expect_success 'a pending record follows the log'"'"'s records of this boot' '
 	./$H init pending initrd 2 | grep -qx "rc=0" &&
 	./$H boot-init | grep -qx "reset_count=2" &&

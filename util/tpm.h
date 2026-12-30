@@ -23,6 +23,12 @@
 struct tpm;
 
 int tpm_tcti(char *buf, size_t size);
+/*
+ * The opens of a process share one connection: an open while another is
+ * held makes the checks of a first one and returns that connection, and
+ * the last tpm_close() ends it. What tpm_nv_set_writer() set stays with
+ * the connection.
+ */
 int tpm_open(struct tpm **out);
 int tpm_open_quiet(struct tpm **out);
 void tpm_close(struct tpm *t);
@@ -31,10 +37,10 @@ void tpm_session_key_name(struct tpm *t, __u8 out[TPM_NAME_LEN]);
 
 int tpm_writer_create(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      __u8 public[TPM_NV_RSA_BYTES]);
+		      __u8 public[TPM_NV_WRITER_BYTES]);
 int tpm_nv_set_writer(struct tpm *t,
 		      const __u8 seed[TPM_DIGEST_LEN],
-		      const __u8 public[TPM_NV_RSA_BYTES]);
+		      const __u8 public[TPM_NV_WRITER_BYTES]);
 
 /*
  * Read the SHA-256 bank of every PCR in mask. A reply holds at most
@@ -96,12 +102,19 @@ int tpm_nvpcr_extend(struct tpm *t, __u32 index,
 /* -ENOENT: not defined; -ENODATA: defined but not written this boot. */
 int tpm_nv_read(struct tpm *t, __u32 index,
 		__u8 out[TPM_DIGEST_LEN]);
+/*
+ * Extend the register under its write policy. The NV writer signs name,
+ * the register's name the caller checked, into the command's cpHash:
+ * the TPM refuses the extension unless index carries that name.
+ */
 int tpm_nv_extend_first(struct tpm *t, __u32 index,
+			const __u8 name[TPM_NAME_LEN],
 			__u32 pcr_mask,
 			const __u8 branch_written[32],
 			const __u8 branch_init[32],
 			const __u8 event[32]);
 int tpm_nv_extend(struct tpm *t, __u32 index,
+		  const __u8 name[TPM_NAME_LEN],
 		  const __u8 branch_written[32],
 		  const __u8 branch_init[32],
 		  const __u8 event[32]);

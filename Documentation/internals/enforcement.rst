@@ -59,7 +59,7 @@ The objects share eight maps, which ``init`` hands from ``bpf2`` to
        root hash, the ``.bpf``
        keyring serial and kind, the serials of the enrolled keys, the
        ``.dm-verity`` keyring and key serials, the NV index, the NV
-       writer's public modulus and seed, and the name of the session
+       writer's public point and seed, and the name of the session
        key used to salt authenticated sessions. Created with
        ``BPF_F_RDONLY_PROG``, so the verifier refuses any BPF program
        that writes it; only ``init``'s one update before the freeze

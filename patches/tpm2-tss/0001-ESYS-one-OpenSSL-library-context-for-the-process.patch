@@ -1,0 +1,143 @@
+From: Manuel de Brito Fontes <aledbf@gmail.com>
+Date: Sun, 29 Nov 2026 16:32:19 -0300
+Subject: [PATCH] ESYS: one OpenSSL library context for the process
+
+The OpenSSL backend makes a library context of its own for every hash,
+HMAC, nonce, RSA encryption and ECDH it computes, so that a TPM2
+provider loaded in the global context is never called back. Each new
+context activates the default provider again, fills its name map from
+the legacy object names and constructs every algorithm it fetches from
+scratch, then frees all of it when the operation ends. A command sent
+through an HMAC session pays that several times.
+
+Make the context once, the first time ESYS needs one, and keep it for
+the life of the process. It is still ESYS's own and holds only the
+default provider, so the global context stays out of it as before. Its
+methods, its name map and its DRBG are built once instead of once per
+operation.
+
+Measured in a one-vCPU nested KVM guest (Xeon 6975P-C), shirudo's init
+in the initrd, which sends 49 commands through HMAC sessions: sampled,
+evp_generic_fetch() was on the stack of nearly all of the 63 ms of user
+CPU spent in its TPM steps. With this change the guest's first SSH
+login came 67.8 ms sooner at the median of 20 boots each, 95% interval
+[56.8, 81.0].
+
+Assisted-by: LLM
+---
+ src/tss2-esys/esys_crypto_ossl.c | 39 ++++++++++++++++++++++----------
+ 1 file changed, 27 insertions(+), 12 deletions(-)
+
+diff --git a/src/tss2-esys/esys_crypto_ossl.c b/src/tss2-esys/esys_crypto_ossl.c
+index b299256..3bfed84 100644
+--- a/src/tss2-esys/esys_crypto_ossl.c
++++ b/src/tss2-esys/esys_crypto_ossl.c
+@@ -78,6 +78,29 @@ typedef struct ESYS_CRYPTO_CONTEXT_BLOB {
+     };
+ } IESYS_CRYPTOSSL_CONTEXT;
+ 
++#if OPENSSL_VERSION_NUMBER >= 0x30000000L
++/* The TPM2 provider may be loaded in the global library context.
++ * As we don't want the TPM to be called for these operations, ESYS
++ * uses a library context of its own with the default provider. It is
++ * made once and kept for the life of the process: a new one for each
++ * operation activates the provider and constructs every algorithm it
++ * fetches again, which cost about a millisecond per TPM command. */
++static CRYPTO_ONCE iesys_cryptossl_libctx_once = CRYPTO_ONCE_STATIC_INIT;
++static OSSL_LIB_CTX *iesys_cryptossl_libctx_shared;
++
++static void
++iesys_cryptossl_libctx_new(void) {
++    iesys_cryptossl_libctx_shared = OSSL_LIB_CTX_new();
++}
++
++static OSSL_LIB_CTX *
++iesys_cryptossl_libctx(void) {
++    if (!CRYPTO_THREAD_run_once(&iesys_cryptossl_libctx_once, iesys_cryptossl_libctx_new))
++        return NULL;
++    return iesys_cryptossl_libctx_shared;
++}
++#endif
++
+ static IESYS_CRYPTOSSL_CONTEXT *
+ iesys_cryptossl_context_new() {
+     IESYS_CRYPTOSSL_CONTEXT *ctx;
+@@ -86,10 +109,7 @@ iesys_cryptossl_context_new() {
+         return NULL;
+ 
+ #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+-    /* The TPM2 provider may be loaded in the global library context.
+-     * As we don't want the TPM to be called for these operations, we have
+-     * to initialize own library context with the default provider. */
+-    if (!(ctx->hash.ossl_libctx = OSSL_LIB_CTX_new())) {
++    if (!(ctx->hash.ossl_libctx = iesys_cryptossl_libctx())) {
+         SAFE_FREE(ctx);
+         return NULL;
+     }
+@@ -105,7 +125,6 @@ iesys_cryptossl_context_free(IESYS_CRYPTOSSL_CONTEXT *ctx) {
+     EVP_MD_CTX_free(ctx->hash.ossl_context);
+ #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+     EVP_MD_free(ctx->hash.ossl_hash_alg);
+-    OSSL_LIB_CTX_free(ctx->hash.ossl_libctx);
+ #endif
+     SAFE_FREE(ctx);
+ }
+@@ -542,7 +561,7 @@ iesys_cryptossl_random2b(TPM2B_NONCE *nonce, size_t num_bytes, void *userdata) {
+     const RAND_METHOD *rand_save = RAND_get_rand_method();
+     RAND_set_rand_method(RAND_OpenSSL());
+ #else
+-    OSSL_LIB_CTX *libctx = OSSL_LIB_CTX_new();
++    OSSL_LIB_CTX *libctx = iesys_cryptossl_libctx();
+     if (!libctx)
+         return TSS2_ESYS_RC_MEMORY;
+ #endif
+@@ -558,7 +577,6 @@ iesys_cryptossl_random2b(TPM2B_NONCE *nonce, size_t num_bytes, void *userdata) {
+     RAND_set_rand_method(rand_save);
+ #else
+     rc = RAND_bytes_ex(libctx, &nonce->buffer[0], nonce->size, 0);
+-    OSSL_LIB_CTX_free(libctx);
+ #endif
+     if (rc != 1)
+         return_error(TSS2_ESYS_RC_GENERAL_FAILURE, "Failure in random number generator.");
+@@ -615,12 +633,11 @@ iesys_cryptossl_pk_encrypt(TPM2B_PUBLIC *pub_tpm_key,
+     if (!(hashAlg = get_ossl_hash_md(pub_tpm_key->publicArea.nameAlg))) {
+         RAND_set_rand_method(rand_save);
+ #else
+-    if (!(libctx = OSSL_LIB_CTX_new()))
++    if (!(libctx = iesys_cryptossl_libctx()))
+         return TSS2_ESYS_RC_MEMORY;
+ 
+     if (!(hashAlg
+           = EVP_MD_fetch(libctx, get_ossl_hash_md(pub_tpm_key->publicArea.nameAlg), NULL))) {
+-        OSSL_LIB_CTX_free(libctx);
+ #endif
+         LOG_ERROR("Unsupported hash algorithm (%" PRIu16 ")", pub_tpm_key->publicArea.nameAlg);
+         return TSS2_ESYS_RC_NOT_IMPLEMENTED;
+@@ -749,7 +766,6 @@ cleanup:
+     OSSL_FREE(params, OSSL_PARAM);
+     OSSL_FREE(build, OSSL_PARAM_BLD);
+     OSSL_FREE(hashAlg, EVP_MD);
+-    OSSL_FREE(libctx, OSSL_LIB_CTX);
+ #endif
+     return r;
+ }
+@@ -887,7 +903,7 @@ iesys_cryptossl_get_ecdh_point(TPM2B_PUBLIC        *key,
+ #if OPENSSL_VERSION_NUMBER < 0x30000000L
+     if ((ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, NULL)) == NULL || EVP_PKEY_keygen_init(ctx) <= 0) {
+ #else
+-    if (!(libctx = OSSL_LIB_CTX_new()))
++    if (!(libctx = iesys_cryptossl_libctx()))
+         goto_error(r, TSS2_ESYS_RC_MEMORY, "Create libctx for ec key generation", cleanup);
+     if ((ctx = EVP_PKEY_CTX_new_from_name(libctx, "EC", NULL)) == NULL
+         || EVP_PKEY_keygen_init(ctx) <= 0) {
+@@ -982,7 +998,6 @@ cleanup:
+ #if OPENSSL_VERSION_NUMBER < 0x30000000L
+     /* Note: free of eph_pub_key already done by free of eph_ec_key */
+ #else
+-    OSSL_FREE(libctx, OSSL_LIB_CTX);
+     OSSL_FREE(eph_priv_key, BN);
+ #endif
+     OSSL_FREE(bn_x, BN);
+-- 
+2.56.1
+

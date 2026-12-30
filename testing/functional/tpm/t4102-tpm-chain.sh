@@ -129,7 +129,7 @@ PHASE_BEFORE=$(evidence_field init.phase_before) || exit 1
 NV_NAME=$(evidence_field init.nv_name) || exit 1
 
 test_expect_success 'prediction reconstructs the certified name from the real writer and binding' '
-	[ "${#WRITER}" = 768 ] &&
+	[ "${#WRITER}" = 192 ] &&
 	"$PREDICT" attest predict --json --cert="$CERT" --writer-public="$WRITER" \
 		--bind-pcr=9="$PCR_BEFORE" --bind-pcr=11="$PHASE_BEFORE" >"$W/predict" &&
 	[ "$(report_field nv_name <"$W/predict")" = "$NV_NAME" ] &&
@@ -170,11 +170,11 @@ import copy, json, struct, sys
 d = json.load(open(sys.argv[1]))
 record = next(r for r in d["eventlog"] if r.get("type") == "init")
 key = bytes.fromhex(record["nv_writer_public"])
-header = struct.pack(">HHIHHHHHIH", 1, 11, 0x40000, 0, 16, 20, 11, 3072, 65537, 384)
+header = struct.pack(">HHIHHHHHHH", 0x23, 11, 0x40472, 0, 0x10, 0x18, 11, 4, 0x10, 48)
 changed = bytearray(key)
 changed[25] ^= 1
 cases = [("swapped", bytes(changed)), ("header", header + key), ("short", key[:-1]),
-         ("even", key[:-1] + bytes([key[-1] & 0xfe])), ("zero", bytes(384)), ("missing", None)]
+         ("parity", key[:-1] + bytes([key[-1] ^ 1])), ("zero", bytes(96)), ("missing", None)]
 for name, public in cases:
     doc = copy.deepcopy(d)
     init = next(r for r in doc["eventlog"] if r.get("type") == "init")
@@ -185,7 +185,7 @@ for name, public in cases:
     json.dump(doc, open(f"{sys.argv[2]}/writer-{name}.json", "w"))
 PY
 	failed=0 &&
-	for kind in swapped header short even zero missing; do
+	for kind in swapped header short parity zero missing; do
 		rc=0
 		"$SHIRUDO_BIN" attest verify --evidence="$W/writer-$kind.json" \
 			--nonce="$NONCE" --ak-name="$AK" --allow-runtime-events \

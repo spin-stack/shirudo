@@ -56,46 +56,13 @@ out:
 	return ret;
 }
 
-static int sign_digest(ESYS_CONTEXT *esys, ESYS_TR writer,
-		       const __u8 digest[32],
-		       __u8 signature[TPM_NV_RSA_BYTES])
-{
-	TPMT_TK_HASHCHECK validation = {
-		.tag = TPM2_ST_HASHCHECK,
-		.hierarchy = TPM2_RH_NULL,
-	};
-	TPMT_SIG_SCHEME scheme = { .scheme = TPM2_ALG_RSASSA };
-	TPMT_SIGNATURE *signed_digest = NULL;
-	TPM2B_DIGEST input = { .size = 32 };
-	int ret = 1;
-
-	scheme.details.rsassa.hashAlg = TPM2_ALG_SHA256;
-	memcpy(input.buffer, digest, input.size);
-	if (tpm_failed(Esys_Sign(esys, writer, ESYS_TR_PASSWORD,
-				 ESYS_TR_NONE, ESYS_TR_NONE, &input,
-				 &scheme, &validation, &signed_digest), "Sign"))
-		goto out;
-	if (!signed_digest || signed_digest->sigAlg != TPM2_ALG_RSASSA ||
-	    signed_digest->signature.rsassa.hash != TPM2_ALG_SHA256 ||
-	    signed_digest->signature.rsassa.sig.size != TPM_NV_RSA_BYTES) {
-		fprintf(stderr, "Sign returned an unexpected signature\n");
-		goto out;
-	}
-	memcpy(signature, signed_digest->signature.rsassa.sig.buffer,
-	       TPM_NV_RSA_BYTES);
-	ret = 0;
-out:
-	Esys_Free(signed_digest);
-	return ret;
-}
-
 static int authorize(struct tpm *t, ESYS_TR writer, ESYS_TR nv,
 		     const __u8 event[32], const __u8 policy[32],
-		     ESYS_TR *session, __u8 saved[TPM_NV_RSA_BYTES],
+		     ESYS_TR *session, __u8 saved[TPM_NV_WRITER_SIG_BYTES],
 		     enum signature_fault fault)
 {
 	struct tpm_writer_authorization authorization = {};
-	__u8 signature[TPM_NV_RSA_BYTES];
+	__u8 signature[TPM_NV_WRITER_SIG_BYTES];
 	TPM2B_NAME *name = NULL;
 	TSS2_RC trc;
 	int ret = 1;
@@ -116,7 +83,7 @@ static int authorize(struct tpm *t, ESYS_TR writer, ESYS_TR nv,
 	if (fault == SIGNATURE_REPLAY) {
 		memcpy(signature, saved, sizeof(signature));
 	} else {
-		if (sign_digest(t->esys, writer, authorization.digest, signature))
+		if (tpm_writer_sign(t, writer, authorization.digest, signature))
 			goto out;
 		if (fault == SIGNATURE_CORRUPT)
 			signature[0] ^= 1;
@@ -144,8 +111,8 @@ int main(void)
 {
 	TPM2B_MAX_NV_BUFFER event_a = { .size = 32, .buffer = {1} };
 	TPM2B_MAX_NV_BUFFER event_b = { .size = 32, .buffer = {2} };
-	__u8 signature[TPM_NV_RSA_BYTES] = {};
-	__u8 writer_public[TPM_NV_RSA_BYTES];
+	__u8 signature[TPM_NV_WRITER_SIG_BYTES] = {};
+	__u8 writer_public[TPM_NV_WRITER_BYTES];
 	__u8 before[32], after[32], expected[32], fold[64];
 	TPM2B_MAX_NV_BUFFER seed = { .size = 32 };
 	ESYS_TR session = ESYS_TR_NONE;

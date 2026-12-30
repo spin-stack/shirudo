@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Authors of shirudo
+#
+# The LeakSanitizer suppression testing/run-tests.sh passes on under a
+# tpm2-tss older than 4.2.0: Tss2_TctiLdr_Initialize_Ex() there loses the
+# context it allocated when the TCTI does not open. tpm2-tss fixed it in
+# 4.2.0, commit e62587540a.
+leak:Tss2_TctiLdr_Initialize_Ex

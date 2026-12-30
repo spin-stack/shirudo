@@ -1,4 +1,4 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='900.0' height='433.0' viewBox='-72 -72 674.996 324.748' class='fig fig-f-ink' role='img'><!-- Documentation/figures/background-tpm-register.tex, sha256 1f22631d416c563d2b28ca45b181d38e5a4837e0e9cf6fd61002cee4f69526c4 --><style>.fig-f-ink{fill:var(--fig-ink,#171b22)}.fig-s-ink{stroke:var(--fig-ink,#171b22)}.fig-f-muted{fill:var(--fig-muted,#5d6675)}.fig-s-muted{stroke:var(--fig-muted,#5d6675)}.fig-f-line{fill:var(--fig-line,#8a93a0)}.fig-s-line{stroke:var(--fig-line,#8a93a0)}.fig-f-grid{fill:var(--fig-grid,#e2e6eb)}.fig-s-grid{stroke:var(--fig-grid,#e2e6eb)}.fig-f-axis{fill:var(--fig-axis,#c3c9d1)}.fig-s-axis{stroke:var(--fig-axis,#c3c9d1)}.fig-f-accent{fill:var(--fig-accent,#8b1e3f)}.fig-s-accent{stroke:var(--fig-accent,#8b1e3f)}.fig-f-s1{fill:var(--fig-s1,#2a78d6)}.fig-s-s1{stroke:var(--fig-s1,#2a78d6)}.fig-f-s2{fill:var(--fig-s2,#eb6834)}.fig-s-s2{stroke:var(--fig-s2,#eb6834)}.fig-f-s3{fill:var(--fig-s3,#1baf7a)}.fig-s-s3{stroke:var(--fig-s3,#1baf7a)}.fig-f-s4{fill:var(--fig-s4,#eda100)}.fig-s-s4{stroke:var(--fig-s4,#eda100)}.fig-f-free{fill:var(--fig-free,#dde2e8)}.fig-s-free{stroke:var(--fig-free,#dde2e8)}.fig-f-on{fill:var(--fig-on,#ffffff)}.fig-s-on{stroke:var(--fig-on,#ffffff)}@media (prefers-color-scheme:dark){.fig-f-ink{fill:var(--fig-ink,#e4e8ee)}.fig-s-ink{stroke:var(--fig-ink,#e4e8ee)}.fig-f-muted{fill:var(--fig-muted,#9ba5b3)}.fig-s-muted{stroke:var(--fig-muted,#9ba5b3)}.fig-f-line{fill:var(--fig-line,#8a93a0)}.fig-s-line{stroke:var(--fig-line,#8a93a0)}.fig-f-grid{fill:var(--fig-grid,#262d37)}.fig-s-grid{stroke:var(--fig-grid,#262d37)}.fig-f-axis{fill:var(--fig-axis,#39414c)}.fig-s-axis{stroke:var(--fig-axis,#39414c)}.fig-f-accent{fill:var(--fig-accent,#e8899f)}.fig-s-accent{stroke:var(--fig-accent,#e8899f)}.fig-f-s1{fill:var(--fig-s1,#3987e5)}.fig-s-s1{stroke:var(--fig-s1,#3987e5)}.fig-f-s2{fill:var(--fig-s2,#d95926)}.fig-s-s2{stroke:var(--fig-s2,#d95926)}.fig-f-s3{fill:var(--fig-s3,#199e70)}.fig-s-s3{stroke:var(--fig-s3,#199e70)}.fig-f-s4{fill:var(--fig-s4,#c98500)}.fig-s-s4{stroke:var(--fig-s4,#c98500)}.fig-f-free{fill:var(--fig-free,#2f3640)}.fig-s-free{stroke:var(--fig-free,#2f3640)}.fig-f-on{fill:var(--fig-on,#ffffff)}.fig-s-on{stroke:var(--fig-on,#ffffff)}}</style>
+<svg xmlns='http://www.w3.org/2000/svg' width='900.0' height='433.0' viewBox='-72 -72 674.996 324.748' class='fig fig-f-ink' role='img'><!-- Documentation/figures/background-tpm-register.tex, sha256 9861bdae9cd4a5b01a711d58fde76a32dbb8d56d0d66d45886e3a1b33d821d94 --><style>.fig-f-ink{fill:var(--fig-ink,#171b22)}.fig-s-ink{stroke:var(--fig-ink,#171b22)}.fig-f-muted{fill:var(--fig-muted,#5d6675)}.fig-s-muted{stroke:var(--fig-muted,#5d6675)}.fig-f-line{fill:var(--fig-line,#8a93a0)}.fig-s-line{stroke:var(--fig-line,#8a93a0)}.fig-f-grid{fill:var(--fig-grid,#e2e6eb)}.fig-s-grid{stroke:var(--fig-grid,#e2e6eb)}.fig-f-axis{fill:var(--fig-axis,#c3c9d1)}.fig-s-axis{stroke:var(--fig-axis,#c3c9d1)}.fig-f-accent{fill:var(--fig-accent,#8b1e3f)}.fig-s-accent{stroke:var(--fig-accent,#8b1e3f)}.fig-f-s1{fill:var(--fig-s1,#2a78d6)}.fig-s-s1{stroke:var(--fig-s1,#2a78d6)}.fig-f-s2{fill:var(--fig-s2,#eb6834)}.fig-s-s2{stroke:var(--fig-s2,#eb6834)}.fig-f-s3{fill:var(--fig-s3,#1baf7a)}.fig-s-s3{stroke:var(--fig-s3,#1baf7a)}.fig-f-s4{fill:var(--fig-s4,#eda100)}.fig-s-s4{stroke:var(--fig-s4,#eda100)}.fig-f-free{fill:var(--fig-free,#dde2e8)}.fig-s-free{stroke:var(--fig-free,#dde2e8)}.fig-f-on{fill:var(--fig-on,#ffffff)}.fig-s-on{stroke:var(--fig-on,#ffffff)}@media (prefers-color-scheme:dark){.fig-f-ink{fill:var(--fig-ink,#e4e8ee)}.fig-s-ink{stroke:var(--fig-ink,#e4e8ee)}.fig-f-muted{fill:var(--fig-muted,#9ba5b3)}.fig-s-muted{stroke:var(--fig-muted,#9ba5b3)}.fig-f-line{fill:var(--fig-line,#8a93a0)}.fig-s-line{stroke:var(--fig-line,#8a93a0)}.fig-f-grid{fill:var(--fig-grid,#262d37)}.fig-s-grid{stroke:var(--fig-grid,#262d37)}.fig-f-axis{fill:var(--fig-axis,#39414c)}.fig-s-axis{stroke:var(--fig-axis,#39414c)}.fig-f-accent{fill:var(--fig-accent,#e8899f)}.fig-s-accent{stroke:var(--fig-accent,#e8899f)}.fig-f-s1{fill:var(--fig-s1,#3987e5)}.fig-s-s1{stroke:var(--fig-s1,#3987e5)}.fig-f-s2{fill:var(--fig-s2,#d95926)}.fig-s-s2{stroke:var(--fig-s2,#d95926)}.fig-f-s3{fill:var(--fig-s3,#199e70)}.fig-s-s3{stroke:var(--fig-s3,#199e70)}.fig-f-s4{fill:var(--fig-s4,#c98500)}.fig-s-s4{stroke:var(--fig-s4,#c98500)}.fig-f-free{fill:var(--fig-free,#2f3640)}.fig-s-free{stroke:var(--fig-free,#2f3640)}.fig-f-on{fill:var(--fig-on,#ffffff)}.fig-s-on{stroke:var(--fig-on,#ffffff)}}</style>
 <defs>
 <path id='background-tpm-register-g1-34' d='M2.295-4.267V-6.819H1.594V-4.267H2.295ZM3.935-4.267V-6.819H3.235V-4.267H3.935Z'/>
 <path id='background-tpm-register-g1-40' d='M1.889-2.866C1.889-1.069 2.765 .498 3.806 1.272H4.552C3.483 .47 2.58-.894 2.58-2.47V-3.262C2.58-4.838 3.483-6.202 4.552-7.004H3.806C2.765-6.23 1.889-4.663 1.889-2.866Z'/>
@@ -40,6 +40,56 @@
 <path id='background-tpm-register-g1-121' d='M3.502-2.765L2.792-.958H2.755L2.046-2.765L1.244-4.755H.488L2.405-.092L1.871 1.216H.765V1.843H1.465C2.184 1.843 2.461 1.585 2.682 1.041L5.041-4.755H4.304L3.502-2.765Z'/>
 <path id='background-tpm-register-g1-122' d='M4.746 0V-.627H1.585L4.654-4.046V-4.755H.885V-4.129H3.852L.783-.71V0H4.746Z'/>
 <path id='background-tpm-register-g1-124' d='M3.087 1.272V-7.004H2.442V1.272H3.087Z'/>
+<use id='background-tpm-register-g7-39' href='#background-tpm-register-g5-39' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-40' href='#background-tpm-register-g5-40' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-41' href='#background-tpm-register-g5-41' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-44' href='#background-tpm-register-g5-44' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-45' href='#background-tpm-register-g5-45' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-49' href='#background-tpm-register-g5-49' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-51' href='#background-tpm-register-g5-51' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-52' href='#background-tpm-register-g5-52' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-56' href='#background-tpm-register-g5-56' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-57' href='#background-tpm-register-g5-57' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-58' href='#background-tpm-register-g5-58' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-65' href='#background-tpm-register-g5-65' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-67' href='#background-tpm-register-g5-67' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-68' href='#background-tpm-register-g5-68' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-69' href='#background-tpm-register-g5-69' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-73' href='#background-tpm-register-g5-73' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-75' href='#background-tpm-register-g5-75' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-78' href='#background-tpm-register-g5-78' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-79' href='#background-tpm-register-g5-79' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-80' href='#background-tpm-register-g5-80' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-82' href='#background-tpm-register-g5-82' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-83' href='#background-tpm-register-g5-83' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-85' href='#background-tpm-register-g5-85' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-86' href='#background-tpm-register-g5-86' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-87' href='#background-tpm-register-g5-87' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-89' href='#background-tpm-register-g5-89' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-95' href='#background-tpm-register-g5-95' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-97' href='#background-tpm-register-g5-97' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-98' href='#background-tpm-register-g5-98' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-99' href='#background-tpm-register-g5-99' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-100' href='#background-tpm-register-g5-100' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-101' href='#background-tpm-register-g5-101' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-102' href='#background-tpm-register-g5-102' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-103' href='#background-tpm-register-g5-103' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-104' href='#background-tpm-register-g5-104' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-105' href='#background-tpm-register-g5-105' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-107' href='#background-tpm-register-g5-107' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-108' href='#background-tpm-register-g5-108' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-109' href='#background-tpm-register-g5-109' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-110' href='#background-tpm-register-g5-110' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-111' href='#background-tpm-register-g5-111' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-112' href='#background-tpm-register-g5-112' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-114' href='#background-tpm-register-g5-114' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-115' href='#background-tpm-register-g5-115' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-116' href='#background-tpm-register-g5-116' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-117' href='#background-tpm-register-g5-117' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-118' href='#background-tpm-register-g5-118' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-119' href='#background-tpm-register-g5-119' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-120' href='#background-tpm-register-g5-120' transform='scale(1.081)'/>
+<use id='background-tpm-register-g7-121' href='#background-tpm-register-g5-121' transform='scale(1.081)'/>
 <path id='background-tpm-register-g5-39' d='M1.299-6.912C.912-6.912 .737-6.69 .737-6.368V-6.239C.737-5.99 .848-5.806 1.097-5.75C.995-5.317 .774-4.995 .405-4.608H1.023C1.548-5.059 1.862-5.741 1.862-6.239V-6.368C1.862-6.69 1.686-6.912 1.299-6.912Z'/>
 <path id='background-tpm-register-g5-40' d='M.765-2.875C.765-1.078 1.521 .488 2.433 1.263H3.133C2.138 .378 1.456-1.18 1.456-2.47V-3.262C1.456-4.552 2.11-6.082 3.133-7.004H2.433C1.493-6.202 .765-4.654 .765-2.875Z'/>
 <path id='background-tpm-register-g5-41' d='M2.322-2.875C2.322-4.654 1.594-6.202 .654-7.004H-.046C.977-6.082 1.631-4.552 1.631-3.262V-2.47C1.631-1.18 .949 .378-.046 1.263H.654C1.567 .488 2.322-1.078 2.322-2.875Z'/>
@@ -50,7 +100,6 @@
 <path id='background-tpm-register-g5-50' d='M4.912-.682H1.53L3.262-2.239C4.082-2.977 4.672-3.677 4.672-4.672C4.672-5.769 3.953-6.543 2.7-6.543C1.456-6.543 .885-5.787 .636-5.032L1.327-4.764C1.502-5.373 1.871-5.852 2.663-5.852S3.852-5.363 3.852-4.654V-4.543C3.852-3.926 3.391-3.281 2.792-2.728L.691-.793V0H4.912V-.682Z'/>
 <path id='background-tpm-register-g5-51' d='M1.705-3.705V-3.032H2.461C3.364-3.032 3.843-2.599 3.843-1.843V-1.769C3.843-1.014 3.364-.581 2.461-.581C1.677-.581 1.299-.922 .968-1.428L.387-.986C.783-.433 1.355 .111 2.47 .111C3.778 .111 4.654-.654 4.654-1.76C4.654-2.728 3.99-3.244 3.299-3.382V-3.419C3.981-3.594 4.534-4.092 4.534-4.921C4.534-5.962 3.668-6.543 2.58-6.543C1.548-6.543 .986-6.008 .664-5.492L1.235-5.05C1.502-5.538 1.898-5.852 2.562-5.852C3.244-5.852 3.714-5.511 3.714-4.838V-4.774C3.714-4.156 3.271-3.705 2.405-3.705H1.705Z'/>
 <path id='background-tpm-register-g5-52' d='M4.193 0V-1.263H5.124V-1.908H4.193V-6.432H3.041L.35-1.944V-1.263H3.456V0H4.193ZM3.41-5.833H3.456V-1.908H1.078L3.41-5.833Z'/>
-<path id='background-tpm-register-g5-55' d='M2.442 0L4.857-5.75V-6.432H.636V-4.571H1.327V-5.769H4.073L1.613 0H2.442Z'/>
 <path id='background-tpm-register-g5-56' d='M2.765 .111C4.23 .111 4.995-.691 4.995-1.751C4.995-2.626 4.469-3.133 3.695-3.345V-3.419C4.368-3.649 4.801-4.193 4.801-4.93C4.801-5.907 4.046-6.543 2.765-6.543S.728-5.907 .728-4.93C.728-4.193 1.161-3.649 1.834-3.419V-3.345C1.06-3.133 .534-2.626 .534-1.751C.534-.691 1.299 .111 2.765 .111ZM2.765-.562C1.871-.562 1.355-.986 1.355-1.714V-1.908C1.355-2.636 1.871-3.06 2.765-3.06S4.175-2.636 4.175-1.908V-1.714C4.175-.986 3.659-.562 2.765-.562ZM2.765-3.705C1.963-3.705 1.53-4.064 1.53-4.718V-4.857C1.53-5.511 1.963-5.87 2.765-5.87S4-5.511 4-4.857V-4.718C4-4.064 3.566-3.705 2.765-3.705Z'/>
 <path id='background-tpm-register-g5-57' d='M4.912-4.073C4.912-5.603 4.092-6.543 2.755-6.543C1.465-6.543 .617-5.677 .617-4.414C.617-3.198 1.41-2.433 2.516-2.433C3.299-2.433 3.76-2.829 4.064-3.354L4.11-3.336C3.76-1.843 2.995-1.004 1.622 0H2.617C3.649-.673 4.912-2.166 4.912-4.073ZM2.765-3.087C1.917-3.087 1.419-3.576 1.419-4.442V-4.516C1.419-5.382 1.917-5.87 2.765-5.87S4.11-5.382 4.11-4.516V-4.442C4.11-3.576 3.612-3.087 2.765-3.087Z'/>
 <path id='background-tpm-register-g5-58' d='M1.345 .111C1.733 .111 1.908-.111 1.908-.424V-.544C1.908-.857 1.733-1.078 1.345-1.078S.783-.857 .783-.544V-.424C.783-.111 .958 .111 1.345 .111ZM1.345-3.677C1.733-3.677 1.908-3.898 1.908-4.211V-4.331C1.908-4.645 1.733-4.866 1.345-4.866S.783-4.645 .783-4.331V-4.211C.783-3.898 .958-3.677 1.345-3.677Z'/>
@@ -122,56 +171,6 @@
 <use id='background-tpm-register-g9-119' href='#background-tpm-register-g3-119' transform='scale(1.162)'/>
 <use id='background-tpm-register-g9-120' href='#background-tpm-register-g3-120' transform='scale(1.162)'/>
 <use id='background-tpm-register-g9-121' href='#background-tpm-register-g3-121' transform='scale(1.162)'/>
-<use id='background-tpm-register-g7-39' href='#background-tpm-register-g5-39' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-40' href='#background-tpm-register-g5-40' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-41' href='#background-tpm-register-g5-41' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-44' href='#background-tpm-register-g5-44' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-45' href='#background-tpm-register-g5-45' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-48' href='#background-tpm-register-g5-48' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-49' href='#background-tpm-register-g5-49' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-50' href='#background-tpm-register-g5-50' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-51' href='#background-tpm-register-g5-51' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-55' href='#background-tpm-register-g5-55' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-57' href='#background-tpm-register-g5-57' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-58' href='#background-tpm-register-g5-58' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-65' href='#background-tpm-register-g5-65' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-67' href='#background-tpm-register-g5-67' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-69' href='#background-tpm-register-g5-69' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-73' href='#background-tpm-register-g5-73' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-75' href='#background-tpm-register-g5-75' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-78' href='#background-tpm-register-g5-78' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-79' href='#background-tpm-register-g5-79' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-80' href='#background-tpm-register-g5-80' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-82' href='#background-tpm-register-g5-82' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-83' href='#background-tpm-register-g5-83' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-85' href='#background-tpm-register-g5-85' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-86' href='#background-tpm-register-g5-86' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-87' href='#background-tpm-register-g5-87' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-89' href='#background-tpm-register-g5-89' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-95' href='#background-tpm-register-g5-95' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-97' href='#background-tpm-register-g5-97' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-98' href='#background-tpm-register-g5-98' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-99' href='#background-tpm-register-g5-99' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-100' href='#background-tpm-register-g5-100' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-101' href='#background-tpm-register-g5-101' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-102' href='#background-tpm-register-g5-102' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-103' href='#background-tpm-register-g5-103' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-104' href='#background-tpm-register-g5-104' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-105' href='#background-tpm-register-g5-105' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-107' href='#background-tpm-register-g5-107' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-108' href='#background-tpm-register-g5-108' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-109' href='#background-tpm-register-g5-109' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-110' href='#background-tpm-register-g5-110' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-111' href='#background-tpm-register-g5-111' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-112' href='#background-tpm-register-g5-112' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-114' href='#background-tpm-register-g5-114' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-115' href='#background-tpm-register-g5-115' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-116' href='#background-tpm-register-g5-116' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-117' href='#background-tpm-register-g5-117' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-118' href='#background-tpm-register-g5-118' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-119' href='#background-tpm-register-g5-119' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-120' href='#background-tpm-register-g5-120' transform='scale(1.081)'/>
-<use id='background-tpm-register-g7-121' href='#background-tpm-register-g5-121' transform='scale(1.081)'/>
 <path id='background-tpm-register-g3-49' d='M5.271 0V-.986H3.797V-6.432H1.963L.369-4.534L1.124-3.898L2.525-5.557H2.608V-.986H.839V0H5.271Z'/>
 <path id='background-tpm-register-g3-57' d='M5.078-4.018C5.078-5.557 4.211-6.543 2.737-6.543C1.318-6.543 .405-5.621 .405-4.322C.405-3.106 1.216-2.332 2.285-2.332C3.096-2.332 3.502-2.783 3.741-3.281L3.815-3.262C3.53-1.954 2.645-1.087 1.133 0H2.774C3.852-.728 5.078-2.175 5.078-4.018ZM2.737-3.271C2.064-3.271 1.65-3.659 1.65-4.359V-4.497C1.65-5.198 2.064-5.585 2.737-5.585C3.419-5.585 3.824-5.198 3.824-4.497V-4.359C3.824-3.659 3.419-3.271 2.737-3.271Z'/>
 <path id='background-tpm-register-g3-58' d='M1.465 .101C1.972 .101 2.202-.184 2.202-.571V-.737C2.202-1.133 1.972-1.419 1.465-1.419C.968-1.419 .728-1.133 .728-.737V-.571C.728-.184 .968 .101 1.465 .101ZM1.465-3.391C1.972-3.391 2.202-3.677 2.202-4.064V-4.23C2.202-4.626 1.972-4.912 1.465-4.912C.968-4.912 .728-4.626 .728-4.23V-4.064C.728-3.677 .968-3.391 1.465-3.391Z'/>
@@ -621,30 +620,32 @@
 <use x='-10.424' y='-72' href='#background-tpm-register-g9-121'/>
 </g>
 <g transform='matrix(1.004 0 0 -1.004 292.09 -292.09)' stroke='none' class='fig-f-muted'>
-<use x='-72' y='-72' href='#background-tpm-register-g7-82'/>
-<use x='-65.6' y='-72' href='#background-tpm-register-g7-83'/>
-<use x='-59.79' y='-72' href='#background-tpm-register-g7-65'/>
-<use x='-53.58' y='-72' href='#background-tpm-register-g7-45'/>
-<use x='-49.59' y='-72' href='#background-tpm-register-g7-51'/>
-<use x='-43.59' y='-72' href='#background-tpm-register-g7-48'/>
-<use x='-37.59' y='-72' href='#background-tpm-register-g7-55'/>
-<use x='-31.59' y='-72' href='#background-tpm-register-g7-50'/>
-<use x='-25.59' y='-72' href='#background-tpm-register-g7-44'/>
-<use x='-20.51' y='-72' href='#background-tpm-register-g7-111'/>
-<use x='-14.96' y='-72' href='#background-tpm-register-g7-119'/>
-<use x='-7.28' y='-72' href='#background-tpm-register-g7-110'/>
-<use x='-1.6' y='-72' href='#background-tpm-register-g7-101'/>
-<use x='3.89' y='-72' href='#background-tpm-register-g7-114'/>
-<use x='9.92' y='-72' href='#background-tpm-register-g7-104'/>
-<use x='15.6' y='-72' href='#background-tpm-register-g7-105'/>
-<use x='18.1' y='-72' href='#background-tpm-register-g7-101'/>
-<use x='23.59' y='-72' href='#background-tpm-register-g7-114'/>
-<use x='27.22' y='-72' href='#background-tpm-register-g7-97'/>
-<use x='32.56' y='-72' href='#background-tpm-register-g7-114'/>
-<use x='36.18' y='-72' href='#background-tpm-register-g7-99'/>
-<use x='41.21' y='-72' href='#background-tpm-register-g7-104'/>
-<use x='46.81' y='-72' href='#background-tpm-register-g7-121'/>
-<use x='51.25' y='-72' href='#background-tpm-register-g7-44'/>
+<use x='-72' y='-72' href='#background-tpm-register-g7-69'/>
+<use x='-66.17' y='-72' href='#background-tpm-register-g7-67'/>
+<use x='-59.96' y='-72' href='#background-tpm-register-g7-68'/>
+<use x='-53.25' y='-72' href='#background-tpm-register-g7-83'/>
+<use x='-47.44' y='-72' href='#background-tpm-register-g7-65'/>
+<use x='-38.67' y='-72' href='#background-tpm-register-g7-80'/>
+<use x='-32.61' y='-72' href='#background-tpm-register-g7-45'/>
+<use x='-28.62' y='-72' href='#background-tpm-register-g7-51'/>
+<use x='-22.62' y='-72' href='#background-tpm-register-g7-56'/>
+<use x='-16.62' y='-72' href='#background-tpm-register-g7-52'/>
+<use x='-10.62' y='-72' href='#background-tpm-register-g7-44'/>
+<use x='-5.54' y='-72' href='#background-tpm-register-g7-111'/>
+<use x='.01' y='-72' href='#background-tpm-register-g7-119'/>
+<use x='7.69' y='-72' href='#background-tpm-register-g7-110'/>
+<use x='13.37' y='-72' href='#background-tpm-register-g7-101'/>
+<use x='18.86' y='-72' href='#background-tpm-register-g7-114'/>
+<use x='24.89' y='-72' href='#background-tpm-register-g7-104'/>
+<use x='30.57' y='-72' href='#background-tpm-register-g7-105'/>
+<use x='33.07' y='-72' href='#background-tpm-register-g7-101'/>
+<use x='38.56' y='-72' href='#background-tpm-register-g7-114'/>
+<use x='42.19' y='-72' href='#background-tpm-register-g7-97'/>
+<use x='47.53' y='-72' href='#background-tpm-register-g7-114'/>
+<use x='51.15' y='-72' href='#background-tpm-register-g7-99'/>
+<use x='56.18' y='-72' href='#background-tpm-register-g7-104'/>
+<use x='61.78' y='-72' href='#background-tpm-register-g7-121'/>
+<use x='66.22' y='-72' href='#background-tpm-register-g7-44'/>
 </g>
 <g transform='matrix(1.004 0 0 -1.004 292.09 -305.64)' stroke='none' class='fig-f-muted'>
 <use x='-72' y='-72' href='#background-tpm-register-g7-115'/>
@@ -929,32 +930,52 @@
 <g stroke-width='0.90337' class='fig-f-line fig-s-line'>
 <path d='M197.988-43.663C197.988-47.405 194.955-50.438 191.213-50.438S184.438-47.405 184.438-43.663S187.471-36.888 191.213-36.888S197.988-39.921 197.988-43.663ZM191.213-43.663' fill='none'/>
 </g>
-<g stroke='none' transform='matrix(1.004 0 0 -1.004 260.698 -118.944)' class='fig-f-muted'>
+<g class='fig-f-muted fig-s-muted'>
+<g class='fig-f-muted fig-s-muted'>
+</g>
+<g transform='matrix(1.004 0 0 -1.004 260.698 -118.944)' stroke='none' class='fig-f-muted'>
 <use x='-72' y='-72' href='#background-tpm-register-g5-49'/>
+</g>
 </g>
 <g stroke-width='0.90337' class='fig-f-line fig-s-line'>
 <path d='M197.988-122.708C197.988-126.45 194.955-129.483 191.213-129.483S184.438-126.45 184.438-122.708S187.471-115.932 191.213-115.932S197.988-118.966 197.988-122.708ZM191.213-122.708' fill='none'/>
 </g>
-<g stroke='none' transform='matrix(1.004 0 0 -1.004 260.698 -197.989)' class='fig-f-muted'>
+<g class='fig-f-muted fig-s-muted'>
+<g class='fig-f-muted fig-s-muted'>
+</g>
+<g transform='matrix(1.004 0 0 -1.004 260.698 -197.989)' stroke='none' class='fig-f-muted'>
 <use x='-72' y='-72' href='#background-tpm-register-g5-49'/>
+</g>
 </g>
 <g stroke-width='0.90337' class='fig-f-line fig-s-line'>
 <path d='M426.089-57.213C426.089-60.955 423.056-63.989 419.314-63.989S412.539-60.955 412.539-57.213S415.572-50.438 419.314-50.438S426.089-53.471 426.089-57.213ZM419.314-57.213' fill='none'/>
 </g>
-<g stroke='none' transform='matrix(1.004 0 0 -1.004 488.798 -132.495)' class='fig-f-muted'>
+<g class='fig-f-muted fig-s-muted'>
+<g class='fig-f-muted fig-s-muted'>
+</g>
+<g transform='matrix(1.004 0 0 -1.004 488.798 -132.495)' stroke='none' class='fig-f-muted'>
 <use x='-72' y='-72' href='#background-tpm-register-g5-50'/>
+</g>
 </g>
 <g stroke-width='0.90337' class='fig-f-line fig-s-line'>
 <path d='M566.111-137.764C566.111-141.506 563.078-144.539 559.336-144.539S552.561-141.506 552.561-137.764S555.594-130.989 559.336-130.989S566.111-134.022 566.111-137.764ZM559.336-137.764' fill='none'/>
 </g>
-<g stroke='none' transform='matrix(1.004 0 0 -1.004 628.821 -213.045)' class='fig-f-muted'>
+<g class='fig-f-muted fig-s-muted'>
+<g class='fig-f-muted fig-s-muted'>
+</g>
+<g transform='matrix(1.004 0 0 -1.004 628.821 -213.045)' stroke='none' class='fig-f-muted'>
 <use x='-72' y='-72' href='#background-tpm-register-g5-51'/>
+</g>
 </g>
 <g stroke-width='0.90337' class='fig-f-line fig-s-line'>
 <path d='M300.37-282.303C300.37-286.045 297.337-289.078 293.595-289.078S286.82-286.045 286.82-282.303S289.853-275.528 293.595-275.528S300.37-278.561 300.37-282.303ZM293.595-282.303' fill='none'/>
 </g>
-<g stroke='none' transform='matrix(1.004 0 0 -1.004 363.08 -357.584)' class='fig-f-muted'>
+<g class='fig-f-muted fig-s-muted'>
+<g class='fig-f-muted fig-s-muted'>
+</g>
+<g transform='matrix(1.004 0 0 -1.004 363.08 -357.584)' stroke='none' class='fig-f-muted'>
 <use x='-72' y='-72' href='#background-tpm-register-g5-52'/>
+</g>
 </g>
 <g class='fig-f-muted fig-s-muted'>
 <g transform='matrix(1.004 0 0 -1.004 386.944 -249.933)' stroke='none' class='fig-f-muted'>

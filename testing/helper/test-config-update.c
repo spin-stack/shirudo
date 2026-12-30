@@ -92,13 +92,19 @@ static int simulator_load(struct test_context *ctx)
 	return got == sizeof(ctx->sim) ? 0 : -EIO;
 }
 
-static int test_boot_identity(void *opaque, __u32 *reset, __u32 *restart)
+/* The simulated TPM's endorsement key name: SHA-256, then 0x5a bytes. */
+static int test_boot_identity(void *opaque, struct config_tpm_boot *boot,
+			      __u32 *restart)
 {
 	struct test_context *ctx = opaque;
 
-	if (ctx->tpm)
-		return tpm_boot_identity(ctx->tpm, reset, restart);
-	*reset = ctx->sim.reset_count;
+	if (ctx->tpm) {
+		tpm_session_key_name(ctx->tpm, boot->ek_name);
+		return tpm_boot_identity(ctx->tpm, &boot->reset_count, restart);
+	}
+	memset(boot->ek_name, 0x5a, TPM_NAME_LEN);
+	put_be16(boot->ek_name, TPM_ALG_SHA256);
+	boot->reset_count = ctx->sim.reset_count;
 	*restart = ctx->sim.restart_count;
 	return 0;
 }
@@ -252,7 +258,7 @@ static int show_event(const struct config_update_record *record,
 
 	hex_encode(record->target.root_hash, 32, hex);
 	printf("event=%llu:%u:%u:%u:%s\n", (__u64)record->sequence,
-	       record->reset_count, record->pcr, record->kind, hex);
+	       record->boot.reset_count, record->pcr, record->kind, hex);
 	(*count)++;
 	return 0;
 }
@@ -277,7 +283,7 @@ static void inspect(struct test_context *ctx)
 	if (!ret) {
 		printf("sequence=%llu\npending=%u\nkind=%u\npcr=%u\nreset=%u\n",
 		       (__u64)record.sequence, record.pending,
-		       record.kind, record.pcr, record.reset_count);
+		       record.kind, record.pcr, record.boot.reset_count);
 		printf("prefix=%s\nrestart=%u\n", record.target.prefix,
 		       record.restart_count);
 		hex_encode(record.initial_pcr, 32, hex);
@@ -357,11 +363,15 @@ int main(int argc, char **argv)
 		ret = config_update_clear_staged(&update);
 	} else if (!strcmp(argv[2], "staged")) {
 		struct config_update_record previous;
+		struct config_tpm_boot live;
+		__u32 restart;
 
 		ret = config_update_read(&update, &previous);
 		if (!ret)
-			ret = config_update_staged(&update, &previous,
-						   ctx.sim.reset_count, &target);
+			ret = test_boot_identity(&ctx, &live, &restart);
+		if (!ret)
+			ret = config_update_staged(&update, &previous, &live,
+						   &target);
 		printf("eligible=%d\n", ret);
 		if (ret == 1) {
 			printf("candidate=%s\n", target.prefix);

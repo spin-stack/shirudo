@@ -17,6 +17,15 @@ cd "$(dirname "$0")"
 test_options=j:t:
 . ./test-filter.sh
 
+# Every status call opens the TPM, and on a host without one tpm2-tss before
+# 4.2.0, as Ubuntu 26.04's 4.1.3 in the build container, leaks the TCTI
+# loader's context. LeakSanitizer then fails each such call over memory
+# shirudo never gets a pointer to.
+if ! pkg-config --atleast-version=4.2.0 tss2-tctildr 2>/dev/null; then
+	LSAN_OPTIONS="suppressions=$PWD/lsan-tss2.supp${LSAN_OPTIONS:+:$LSAN_OPTIONS}"
+	export LSAN_OPTIONS
+fi
+
 [ $# -gt 0 ] || set -- unit ci-checks functional end2end
 units=
 dirs=
