@@ -291,6 +291,9 @@ static const struct {
 	{ 1, { PROBE("fexit.s/f", FEXIT, "f", 0) } },
 	{ 1, { PROBE("tp_btf/" A127, TP_BTF, A127, 0) } },
 	{ 1, { REFUSE("lsm/" A127 "a") } },
+	{ 1, { PROBE("fentry/m:f", FENTRY, "m:f", 0) } },
+	{ 1, { REFUSE("fmod_ret/vmlinux:f") } },
+	{ 1, { REFUSE("lsm/m:f") } },
 #endif
 };
 

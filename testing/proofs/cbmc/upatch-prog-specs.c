@@ -6,11 +6,12 @@
  * length proofs.list names, with as many programs as it has room for:
  * prog_specs_parse() reads nothing outside it, gives every program a known
  * role and kind with terminated names, every fentry, fexit, fmod_ret, lsm
- * and tp_btf program a BTF name and no offset, every uprobe an absolute path and
- * rising offsets, every kprobe multi program terminated, strictly rising
- * names in its buffer, every usdt program a spec for each site, every XDP
- * and tcx program known device classes, and frees all it took on refusal,
- * as prog_specs_free() does.
+ * and tp_btf program a BTF name and no offset, a module before the name
+ * for the first three alone and never one called vmlinux, every uprobe an
+ * absolute path and rising offsets, every kprobe multi program terminated,
+ * strictly rising names in its buffer, every usdt program a spec for each
+ * site, every XDP and tcx program known device classes, and frees all it
+ * took on refusal, as prog_specs_free() does.
  */
 
 #include "proof.h"
@@ -107,6 +108,27 @@ static void usdt_valid(const struct prog_spec *s)
 		__CPROVER_assert(s->usdt_spec_ids[i] < s->nr_usdt_specs, "a spec of the table");
 }
 
+/* <name>, or <module>:<name> of a module that is not the kernel itself. */
+static void btf_name_valid(const struct prog_spec *s)
+{
+	const char *name = s->target;
+	bool module = false;
+	size_t i;
+
+	__CPROVER_assert(name[0], "a BTF name");
+	for (i = 0; name[i]; i++) {
+		if (name[i] != ':')
+			continue;
+		__CPROVER_assert(i && name[i + 1] && !module, "one module and one name");
+		__CPROVER_assert(i != sizeof("vmlinux") - 1 || memcmp(name, "vmlinux", i),
+				 "no module called vmlinux");
+		module = true;
+	}
+	__CPROVER_assert(!module || s->kind == UPATCH_ATTACH_FENTRY ||
+			 s->kind == UPATCH_ATTACH_FEXIT || s->kind == UPATCH_ATTACH_FMOD_RET,
+			 "a module for fentry, fexit and fmod_ret alone");
+}
+
 static void attach_valid(const struct prog_spec *s)
 {
 	__CPROVER_assert(!s->map[0], "no map");
@@ -121,7 +143,7 @@ static void attach_valid(const struct prog_spec *s)
 		kprobe_multi_valid(s);
 	if (kind_has_btf_target(s->kind)) {
 		__CPROVER_assert(!s->offset, "no offset for a BTF name");
-		__CPROVER_assert(s->target[0], "a BTF name");
+		btf_name_valid(s);
 		return;
 	}
 	if (!needs_target(s->kind)) {
