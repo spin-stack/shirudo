@@ -32,6 +32,7 @@
 #include "json.h"
 #include "format.h"
 #include "hex.h"
+#include "kernel_btf.h"
 #include "malloc.h"
 #include "paths.h"
 #include "serializer.h"
@@ -51,16 +52,14 @@
 
 static void resolve_map_location(struct map_view *v)
 {
-	struct btf *vbtf;
+	const struct btf *vbtf;
 
 	if (!v)
 		return;
-	vbtf = btf__load_vmlinux_btf();
-	if (libbpf_get_error(vbtf))
+	if (kernel_btf_vmlinux(&vbtf, NULL))
 		vbtf = NULL;
 	upatch_resolve_location(vbtf, v->upatch,
 				v->location, sizeof(v->location));
-	btf__free(vbtf);
 }
 
 #define SERIAL_MAX_BYTES \
@@ -1220,17 +1219,14 @@ void map_view_free(struct map_view *v)
 	}
 }
 
-int upatch_maps_read(const char *upatch, const char *map,
-		     __u32 max_entries_cap, __u32 flags,
-		     struct map_view *out)
+static int read_map(int dir, const char *upatch, const char *map,
+		    __u32 max_entries_cap, __u32 flags, struct map_view *out)
 {
 	struct bpf_map_info info = {};
-	char upatch_dir[PATH_MAX];
 	struct stat upatch_st;
 	int fd = -1;
 	int ret;
 
-	memset(out, 0, sizeof(*out));
 	if (strscpy(out->upatch, upatch, sizeof(out->upatch)) < 0 ||
 	    strscpy(out->name, map, sizeof(out->name)) < 0)
 		return -ENAMETOOLONG;
@@ -1238,6 +1234,21 @@ int upatch_maps_read(const char *upatch, const char *map,
 	ret = open_map_pin(upatch, map, &fd, &info);
 	if (ret)
 		return ret;
+	/* After the map: the load that pinned it recorded this first. */
+	ret = upatch_pins_confidential(dir);
+	if (ret > 0 && !(flags & MAP_READ_SEALED))
+		ret = -EPERM;
+	if (ret > 0) {
+		out->confidential = true;
+		ret = upatch_loaded_boottime(upatch, &out->loaded_ns);
+		/* One with no program that runs has recorded nothing to date. */
+		if (ret == -ENOENT)
+			ret = 0;
+	}
+	if (ret < 0) {
+		close(fd);
+		return ret;
+	}
 	out->type = info.type;
 	out->type_name = map_type_name(info.type);
 	out->key_size = info.key_size;
@@ -1255,8 +1266,7 @@ int upatch_maps_read(const char *upatch, const char *map,
 		out->n_cpus = (__u32)n;
 	}
 	resolve_map_location(out);
-	if (!upatch_pin_path(upatch_dir, sizeof(upatch_dir), upatch, NULL) &&
-	    stat(upatch_dir, &upatch_st) == 0)
+	if (fstat(dir, &upatch_st) == 0)
 		out->lifetime_start_ns =
 			(__u64)upatch_st.st_ctim.tv_sec * 1000000000ULL +
 			(__u64)upatch_st.st_ctim.tv_nsec;
@@ -1308,6 +1318,29 @@ int upatch_maps_read(const char *upatch, const char *map,
 	ret = read_entries(fd, out, max_entries_cap);
 
 	close(fd);
+	return ret;
+}
+
+/*
+ * Pins are opened by name, and a upatch loaded again under the name while
+ * a map is read has others: the read then counts for neither.
+ */
+int upatch_maps_read(const char *upatch, const char *map,
+		     __u32 max_entries_cap, __u32 flags,
+		     struct map_view *out)
+{
+	int dir, ret;
+
+	memset(out, 0, sizeof(*out));
+	dir = upatch_pins_open(upatch);
+	if (dir < 0)
+		return dir;
+	ret = read_map(dir, upatch, map, max_entries_cap, flags, out);
+	if (!ret && !upatch_pins_same(dir, upatch)) {
+		map_view_free(out);
+		ret = -ESTALE;
+	}
+	close(dir);
 	return ret;
 }
 

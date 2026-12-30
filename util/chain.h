@@ -42,6 +42,7 @@ struct measured_upatch {
 	char	name[UPATCH_NAME_MAX + 1];
 	char	payload_hex[2 * UPATCH_PAYLOAD_HASH_LEN + 1];
 	__u32	type;		/* enum upatch_type */
+	bool	deferred;	/* left for the tree's sync, not loaded */
 };
 
 /*
@@ -54,7 +55,8 @@ const char *chain_upatch_tag(__u32 type, bool load);
 /*
  * The event digests every measuring path and the predictor share.
  * The set is sorted by name before hashing, and lists a Java member
- * as "java <payload_hex> <name>", a BPF one without the prefix.
+ * as "java <payload_hex> <name>", one boot restore deferred as "deferred
+ * <payload_hex> <name>", and any other without a prefix.
  */
 int chain_init_event(const __u8 cert_sha[32],
 		     struct measured_upatch *set, size_t n,

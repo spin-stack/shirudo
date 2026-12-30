@@ -57,6 +57,8 @@ int seal_mkdir_p(const char *path, mode_t mode);
 
 /* Like seal_mkdir_p(), with the resolved directory left open. */
 int seal_mkdir_open(const char *path, mode_t mode);
+/* The same without making anything: -ENOENT for a directory not there. */
+int seal_dir_open(const char *path);
 
 /*
  * Open an entry of sealed state for reading, as shirudo's own: not
@@ -100,6 +102,9 @@ int seal_replace_locked_at(int parent, const char *name, const void *data, size_
 
 int seal_write_file(const char *path, const void *data, size_t len,
 		    mode_t mode);
+/* The same for the child name of the directory parent holds open. */
+int seal_write_file_at(int parent, const char *name, const void *data,
+		       size_t len, mode_t mode);
 /* The same, with exactly that mode whatever the umask, before the rename. */
 int seal_write_file_mode(const char *path, const void *data, size_t len,
 			 mode_t mode);

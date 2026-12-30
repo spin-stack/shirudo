@@ -2232,6 +2232,7 @@ static bool tree_state_joining(const struct tree_state *st)
  */
 static int tree_recover_pending(const struct tree_publication *pub,
 				struct tree_state *state,
+				struct tree_adds *adds,
 				__u8 history_root[32], bool joining)
 {
 	__s64 *cursor = joining ? &state->join_cursor : &state->last_seq;
@@ -2323,8 +2324,10 @@ static int tree_recover_pending(const struct tree_publication *pub,
 	hex_encode(next, sizeof(next), state->projection_root_tpm);
 	*cursor = op->seq;
 	ret = tree_status_update(op->id, skipped);
+	if (!ret && !skipped)
+		ret = tree_adds_apply(adds, op);
 	if (!ret)
-		ret = tree_state_write(state);
+		ret = tree_state_write(state, adds);
 	if (ret)
 		return ret;
 	unlink(BPM_TREE_PENDING_PATH);
@@ -2551,6 +2554,7 @@ static int tree_walk_back(struct tree_source *src,
 
 struct tree_sync {
 	struct tree_state state;
+	struct tree_adds adds;
 	bool have_state;
 	/* The history root at state.last_seq. */
 	__u8 history_root[32];
@@ -2644,7 +2648,7 @@ static int tree_record(struct tree_sync *sync,
 	sync->have_state = true;
 	if (sync->dry_run)
 		return 0;
-	ret = tree_state_write(st);
+	ret = tree_state_write(st, &sync->adds);
 	if (ret)
 		tree_sync_report_error("tree_state_commit_accept", NULL, ret);
 	return ret;
@@ -2727,9 +2731,9 @@ static int tree_apply_operations(struct tree_sync *sync,
 			return ret;
 		}
 		if (!strcmp(op->op, "add"))
-			ret = upatch_install(artifact);
+			ret = upatch_install(artifact, st->tree_id);
 		else if (!strcmp(op->op, "delete"))
-			ret = upatch_remove(artifact);
+			ret = upatch_remove(artifact, st->tree_id);
 		else
 			return -EINVAL;
 		if (ret == UPATCH_INSTALL_TARGET_MISSING &&
@@ -2799,7 +2803,14 @@ static int tree_apply_operations(struct tree_sync *sync,
 			tree_sync_report_error("tree_status_write", op, ret);
 			return ret;
 		}
-		ret = tree_state_write(st);
+		if (!skipped) {
+			ret = tree_adds_apply(&sync->adds, op);
+			if (ret) {
+				tree_sync_report_error("tree_adds_update", op, ret);
+				return ret;
+			}
+		}
+		ret = tree_state_write(st, &sync->adds);
 		if (ret) {
 			tree_sync_report_error("tree_state_commit", op, ret);
 			return ret;
@@ -2836,7 +2847,7 @@ static int tree_apply_segment(struct tree_sync *sync,
 	if (ret)
 		return ret;
 	if (oldest) {
-		ret = tree_recover_pending(pub, &sync->state,
+		ret = tree_recover_pending(pub, &sync->state, &sync->adds,
 					   sync->history_root, false);
 		if (ret) {
 			tree_sync_report_error("pending_recovery", NULL, ret);
@@ -3131,7 +3142,7 @@ static int tree_join_done(struct tree_sync *sync)
 		return 0;
 	ret = tree_outcomes_join(st->join_seq, projection, sync->history_root);
 	if (!ret)
-		ret = tree_state_write(st);
+		ret = tree_state_write(st, &sync->adds);
 	return ret;
 }
 
@@ -3170,7 +3181,8 @@ static int tree_join(struct tree_source *src, struct tree_sync *sync,
 			goto out;
 		}
 	}
-	ret = tree_recover_pending(&snap, st, sync->history_root, true);
+	ret = tree_recover_pending(&snap, st, &sync->adds,
+				   sync->history_root, true);
 	if (ret) {
 		tree_sync_report_error("pending_recovery", NULL, ret);
 		goto out;
@@ -3345,6 +3357,43 @@ static int tree_follow_failed(const char *path, bool dry_run,
 	return tree_sync_end(path, &sync, ret, answer, NULL);
 }
 
+static void tree_reload_held_kind(const char *tree_id,
+				  const struct tree_adds *adds, bool configs)
+{
+	const struct tree_add *a;
+	int ret;
+
+	for (size_t i = 0; i < adds->n; i++) {
+		a = &adds->v[i];
+		ret = upatch_reload_held(tree_id, a->id, a->payload, configs);
+		if (ret)
+			pr_warn("bpm tree sync: cannot load the held archive of %s again for the tree %s: %s",
+				a->id, tree_id, strerror(-ret));
+	}
+}
+
+/*
+ * Boot restore held the archive of an add the state still holds, as it
+ * did not find a uprobe target as built, its own or its base's, or
+ * deferred a upatch that only observes; the add stays applied, so no
+ * publication brings it back, and neither the registry nor the tree
+ * service need answer. The delete that drops an add from the state ends
+ * its reload with it. The sync itself says what is wrong with a state
+ * that cannot be read.
+ */
+static void tree_reload_held(void)
+{
+	struct tree_adds adds = {};
+	struct tree_state s = {};
+
+	if (tree_state_read(&s) || tree_adds_read(&adds))
+		return;
+	/* A config fills a slot of its base, which has to be loaded. */
+	tree_reload_held_kind(s.tree_id, &adds, false);
+	tree_reload_held_kind(s.tree_id, &adds, true);
+	tree_adds_free(&adds);
+}
+
 static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 			     const char *report_path)
 {
@@ -3361,6 +3410,11 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	if (!ret) {
 		sync.have_state = true;
 	} else if (ret != -ENOENT) {
+		tree_sync_report_error("tree_state_read", NULL, ret);
+		goto out;
+	}
+	ret = tree_adds_read(&sync.adds);
+	if (ret) {
 		tree_sync_report_error("tree_state_read", NULL, ret);
 		goto out;
 	}
@@ -3442,7 +3496,7 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	}
 	/* A run of operations without a match at the end moved the cursor. */
 	if (!sync.dry_run) {
-		ret = tree_state_write(&sync.state);
+		ret = tree_state_write(&sync.state, &sync.adds);
 		if (ret) {
 			tree_sync_report_error("tree_state_commit_final", NULL, ret);
 			goto out;
@@ -3453,6 +3507,7 @@ static int cmd_bpm_tree_sync(const struct bpm_tree_config *cfg, bool dry_run,
 	}
 out:
 	ret = tree_sync_end(report_path, &sync, ret, cfg->answer, NULL);
+	tree_adds_free(&sync.adds);
 	tree_walk_free(&walk);
 	tree_publication_free(&join_pub);
 	tree_publication_free(&pub);
@@ -4697,7 +4752,7 @@ static int tree_leave_join(const struct tree_leaving *l)
 	bpm_copy_string(st.join_manifest_digest,
 			sizeof(st.join_manifest_digest),
 			l->join_snapshot_digest);
-	return tree_state_write(&st);
+	return tree_state_write(&st, &(struct tree_adds){});
 }
 
 /*
@@ -5257,8 +5312,10 @@ static int tree_assignment_fetch(struct bpm_tree_config *cfg)
 
 /*
  * A sync of the tree the node is told to follow: a leave an earlier sync
- * recorded first, with or without a subscription by now, then the leave
- * the subscription or the tree service asks for, then the sync.
+ * recorded first, with or without a subscription by now, then the loads
+ * boot restore left for the tree the node is on, which a leave takes
+ * away again as it does any other, then the leave the subscription or
+ * the tree service asks for, then the sync.
  */
 static int tree_follow(bool dry_run, const char *report_path)
 {
@@ -5273,6 +5330,8 @@ static int tree_follow(bool dry_run, const char *report_path)
 	if (due.found)
 		return tree_report_idle(report_path, dry_run, TREE_NOT_ASKED,
 					&due.leaving);
+	if (!dry_run)
+		tree_reload_held();
 	ret = load_tree_config(&cfg);
 	/* Optional integration: manual `shirudo upatch` remains valid. */
 	if (ret == -ENOENT)

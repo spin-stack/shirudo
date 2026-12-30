@@ -511,6 +511,28 @@ obs_socket_record(struct socket *sock, __u16 family, __u16 type,
 	entry->val.last_ns = now;
 }
 
+/*
+ * For the hooks that record more after it. The verifier checks a global
+ * function once, and goes on in its caller from one state; inlined, it
+ * checks the rest of the hook again for each way through the record.
+ */
+__attribute__((noinline)) int
+obs_socket_record_global(struct socket *sock __arg_trusted, __u16 operation,
+			 __s32 size, __u64 now)
+{
+	struct sock *sk;
+
+	if (!sock)
+		return 0;
+	sk = sock->sk;
+	if (!sk)
+		return 0;
+	obs_socket_record(sock, BPF_CORE_READ(sk, __sk_common.skc_family),
+			  sock->type, BPF_CORE_READ(sk, sk_protocol),
+			  operation, size, 0, 0, now);
+	return 0;
+}
+
 static __always_inline bool obs_peer_from_sockaddr(struct sockaddr *addr,
 						   int addrlen,
 						   struct net_key *key)
@@ -655,9 +677,7 @@ int BPF_PROG(obs_socket_connect, struct socket *sock, struct sockaddr *address,
 	sk = sock->sk;
 	if (!sk)
 		return 0;
-	obs_socket_record(sock, BPF_CORE_READ(sk, __sk_common.skc_family),
-			  sock->type, BPF_CORE_READ(sk, sk_protocol),
-			  OBS_SOCKET_CONNECT, 0, 0, 0, now);
+	obs_socket_record_global(sock, OBS_SOCKET_CONNECT, 0, now);
 	if (!obs_inet_family(BPF_CORE_READ(sk, __sk_common.skc_family)))
 		return 0;
 	type = sock->type & SOCK_TYPE_MASK;
@@ -695,9 +715,7 @@ int BPF_PROG(obs_socket_sendmsg, struct socket *sock, struct msghdr *msg,
 	sk = sock->sk;
 	if (!sk)
 		return 0;
-	obs_socket_record(sock, BPF_CORE_READ(sk, __sk_common.skc_family),
-			  sock->type, BPF_CORE_READ(sk, sk_protocol),
-			  OBS_SOCKET_SENDMSG, size, 0, 0, now);
+	obs_socket_record_global(sock, OBS_SOCKET_SENDMSG, size, now);
 	if (size <= 0 ||
 	    !obs_inet_family(BPF_CORE_READ(sk, __sk_common.skc_family)))
 		return 0;
@@ -737,9 +755,7 @@ int BPF_PROG(obs_socket_listen, struct socket *sock, int backlog)
 	sk = sock->sk;
 	if (!sk)
 		return 0;
-	obs_socket_record(sock, BPF_CORE_READ(sk, __sk_common.skc_family),
-			  sock->type, BPF_CORE_READ(sk, sk_protocol),
-			  OBS_SOCKET_LISTEN, 0, 0, 0, now);
+	obs_socket_record_global(sock, OBS_SOCKET_LISTEN, 0, now);
 	if (!obs_inet_family(BPF_CORE_READ(sk, __sk_common.skc_family)))
 		return 0;
 	if (!obs_local_from_sock(sk, &key))
@@ -771,9 +787,7 @@ int BPF_PROG(obs_socket_bind, struct socket *sock, struct sockaddr *address,
 	sk = sock->sk;
 	if (!sk)
 		return 0;
-	obs_socket_record(sock, BPF_CORE_READ(sk, __sk_common.skc_family),
-			  sock->type, BPF_CORE_READ(sk, sk_protocol),
-			  OBS_SOCKET_BIND, 0, 0, 0, now);
+	obs_socket_record_global(sock, OBS_SOCKET_BIND, 0, now);
 	if (!obs_inet_family(BPF_CORE_READ(sk, __sk_common.skc_family)))
 		return 0;
 	type = sock->type & SOCK_TYPE_MASK;
@@ -954,10 +968,12 @@ static __always_inline bool obs_pkt_parse(struct __sk_buff *skb,
 	return true;
 }
 
-/* Attribute one packet to its socket's owner and peer. */
-static __always_inline void obs_net_packet(struct __sk_buff *skb,
-					   const struct obs_pkt *pkt,
-					   bool egress)
+/*
+ * Attribute one packet to its socket's owner and peer. Global for the same
+ * reason as obs_socket_record_global().
+ */
+__attribute__((noinline)) int
+obs_net_packet(struct __sk_buff *skb, const struct obs_pkt *pkt, bool egress)
 {
 	struct obs_sock_meta *meta = 0;
 	struct net_entry __arena *e;
@@ -966,6 +982,8 @@ static __always_inline void obs_net_packet(struct __sk_buff *skb,
 	__u64 now = obs_now();
 	int status;
 
+	if (!pkt)
+		return 0;
 	if (sk)
 		meta = bpf_sk_storage_get(&obs_i_sock, sk, 0, 0);
 	if (meta) {
@@ -1008,4 +1026,5 @@ static __always_inline void obs_net_packet(struct __sk_buff *skb,
 	}
 	if (egress)
 		obs_watch_packet(&key, skb->len, now);
+	return 0;
 }

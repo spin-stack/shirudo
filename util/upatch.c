@@ -308,6 +308,8 @@ static void forget_signed_sections(struct upatch *u)
 	u->signed_jar = NULL;
 	u->signed_jar_len = 0;
 	u->signed_config = NULL;
+	u->signed_confidential = false;
+	u->signed_observer = false;
 }
 
 /*
@@ -426,6 +428,20 @@ static void parse_signed_sections(struct upatch *u)
 				goto reject;
 			u->signed_config = data + off;
 			break;
+		case UPATCH_SECTION_CONFIDENTIAL:
+			bit = 256;
+			if (len != sizeof(__le32) || get_le32(data + off) !=
+			    UPATCH_CONFIDENTIAL_VERSION)
+				goto reject;
+			u->signed_confidential = true;
+			break;
+		case UPATCH_SECTION_OBSERVER:
+			bit = 512;
+			if (len != sizeof(__le32) || get_le32(data + off) !=
+			    UPATCH_OBSERVER_VERSION)
+				goto reject;
+			u->signed_observer = true;
+			break;
 		default:
 			goto reject;
 		}
@@ -436,6 +452,13 @@ static void parse_signed_sections(struct upatch *u)
 	if (u->signed_config &&
 	    (u->signed_policy_labels || u->signed_unload_payload ||
 	     u->signed_type || u->signed_jar))
+		goto reject;
+	if ((u->signed_confidential || u->signed_observer) &&
+	    (u->signed_config || u->signed_unload_payload || u->signed_type ||
+	     u->signed_jar))
+		goto reject;
+	/* A label is there for a program that enforces it. */
+	if (u->signed_observer && u->signed_policy_labels)
 		goto reject;
 	return;
 reject:
@@ -655,6 +678,16 @@ bool upatch_signed_config(const struct upatch *u, struct upatch_config *out)
 		return false;
 	return upatch_config_parse(u->signed_config,
 				   sizeof(struct upatch_config_binding), out);
+}
+
+bool upatch_signed_confidential(const struct upatch *u)
+{
+	return u->map && u->signed_confidential;
+}
+
+bool upatch_signed_observer(const struct upatch *u)
+{
+	return u->map && u->signed_observer;
 }
 
 bool upatch_has_decoders(const struct upatch *u)
@@ -1260,16 +1293,27 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 			nr_usdts++;
 			break;
 		case UPATCH_ATTACH_XDP:
-			spec->device_classes = le32_to_cpu(prog.xdp.device_classes);
+			spec->device_classes = le32_to_cpu(prog.device.device_classes);
 			/* A device runs one native XDP program at a time. */
 			if (!spec->device_classes ||
 			    (spec->device_classes & ~(__u32)UPATCH_XDP_ALL) ||
 			    (spec->device_classes & xdp_classes) ||
-			    prog.xdp.reserved ||
+			    prog.device.reserved ||
 			    memcmp(prog.target, empty.target, sizeof(prog.target)) ||
 			    memcmp(prog.map, empty.map, sizeof(prog.map)))
 				goto out;
 			xdp_classes |= spec->device_classes;
+			spec->kind = kind;
+			continue;
+		case UPATCH_ATTACH_TCX_INGRESS:
+		case UPATCH_ATTACH_TCX_EGRESS:
+			spec->device_classes = le32_to_cpu(prog.device.device_classes);
+			if (!spec->device_classes ||
+			    (spec->device_classes & ~(__u32)UPATCH_XDP_ALL) ||
+			    prog.device.reserved ||
+			    memcmp(prog.target, empty.target, sizeof(prog.target)) ||
+			    memcmp(prog.map, empty.map, sizeof(prog.map)))
+				goto out;
 			spec->kind = kind;
 			continue;
 		case UPATCH_ATTACH_KPROBE_MULTI:

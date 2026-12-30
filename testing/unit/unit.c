@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,8 +23,10 @@
 #ifdef UNIT_MSAN
 #include <dirent.h>
 #include <sanitizer/msan_interface.h>
+#include <linux/bpf.h>
 #endif
 
+#include <shirudo/misc.h>
 #include <shirudo/string.h>
 
 #include "unit.h"
@@ -145,6 +148,23 @@ int __wrap_scandirat64(int dirfd, const char *path, struct dirent ***names,
 	for (i = 0; i < n; i++)
 		dirent_unpoison((*names)[i]);
 	return n;
+}
+
+/* bpf(2) has no interceptor: unpoison the BTF and the name it wrote. */
+int __wrap_bpf_btf_get_info_by_fd(int fd, struct bpf_btf_info *info, __u32 *len)
+{
+	__u32 btf_room = info->btf_size, name_room = info->name_len;
+	int ret = __real_bpf_btf_get_info_by_fd(fd, info, len);
+
+	if (ret)
+		return ret;
+	if (info->btf)
+		__msan_unpoison((void *)(uintptr_t)info->btf,
+				min(info->btf_size, btf_room));
+	if (info->name)
+		__msan_unpoison((void *)(uintptr_t)info->name,
+				min(info->name_len + 1, name_room));
+	return 0;
 }
 #endif
 

@@ -5,7 +5,8 @@
  *
  * The domains live in the neighbouring files and are included here so
  * that every hook shares one arena, one task identity and one serializer
- * output map.  Nothing in this upatch enforces; every hook observes.
+ * output map.  Nothing in this upatch enforces; every hook observes,
+ * which it declares, so that a target may load it once the root runs.
  */
 
 #define BPF_NO_KFUNC_PROTOTYPES
@@ -13,10 +14,13 @@
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 #include "decoder.h"
+#include "observer.h"
 #include "serializer.h"
 #include "obs_common.h"
 
 char _license[] SEC("license") = "Dual BSD/GPL";
+
+UPATCH_ONLY_OBSERVES;
 
 /*
  * The exporter associates serializers with named maps and libbpf permits
@@ -87,7 +91,7 @@ int track_dns_query(struct __sk_buff *skb)
 
 	if (parsed)
 		obs_net_packet(skb, &pkt, true);
-	dns_parse_packet(skb, &pkt, parsed, true);
+	obs_dns_query(skb, &pkt, parsed);
 	return 1;
 }
 
@@ -99,7 +103,7 @@ int track_dns_response(struct __sk_buff *skb)
 
 	if (parsed)
 		obs_net_packet(skb, &pkt, false);
-	dns_parse_packet(skb, &pkt, parsed, false);
+	obs_dns_response(skb, &pkt, parsed);
 	return 1;
 }
 

@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <bpf/bpf.h>
@@ -22,6 +23,7 @@
 #include "util/identity.h"
 #include "util/io.h"
 #include "util/paths.h"
+#include "util/upatch.h"
 
 enum root_test_mode {
 	ROOT_NORMAL,
@@ -198,6 +200,30 @@ done:
 #define ARCHIVE_TORN_SIZE	16
 
 /*
+ * Archives the next boot must not take for one its tree is to load:
+ * archive-hold gives an archive the name of a held one, and archive-tree
+ * gives the record of a tree to an archive no tree loaded.
+ */
+static int archive_forge(const char *name, const char *tree)
+{
+	char path[PATH_MAX], held[PATH_MAX];
+	int ret;
+
+	if (strchr(name, '/') ||
+	    snprintf(path, sizeof(path), "%s/%s.upatch", UPATCHES_DIR,
+		     name) >= (int)sizeof(path) ||
+	    snprintf(held, sizeof(held), "%s/%s%s", UPATCHES_DIR, name,
+		     UPATCH_HELD_SUFFIX) >= (int)sizeof(held))
+		return 2;
+	ret = tree ? setxattr(path, XATTR_TREE, tree, strlen(tree), 0) :
+		     rename(path, held);
+	if (ret)
+		fprintf(stderr, "archive %s: %s: %s\n",
+			tree ? "tree" : "hold", path, strerror(errno));
+	return ret ? 1 : 0;
+}
+
+/*
  * The seal lets only a task of the runtime image change an archive, which
  * this helper is.
  */
@@ -219,6 +245,10 @@ static int archive_truncate(const char *name)
 
 int __wrap_main(int argc, const char **argv)
 {
+	if (argc == 3 && !strcmp(argv[1], "archive-hold"))
+		return archive_forge(argv[2], NULL);
+	if (argc == 4 && !strcmp(argv[1], "archive-tree"))
+		return archive_forge(argv[2], argv[3]);
 	if (argc == 4 && !strcmp(argv[1], "config-root"))
 		return config_root_test(argv[2], argv[3]);
 	if (argc == 3 && !strcmp(argv[1], "archive-truncate"))
@@ -226,6 +256,10 @@ int __wrap_main(int argc, const char **argv)
 	if (argc != 4 || strcmp(argv[1], "image") ||
 	    strcmp(argv[2], "update")) {
 		fprintf(stderr, "usage: shirudo-image-fault "
+			"archive-hold <upatch>\n"
+			"       shirudo-image-fault "
+			"archive-tree <upatch> <tree>\n"
+			"       shirudo-image-fault "
 			"image update <prefix>\n"
 			"       shirudo-image-fault "
 			"archive-truncate <upatch>\n");

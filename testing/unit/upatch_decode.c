@@ -30,6 +30,9 @@ struct decoder_fixture {
 	struct upatch_signed_trailer trailer;
 };
 
+/* Whether the map decoded is one of a confidential upatch. */
+static bool confidential;
+
 /*
  * Runs source as the decoder of map records of upatch, from an artifact
  * whose decoder entry names decoder_upatch.
@@ -47,6 +50,7 @@ static void decode_named(const char *upatch, const char *decoder_upatch,
 		.serialized = true,
 		.max_entries = 1,
 		.type_name = "array",
+		.confidential = confidential,
 	};
 	size_t out_len = 0;
 	char *out = NULL;
@@ -142,6 +146,14 @@ static void decoder_instruction_limit_is_enforced(void)
 	decode("function decode(input) while true do end end", -EINVAL, NULL);
 }
 
+/* Three million instructions, more than a full map of kernel-obs takes. */
+static void decoder_of_a_full_map_stays_below_the_limit(void)
+{
+	decode("function decode(input) local n = 0 "
+	       "for i = 1, 1500000 do n = n + 1 end return n end",
+	       0, "1500000");
+}
+
 static void decoder_memory_limit_is_enforced(void)
 {
 	decode("function decode(input) return string.rep('x', 64 * 1024 * 1024) end",
@@ -183,9 +195,9 @@ static void fixed_records_keep_the_first_slot_of_a_chunked_page(void)
 	       0, "{\"got\":\"7,true\"}");
 }
 
-static void decoder_error_is_sanitized(void)
+/* What a decoder that fails with source prints. */
+static void decode_error(const char *source, char *output, size_t size)
 {
-	char output[256] = {};
 	int capture, saved;
 	ssize_t len;
 
@@ -194,16 +206,37 @@ static void decoder_error_is_sanitized(void)
 	saved = dup(STDERR_FILENO);
 	ASSERT_TRUE(saved >= 0);
 	ASSERT_EQ(dup2(capture, STDERR_FILENO), STDERR_FILENO);
-	decode("function decode(input) error('\\27]0;title\\7', 0) end",
-	       -EINVAL, NULL);
+	decode(source, -EINVAL, NULL);
 	ASSERT_EQ(dup2(saved, STDERR_FILENO), STDERR_FILENO);
 	EXPECT_EQ(close(saved), 0);
 	ASSERT_EQ(lseek(capture, 0, SEEK_SET), 0);
-	len = read(capture, output, sizeof(output) - 1);
+	len = read(capture, output, size - 1);
 	ASSERT_TRUE(len > 0);
-	EXPECT_TRUE(str_contains(output, "decoder failed: ?]0;title?\n"));
-	EXPECT_FALSE(memchr(output, '\033', len));
+	output[len] = '\0';
 	EXPECT_EQ(close(capture), 0);
+}
+
+static void decoder_error_is_sanitized(void)
+{
+	char output[256];
+
+	decode_error("function decode(input) error('\\27]0;title\\7', 0) end",
+		     output, sizeof(output));
+	EXPECT_TRUE(str_contains(output, "decoder failed: ?]0;title?\n"));
+	EXPECT_FALSE(str_contains(output, "\033"));
+}
+
+/* The message can hold what the map recorded. */
+static void decoder_error_of_a_confidential_upatch_is_withheld(void)
+{
+	char output[256];
+
+	confidential = true;
+	decode_error("function decode(input) error('record', 0) end",
+		     output, sizeof(output));
+	confidential = false;
+	EXPECT_TRUE(str_contains(output, "decoder failed: message withheld"));
+	EXPECT_FALSE(str_contains(output, "record"));
 }
 
 static const struct unit_case cases[] = {
@@ -211,11 +244,13 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(decoder_tables_are_written_schema_first_then_sorted),
 	UNIT_CASE(decoder_of_a_upatch_with_the_longest_name_runs),
 	UNIT_CASE(decoder_instruction_limit_is_enforced),
+	UNIT_CASE(decoder_of_a_full_map_stays_below_the_limit),
 	UNIT_CASE(decoder_memory_limit_is_enforced),
 	UNIT_CASE(decoder_protected_loops_hit_the_limit),
 	UNIT_CASE(decoder_cannot_reach_unbudgeted_code),
 	UNIT_CASE(fixed_records_keep_the_first_slot_of_a_chunked_page),
 	UNIT_CASE(decoder_error_is_sanitized),
+	UNIT_CASE(decoder_error_of_a_confidential_upatch_is_withheld),
 	{}
 };
 

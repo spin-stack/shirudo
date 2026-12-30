@@ -63,6 +63,14 @@ What shirudo provides
      - Some refusals move no counter; telemetry is the target's own
        account.
      - :ref:`T10 <tm-t10>`, :ref:`R17 <tm-r17>`
+   * - Root does not read, forge or drop unseen what a confidential
+       upatch records
+     - Every command seals its maps to the key in the signed config
+       image, and each export extends a TPM NV index whose writes
+       ``lsm/tpm_command`` keeps to shirudo.
+     - Only for a upatch signed with the mark. Root can stop the exports,
+       and a restored checkpoint takes back the exports since.
+     - :ref:`T13 <tm-t13>`, :ref:`R2 <tm-r2>`, :ref:`R17 <tm-r17>`
    * - Delivered content is authentic
      - Indexes, tree publications and configs are signed; the kernel
        verifies loaders and config roots.

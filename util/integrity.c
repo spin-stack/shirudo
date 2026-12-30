@@ -57,7 +57,7 @@ static const struct {
 	[INTEGRITY_HIBERNATE_LOCATION] = { "HibernateLocation",
 		"EFI variable naming a resume device" },
 	[INTEGRITY_OTHER] = { "Other",
-		"lockdown reason this build does not name" },
+		"lockdown reason without a counter of its own" },
 };
 
 const char *integrity_name(enum integrity_point point)

@@ -80,8 +80,11 @@ static __always_inline bool shirudo_mm_has_uprobes(struct task_struct *task)
  * An exec that fails after its commit dumps core, and so does a crash:
  * the dump runs as the task and unlinks and creates the file
  * core_pattern names, which is root's choice, not the program's.
+ *
+ * A global function: the verifier checks it once in each program, where
+ * inline it went through it again at every check that reached it.
  */
-static __always_inline bool shirudo_task_is_self(const struct sb_id *id)
+__noinline int shirudo_task_is_self(void)
 {
 	struct task_struct *task = bpf_get_current_task_btf();
 	struct task_authority *authority;

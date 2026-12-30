@@ -81,7 +81,46 @@ generic netlink family and refuses a device that reports
 never compares a program's multi-buffer flag with the device's. The
 ``lsm/bpf_prog`` guard refuses XDP
 descriptors to unauthorized callers, including ``BPF_PROG_GET_FD_BY_ID``,
-because netlink accepts these descriptors outside ``bpf()``.
+because netlink accepts these descriptors outside ``bpf()``. It refuses
+``sched_cls`` and ``sched_act`` descriptors for the same reason:
+``cls_bpf`` and ``act_bpf`` take them in a tc netlink request.
+
+tcx attachment
+--------------
+
+tcx uses ``BPF_LINK_CREATE`` with ``attach_type=BPF_TCX_INGRESS`` or
+``BPF_TCX_EGRESS``, ``target_ifindex`` from the same discovery as XDP,
+``flags=BPF_F_BEFORE`` and no relative object, which puts the link at
+the head of the device's chain. shirudo verifies ``BPF_LINK_TYPE_TCX``,
+``tcx.ifindex`` and ``tcx.attach_type`` before pinning. Whether a device
+runs a tcx program comes from ``BPF_PROG_QUERY`` on the device's
+ifindex in that direction, whose program ids it searches for the one the
+``tcx_prog_<n>`` pin holds.
+
+A tcx link stays with its device when the device moves to another
+network namespace. The kernel detaches a device's tcx chain
+(``dev_tcx_uninstall()``) only when the device is unregistered, never in
+``__dev_change_net_namespace()``, so the program keeps running in the
+other namespace and the link keeps reporting the device's ifindex.
+Discovery in the initial namespace no longer sees the device, so no
+upatch selects it and ``XdpCovered`` does not list it. ``upatch
+reconcile`` keeps the pin, whose link ifindex is not 0, and adds no
+link. ``status`` names the location ``tcx/<direction>/ifindex:<n>``, as
+no device of the initial namespace has that ifindex. Moved back with the same
+ifindex, the device runs the program on the same link, and reconcile
+adds nothing.
+
+``if_indextoname()`` resolves in the caller's namespace and the kernel
+hands ifindexes out cyclically, so a device of the initial namespace can
+carry the ifindex a link on a device in another namespace reports.
+``status`` names a device only when that device holds the link:
+``BPF_PROG_QUERY`` on the ifindex in the link's direction returns the ids
+of the chain's links, and the name follows only when the link's own id is
+among them. Otherwise the location is ``ifindex:<n>``. An XDP link is
+placed by the program the device runs, which is all the kernel's link
+dump reports of it, so two XDP links of one upatch on the same ifindex
+running the same program are not told apart; reaching that takes a device
+in another namespace and an ifindex that came round again.
 
 Signing ABI check
 -----------------
@@ -182,12 +221,14 @@ where the caller is the loader.
        ``prog_name`` the upatch name with characters other than
        ``[A-Za-z0-9_.]`` replaced by ``_``, cut to 15, ``signature``,
        ``signature_size``, ``keyring_id`` ``KEY_SPEC_BPF_KEYRING``,
-       ``fd_array`` holding the map, ``fd_array_cnt`` 1, ``log_level`` 1,
-       ``log_size`` 16 MiB, ``log_buf``.
+       ``fd_array`` holding the map, ``fd_array_cnt`` 1. No log on the
+       first pass. After a failure that no shirudo gate counted as its
+       refusal, a second pass starts again from the map with
+       ``log_level`` 1, ``log_size`` 16 MiB and ``log_buf``.
    * - ``BPF_PROG_TEST_RUN``
      - ``prog_fd`` the loader, ``ctx_in`` and ``ctx_size_in``: a context
-       of ``sz``, ``flags``, ``log_level`` 1, ``log_size`` 16 MiB and
-       ``log_buf``, followed by one map descriptor (``map_fd``,
+       of ``sz``, ``flags`` and the ``log_level``, ``log_size`` and
+       ``log_buf`` of the pass, followed by one map descriptor (``map_fd``,
        ``max_entries``, ``initial_value``) per map and one program
        descriptor (``prog_fd``) per program, and 1024 bytes of padding.
        The loader fills the descriptors.
@@ -208,9 +249,9 @@ where the caller is the loader.
    * - ``BPF_OBJ_PIN``
      - Links at ``upatches/<name>/link`` or ``link_<n>``, serializer
        programs at ``serializers/<map>``, the test-run program at
-       ``test``, each XDP program at ``xdp_prog_<n>``, maps at
-       ``maps/<map>``, a config upatch's map at ``config``, under
-       ``/run/shirudo/bpffs``.
+       ``test``, each XDP program at ``xdp_prog_<n>`` and each tcx
+       program at ``tcx_prog_<n>``, maps at ``maps/<map>``, a config
+       upatch's map at ``config``, under ``/run/shirudo/bpffs``.
    * - ``BPF_OBJ_GET``, ``BPF_MAP_LOOKUP_ELEM``
      - For a config upatch, the base's outer map at
        ``upatches/<base>/maps/<map>`` and the slot at its ``key``, which
@@ -294,6 +335,13 @@ numbered as in the signed attach metadata. Every call is
        ``ref_ctr_offsets`` each site's semaphore offset, or 0.
      - Offset count, no return flag, and each site's offset, semaphore
        offset and cookie as signed.
+   * - 128, 129: ``tcx/ingress``, ``tcx/egress``
+     - ``BPF_TCX_INGRESS``, ``BPF_TCX_EGRESS``
+     - ``target_ifindex`` a selected device, ``flags`` ``BPF_F_BEFORE``,
+       ``relative_fd`` 0.
+     - ``BPF_LINK_TYPE_TCX``, ``tcx.ifindex`` of the selected device and
+       ``tcx.attach_type`` as signed. The device class and peer scope
+       are checked again after the attach, as for kind 8.
 
 A kprobe link's perf event comes from ``perf_event_open(2)`` with
 ``type`` read from ``/sys/bus/event_source/devices/kprobe/type``,
@@ -345,6 +393,9 @@ Extended attributes
    * - ``security.bpf.shirudo.uprobe``
      - Beside them, the signed path of the first ``uprobe`` or
        ``uretprobe`` program, which the location of the upatch names.
+   * - ``security.bpf.shirudo.tree``
+     - The ID of the tree that loaded a upatch, on its archive under
+       ``/var/lib/shirudo/upatches``.
    * - ``security.bpf.shirudo.policy``
      - The 8-byte policy bitset of an executable, which the seal adds to
        the task's bits at exec.

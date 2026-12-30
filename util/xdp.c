@@ -844,3 +844,28 @@ out:
 	device_list_free(&list);
 	return ret;
 }
+
+int xdp_device_runs(__u32 ifindex, __u32 prog_id)
+{
+	struct nl_request req = {
+		.hdr.nlmsg_len = NLMSG_LENGTH(sizeof(struct ifinfomsg)),
+		.hdr.nlmsg_type = RTM_GETLINK,
+		.hdr.nlmsg_flags = NLM_F_REQUEST,
+	};
+	struct ifinfomsg info = { .ifi_index = (int)ifindex };
+	struct device_list list = { .first_cap = 1 };
+	int ret;
+
+	/* A device that runs nothing reports program 0. */
+	if (!prog_id)
+		return 0;
+	memcpy(req.data, &info, sizeof(info));
+	ret = nl_exchange(NETLINK_ROUTE, &req, receive_device, &list);
+	if (ret == -ENODEV)
+		ret = 0;
+	else if (!ret)
+		ret = list.count == 1 &&
+		      xdp_device_attached(list.devices) == prog_id;
+	device_list_free(&list);
+	return ret;
+}

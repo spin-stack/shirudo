@@ -25,6 +25,7 @@ static const char *const relative[IMAGE_PATH_COUNT] = {
 	[IMAGE_REPOSITORY_KEYS] = "etc/shirudo/bpm/keys",
 	[IMAGE_TREE_CONF] = "etc/shirudo/bpm/upatch-tree.conf",
 	[IMAGE_NODE_LABELS] = "etc/shirudo/node.labels",
+	[IMAGE_RECORDS_KEY] = "etc/shirudo/records.pub",
 	[IMAGE_TRUSTED_KEYS] = "keys/trusted",
 	[IMAGE_REVOKED_KEYS] = "keys/revoked",
 };

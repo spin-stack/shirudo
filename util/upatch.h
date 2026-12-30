@@ -63,6 +63,8 @@ struct upatch {
 	const __u8			*signed_jar;
 	__u32				signed_jar_len;
 	const __u8			*signed_config;	/* binding */
+	bool				signed_confidential;
+	bool				signed_observer;
 };
 
 /* A struct upatch_config_binding in host order. */
@@ -156,6 +158,10 @@ __u32 upatch_signed_type(const struct upatch *u);
 const void *upatch_signed_jar(const struct upatch *u, __u32 *len);
 /* Whether u is a config upatch, with its binding in out when it is. */
 bool upatch_signed_config(const struct upatch *u, struct upatch_config *out);
+/* Whether u is signed as one whose maps are shown sealed alone. */
+bool upatch_signed_confidential(const struct upatch *u);
+/* Whether u is signed as one whose programs only observe. */
+bool upatch_signed_observer(const struct upatch *u);
 /*
  * Decode a struct upatch_config_binding of len bytes: false unless it
  * names a valid upatch and a map a upatch pins by its name.
@@ -237,6 +243,20 @@ static inline bool kind_is_kprobe_multi(__u32 kind)
 	return kind == UPATCH_ATTACH_KPROBE_MULTI || kind == UPATCH_ATTACH_KRETPROBE_MULTI;
 }
 
+static inline bool kind_is_tcx(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_TCX_INGRESS || kind == UPATCH_ATTACH_TCX_EGRESS;
+}
+
+/*
+ * The kinds that attach once per device of their signed classes, each
+ * kept loaded by a program pin of its own while no device runs it.
+ */
+static inline bool kind_on_device(__u32 kind)
+{
+	return kind == UPATCH_ATTACH_XDP || kind_is_tcx(kind);
+}
+
 /*
  * Whether the size bytes at path hold a string that a policy label can
  * name files with: an absolute path of at most UPATCH_POLICY_PATH_LEN_MAX
@@ -286,11 +306,55 @@ struct upatch_target_err {
  */
 int upatch_restore(const char *path, int root_fd,
 		   struct upatch_target_err *target);
-int upatch_install(const char *path);
-int upatch_remove(const char *path);
 /*
- * The same from a file the caller holds open: fd is read, and path only
- * names it in messages and reports.
+ * Has the kernel check the signature of u and its data as a restore
+ * would, and loads nothing: 0, or 1 once it has said why, naming u as
+ * label.
+ */
+int upatch_verify(struct upatch *u, const char *label);
+/*
+ * An install and a removal that a sync of the tree with ID tree applies:
+ * the install records that tree on the archive, and a upatch whose
+ * archive records a tree is removed only by that tree's.
+ */
+int upatch_install(const char *path, const char *tree);
+int upatch_remove(const char *path, const char *tree);
+
+/* A tree ID is a package name, shorter than BPM_MAX_NAME. */
+#define TREE_ID_MAX	128
+
+/*
+ * The tree whose add loaded the archive of name in the archive
+ * directory dir, or with held the one boot restore holds: 0 with the ID
+ * in tree, -ENODATA when no tree loaded it, or as
+ * upatch_archive_open_at() fails, -ENOENT without the file.
+ */
+int upatch_archive_tree(int dir, const char *name, bool held,
+			char tree[TREE_ID_MAX]);
+
+/*
+ * Where boot restore holds the archive of a upatch a tree loaded and it
+ * could not restore, or did not as its signer says that it only observes:
+ * beside the archives, under a name no scan of them selects, until that
+ * tree's sync loads it again or its delete removes it.
+ */
+#define UPATCH_HELD_SUFFIX	".upatch.held"
+/*
+ * Loads again the held archive of name, as the add of the tree with ID
+ * tree whose state still holds the payload: only when the archive
+ * records that tree and carries that payload. The load removes the held
+ * archive; one that fails leaves it held and marks the upatch for status,
+ * unless boot restore did. With configs it loads a config
+ * upatch alone, and without it any other, as a config loads only after
+ * its base. 0 when there is none, it is of the other kind or it is
+ * loaded, or -errno.
+ */
+int upatch_reload_held(const char *tree, const char *name,
+		       const __u8 payload[UPATCH_PAYLOAD_HASH_LEN],
+		       bool configs);
+/*
+ * As a bpm package does, from a file the caller holds open: fd is read,
+ * and path only names it in messages and reports.
  */
 int upatch_install_fd(const char *path, int fd);
 int upatch_remove_fd(const char *path, int fd);

@@ -2,6 +2,8 @@
 /* Copyright (c) 2026 Authors of shirudo */
 
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -700,6 +702,53 @@ out:
 	return ret;
 }
 
+/* What attest prints for this TPM, at dir/name, over a nonce of 6s. */
+static int evidence_write(const char *dir, const char *name)
+{
+	char path[PATH_MAX];
+	size_t len, cap;
+	__u8 nonce[16];
+	char *doc;
+	int fd, ret;
+
+	memset(nonce, 6, sizeof(nonce));
+	if (strsprintf(path, sizeof(path), "%s/%s", dir, name) < 0)
+		return -ENAMETOOLONG;
+	ret = attest_evidence_config(nonce, sizeof(nonce), 1u << CHAIN_PCR,
+				     NULL, NULL, &doc, &len, &cap);
+	if (ret)
+		return ret;
+	fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	ret = fd < 0 ? -errno : write_complete(fd, doc, len);
+	if (fd >= 0)
+		close(fd);
+	xfree(doc, cap);
+	return ret;
+}
+
+/* Evidence from before the records index's first extension and after it. */
+static int records_evidence(const char *dir, const __u8 event[32])
+{
+	struct tpm *t = NULL;
+	int ret = 1;
+
+	CHECK(!tpm_open(&t));
+	CHECK(!tpm_records_define(t, NULL, 0));
+	tpm_close(t);
+	t = NULL;
+	CHECK(!evidence_write(dir, "defined.json"));
+	CHECK(!tpm_open(&t));
+	CHECK(!tpm_records_extend(t, event));
+	tpm_close(t);
+	t = NULL;
+	CHECK(!evidence_write(dir, "written.json"));
+	ret = 0;
+out:
+	if (t)
+		tpm_close(t);
+	return ret;
+}
+
 /* A file that holds doc, for a reader that takes a path. */
 static int file_of(const char *doc, size_t len, char path[64])
 {
@@ -794,7 +843,7 @@ int main(int argc, char **argv)
 	bool defined = false;
 	int ret = 1;
 
-	CHECK(argc == 2);
+	CHECK(argc == 2 || (argc == 3 && !strcmp(argv[1], "keys")));
 	CHECK(!forge_reply_cases());
 	CHECK(!setenv("TSS2_LOG", "all+TRACE", 1));
 	CHECK(!setenv("TSS2_LOGFILE", "stdout", 1));
@@ -1049,6 +1098,7 @@ int main(int argc, char **argv)
 		tpm_close(t);
 		t = NULL;
 		CHECK(!evidence_verifies());
+		CHECK(argc == 2 || !records_evidence(argv[2], event));
 		puts("the attestation key on P-384 signs with SHA-384, and attest verify takes its evidence");
 	} else if (!strcmp(argv[1], "challenge")) {
 		CHECK(!tpm_nv_define(t, NV_INDEX, policy, NULL, 0));

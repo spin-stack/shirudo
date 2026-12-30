@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,7 @@
 
 #include "testing/helper/java-attach-jvm.h"
 #include "util/java_attach.h"
+#include "java_attach_test.h"
 #include "unit.h"
 
 #define NO_PROPERTY	"0\n#Fri Nov 27 10:31:34 UTC 2026\nuser.dir=/\n"
@@ -273,6 +275,43 @@ static void jvm_whose_properties_say_nothing_is_asked(void)
 	EXPECT_EQ(left, FAKE_OK);
 }
 
+/* The JVM to end once shirudo is connected to it, and before it writes. */
+static pid_t ends_connected;
+
+int __wrap_getsockopt(int fd, int level, int opt, void *val, socklen_t *len)
+{
+	int ret = __real_getsockopt(fd, level, opt, val, len);
+	struct pollfd closed = { .fd = fd };
+
+	if (ends_connected) {
+		EXPECT_EQ(kill(ends_connected, SIGKILL), 0);
+		EXPECT_EQ(poll(&closed, 1, -1), 1);
+		EXPECT_TRUE(closed.revents & POLLHUP);
+		ends_connected = 0;
+	}
+	return ret;
+}
+
+static void jvm_that_closes_the_connection_ends_only_its_attach(void)
+{
+	const struct fake_jvm fake = {
+		.maps_libjvm	= true,
+		.handles_quit	= true,
+		.properties	= NO_PROPERTY,
+	};
+	struct seen seen = {};
+	pid_t pid;
+
+	make_files();
+	pid = fake_jvm_start(&fake);
+	ends_connected = pid;
+	EXPECT_EQ(java_attach_pids(&pid, 1, jar, PROPERTY, see, &seen), 0);
+	EXPECT_EQ(ends_connected, 0);
+	EXPECT_EQ(fake_jvm_end(pid, true), -SIGKILL);
+	remove_files();
+	EXPECT_TRUE(!seen.n || seen.ev.result == JAVA_ATTACH_RESULT_ERROR);
+}
+
 static void jar_must_be_there_and_absolute(void)
 {
 	struct seen seen = {};
@@ -294,6 +333,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(jvm_with_the_property_is_not_asked_again),
 	UNIT_CASE(jvm_with_another_payload_is_not_asked),
 	UNIT_CASE(jvm_whose_properties_say_nothing_is_asked),
+	UNIT_CASE(jvm_that_closes_the_connection_ends_only_its_attach),
 	UNIT_CASE(jar_must_be_there_and_absolute),
 	{}
 };

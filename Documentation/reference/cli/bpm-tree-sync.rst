@@ -35,7 +35,18 @@ that an earlier sync recorded, as step 1 says, and otherwise exits with
 
 #. It finishes a leave that an earlier sync recorded in
    ``/var/lib/shirudo/bpm/tree-leaving.json`` and did not finish, also
-   without a ``upatch-tree.conf``. When the file's ``tree_id`` names
+   without a ``upatch-tree.conf``.
+#. Unless ``--dry-run``, it loads each archive boot restore held,
+   ``/var/lib/shirudo/upatches/<name>.upatch.held``, that records the
+   tree ID of the node's state, as that tree's add: a measured load that
+   checks its uprobe targets and removes the held archive. That comes
+   before it asks the tree service or the registry, so neither can put
+   off a upatch boot restore left for this sync (:ref:`only-observes`). It loads one only for an add
+   ``state.json`` still holds with the payload the held archive carries,
+   and reads it from one file it opens below the sealed archive directory,
+   refusing a mount on the way. One that fails to load stays held,
+   ``status`` lists it under ``BinariesCovered``, and the sync goes on.
+#. When the file's ``tree_id`` names
    another tree than the state does, it leaves the tree of the state: it
    unloads what that tree loaded, measures the leave, drops the tree's
    state and records the tree named as the one it follows, with nothing
@@ -83,7 +94,12 @@ that an earlier sync recorded, as step 1 says, and otherwise exits with
    ``add`` whose kprobe target module is not loaded without loading it,
    records it as ``skipped: module not loaded`` and counts it in
    ``module_skipped`` of the report. Every new operation, matched or
-   not, gets its line in ``outcomes``.
+   not, gets its line in ``outcomes``. An ``add`` records the node's
+   tree ID on the upatch's archive, also when it finds the payload
+   already loaded, and a ``delete`` unloads only a upatch whose archive
+   records no tree or that ID. ``upatch load``, ``upatch unload`` and
+   package installs and removals are refused with ``tree_bound`` for a
+   upatch a tree loaded, also while boot restore holds its archive.
 #. It prints a JSON report to standard output, or to ``--report``,
    also when it fails.
 

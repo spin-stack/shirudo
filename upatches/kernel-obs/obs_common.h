@@ -313,14 +313,19 @@ static __always_inline bool obs_words_equal(const void __arena *a,
 {
 	const __u64 __arena *x = a;
 	const __u64 *y = b;
+	__u64 diff = 0;
 	__u32 i;
 
+	/*
+	 * One branch and not one per word, each of which the verifier
+	 * follows; the barrier keeps clang from putting them back.
+	 */
 #pragma clang loop unroll(full)
 	for (i = 0; i < words; i++) {
-		if (x[i] != y[i])
-			return false;
+		diff |= x[i] ^ y[i];
+		barrier_var(diff);
 	}
-	return true;
+	return !diff;
 }
 
 static __always_inline __u32 obs_hash_words(const void *p, __u32 words)

@@ -52,7 +52,8 @@ the test ``upatch list`` and ``status`` take for loaded:
   ENTRIES. ENTRIES counts the entries read, at most 256 unless
   ``--show-full``, with ``+`` when there are more; ``none`` for a map read
   through its serializer or of a type shirudo cannot read, ``?`` when the
-  read fails. ``upatch map`` and ``--json`` show the contents.
+  read fails. ``upatch map`` and ``--json`` show the contents. For a
+  confidential upatch it is ``sealed``, and the maps are not read.
 - with ``--source``, the source lines from the program's BTF line info,
   which the signed loader installed. They are exact but cover only the
   lines the compiler kept.
@@ -86,7 +87,10 @@ Options
        ``program_id`` and ``missed_runs``), ``source``, whether or not
        ``--source`` is given, and ``maps``, one object per map as ``upatch
        map --json`` prints it, with its entries, or with ``name``,
-       ``type``, ``max_entries`` and ``error`` when the read fails.
+       ``type``, ``max_entries`` and ``error`` when the read fails. A
+       map of a confidential upatch has ``name``, ``type``,
+       ``max_entries`` and ``envelope``, its entries sealed
+       (:doc:`/reference/formats/sealed-records`).
    * - ``--show-full``
      - none
      - off
@@ -111,7 +115,10 @@ Exit status
    * - 1
      - The upatch is not loaded (``upatch get: <name> is not loaded``),
        its pins or its program cannot be read (``upatch get: cannot read
-       <name>: <error>``), or the JSON document could not be built.
+       <name>: <error>``), or the JSON document could not be built. Also
+       a confidential upatch on a target without a valid
+       ``etc/shirudo/records.pub`` in its config image, in text and JSON
+       alike.
    * - 2
      - A usage error: no name, a second name, an unknown option or one
        given twice, or an invalid name.

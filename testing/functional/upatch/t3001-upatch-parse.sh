@@ -116,6 +116,38 @@ assert report["category"] == "parser_rejected", report
 assert report["upatch"]["name"] == "a\x1b[2Jb\x9bc\ufffd", report
 PY
 '
+test_expect_success 'a refused load writes no --get document' '
+	! "$S" upatch load --get "$WORK/get.json" "$WORK/controls-in-name" \
+		2>/dev/null &&
+	[ ! -e "$WORK/get.json" ]
+'
+test_expect_success 'upatch load refuses --report - with --get -' '
+	"$S" upatch load --report - --get - "$WORK/garbage" \
+		>"$WORK/both.out" 2>"$WORK/both.err"
+	[ $? -eq 2 ] && [ ! -s "$WORK/both.out" ] &&
+	grep -q "name the same file" "$WORK/both.err"
+'
+test_expect_success 'upatch load refuses --report and --get of one file' '
+	: >"$WORK/same.json" && ln "$WORK/same.json" "$WORK/link.json" &&
+	"$S" upatch load --report "$WORK/same.json" \
+		--get "$WORK/same.json" "$WORK/garbage" 2>"$WORK/same.err"
+	[ $? -eq 2 ] && grep -q "name the same file" "$WORK/same.err" &&
+	"$S" upatch load --report "$WORK/same.json" \
+		--get "$WORK/link.json" "$WORK/garbage" 2>/dev/null
+	[ $? -eq 2 ]
+'
+test_expect_success 'upatch load refuses two spellings of one file not made yet' '
+	"$S" upatch load --report "$WORK/new.json" \
+		--get "$WORK/./new.json" "$WORK/garbage" 2>"$WORK/new.err"
+	[ $? -eq 2 ] && grep -q "name the same file" "$WORK/new.err" &&
+	[ ! -e "$WORK/new.json" ]
+'
+test_expect_success 'upatch load refuses --get of the upatch it loads' '
+	cp "$WORK/garbage" "$WORK/input" &&
+	"$S" upatch load --get "$WORK/input" "$WORK/input" 2>"$WORK/in.err"
+	[ $? -eq 2 ] && grep -q "names the upatch it loads" "$WORK/in.err" &&
+	cmp -s "$WORK/garbage" "$WORK/input"
+'
 test_expect_success 'upatch info --json grows to hold a long escaped path' '
 	dir=$WORK && seg=$(printf "\001%.0s" $(seq 200)) &&
 	for i in $(seq 15); do dir=$dir/$seg; done &&

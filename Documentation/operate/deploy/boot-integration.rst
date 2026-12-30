@@ -602,7 +602,7 @@ Boot and verify
         UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
         TpmMeasured        OK      NV index 0x01818E00 readable
         ConfigActive       OK      config 0bf6491fdc7b.. is active
-        XdpCovered         OK      every device an XDP upatch selects runs it
+        XdpCovered         OK      every device an XDP or tcx upatch selects runs it
         BinariesCovered    OK      every labeled or probed file has its label or its probes
         TreeApplied        OK      no upatch tree configured
 

@@ -21,7 +21,7 @@ Usage
 .. code-block:: none
 
    shirudo attest predict --cert <cert.der>... [--upatch <file.upatch>]...
-                          [--expect [java:]<name>=<digest>]... [--tree-root <digest>]
+                          [--expect [<kind>:]<name>=<digest>]... [--tree-root <digest>]
                           [--event <event>]...
                           [--bind-pcr 9=<value> --bind-pcr 11=<value>
                            --writer-public <point>] [--json]
@@ -129,11 +129,13 @@ Options
      - An artifact archived on the target at boot. Repeatable, each
        upatch name once across ``--upatch`` and ``--expect``.
    * - ``--expect``
-     - ``[java:]<name>=<digest>``
-     - An archived upatch by name and payload digest, ``java:`` before
-       the name for a Java upatch. Repeatable. The name is one a upatch
-       can have, see :doc:`/concepts/upatches-and-packages`, and comes
-       once.
+     - ``[<kind>:]<name>=<digest>``
+     - An archived upatch by name and payload digest. The kind is ``java``
+       for a Java upatch and ``deferred`` for one that only observes and
+       that boot restore leaves for its tree's sync
+       (:ref:`only-observes`); any other has none. Repeatable. The name is
+       one a upatch can have, see :doc:`/concepts/upatches-and-packages`,
+       and comes once.
    * - ``--tree-root``
      - ``<digest>``, 64 hex characters
      - The upatch tree projection root at boot. Default: all zero.

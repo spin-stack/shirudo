@@ -222,8 +222,8 @@ Find the cause
         - Nothing of that name is loaded. Exit status 0, nothing measured.
       * - ``pin``
         - ``detach_failed``
-        - The unload was measured, but the pins could not be removed.
-          Apply the directive again.
+        - The unload was measured, but the pins could not be removed, or
+          the archive could not be removed. Apply the directive again.
 
    Figure 1 shows the order behind these rows. A load pins before it
    extends the register, so a failed archive copy or extend undoes it. An

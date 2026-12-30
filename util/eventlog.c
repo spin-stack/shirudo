@@ -731,8 +731,9 @@ struct upatches_ctx {
 
 /* The fields one line's set entries are parsed into, for that line only. */
 struct upatches_set {
-	struct upatches_ctx	*u;
-	const struct json_field	*entry;
+	struct upatches_ctx		*u;
+	const struct json_field		*entry;
+	enum eventlog_upatch_event	event;
 };
 
 /* Pin and archive membership use the same bytes as measurement replay. */
@@ -755,7 +756,7 @@ static int upatches_set_entry(void *arg)
 
 	if (!s->entry[0].seen || !s->entry[1].seen)
 		return -EINVAL;
-	u->ret = upatches_member(u, EVENTLOG_UPATCH_LOAD);
+	u->ret = upatches_member(u, s->event);
 	u->name[0] = '\0';
 	u->payload_hex[0] = '\0';
 	return u->ret;
@@ -771,18 +772,22 @@ static int upatches_line(const char *line, size_t len, bool is_init,
 		{ "payload_sha256", JSON_T_STRING, u->payload_hex,
 		  sizeof(u->payload_hex), 0, NULL, 0 },
 	};
-	struct upatches_set entries = { u, entry };
-	struct json_array set = { upatches_set_entry, &entries };
+	struct upatches_set loaded = { u, entry, EVENTLOG_UPATCH_LOAD };
+	struct upatches_set left = { u, entry, EVENTLOG_UPATCH_DEFERRED };
+	struct json_array set = { upatches_set_entry, &loaded };
+	struct json_array deferred = { upatches_set_entry, &left };
 	__u32 payload_type;
 	char type[32];
 	bool load;
-	/* Only an init record's set lists what boot restore loaded. */
+	/* Only an init record lists what boot restore loaded and deferred. */
 	struct json_field f[] = {
 		{ "type", JSON_T_STRING, type, sizeof(type), 0, NULL, 0 },
 		{ is_init ? "set" : NULL, JSON_T_ARRAY, &set, 0, 0, entry,
 		  ARRAY_SIZE(entry) },
 		{ "upatch", JSON_T_OBJECT, NULL, 0, 0, entry,
 		  ARRAY_SIZE(entry) },
+		{ is_init ? "deferred" : NULL, JSON_T_ARRAY, &deferred, 0, 0,
+		  entry, ARRAY_SIZE(entry) },
 	};
 	int ret;
 

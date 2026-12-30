@@ -35,6 +35,13 @@ signer-selected map FD supplied through the loader context.
 In `bpf/libbpf.c`, loader generation skips the userspace arena mapping:
 only the target has the arena FD. It rejects global arena variables
 because the generated loader cannot copy their initial values.
+`bpf_object__set_vmlinux_btf()` gives an object the kernel BTF its
+caller already holds, so a process that loads several objects reads and
+parses that BTF once; the object does not free it.
+CO-RE relocation finds the vmlinux candidates of all of an object's
+local types in one pass over the kernel BTF, `bpf_core_add_cands_all()`,
+where upstream makes one pass for each type; the candidate lists are the
+same, which the `libbpf_core` unit suite checks.
 `bpf/btf_dump.c` preserves complete native GNU attribute spellings without
 wrapping them twice, and reads an enum value at an address its size does
 not divide by copying it to an aligned buffer, as it reads such an int,

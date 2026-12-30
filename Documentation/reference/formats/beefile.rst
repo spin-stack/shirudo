@@ -221,6 +221,13 @@ from the artifact's payload digest, so a package always ships both.
        signs its ``.jar`` source as a Java agent (see
        :doc:`/reference/cli/build`) and takes no ``[[upatches.rodata]]``
        or ``[[upatches.policy]]``.
+   * - ``confidential``
+     - boolean
+     - no
+     - ``true`` marks the upatch confidential, as ``shirudo build
+       --confidential`` does (:doc:`/reference/cli/build`). ``false``,
+       the default, does not. ``bpm build`` refuses ``true`` on a
+       ``java`` upatch and on one with an ``[upatches.config]``.
    * - ``load_target``
      - string
      - no

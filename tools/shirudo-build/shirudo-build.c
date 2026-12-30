@@ -56,6 +56,7 @@ enum build_opt {
 	BUILD_CONFIG_BASE,
 	BUILD_CONFIG_MAP,
 	BUILD_CONFIG_KEY,
+	BUILD_CONFIDENTIAL,
 };
 
 static const struct opt_spec build_opts[] = {
@@ -108,6 +109,9 @@ static const struct opt_spec build_opts[] = {
 		".rodata" },
 	[BUILD_CONFIG_KEY] = { "--config-key", 0, 0, "<n>",
 		"with --config-base, the key of the slot in that map" },
+	[BUILD_CONFIDENTIAL] = { "--confidential", 0, 0, NULL,
+		"mark the upatch confidential: the target shows what its maps "
+		"hold only sealed to the key of its config image" },
 };
 
 static const struct help_section build_sections[] = {
@@ -249,7 +253,7 @@ static int build_upatch_main(int argc, const char **args,
 	char name_buf[256];
 	const char *bpf_o;
 	int emit_artifacts = 0;
-	bool java = false, bpf = false;
+	bool java = false, bpf = false, confidential = false;
 	int pkey_explicit = 0;
 	int cert_explicit = 0;
 	struct opt_parser p;
@@ -342,6 +346,9 @@ static int build_upatch_main(int argc, const char **args,
 				return EXIT_USAGE;
 			config.key = (__u32)key;
 			break;
+		case BUILD_CONFIDENTIAL:
+			confidential = true;
+			break;
 		case OPT_ARG:
 			if (input) {
 				opt_usage(&p, "unexpected argument '%s'",
@@ -371,6 +378,12 @@ static int build_upatch_main(int argc, const char **args,
 	     !opt_given(&p, BUILD_CONFIG_KEY) || unload_name || bpf ||
 	     name_has_suffix(input, strlen(input), ".jar"))) {
 		opt_usage(&p, "--config-base, --config-map and --config-key go together, with a BPF input and without --bpf");
+		return EXIT_USAGE;
+	}
+	if (confidential &&
+	    (is_config || unload_name || bpf ||
+	     name_has_suffix(input, strlen(input), ".jar"))) {
+		opt_usage(&p, "--confidential takes a BPF input, without --bpf or --config-base");
 		return EXIT_USAGE;
 	}
 	if (java && (!unload_name || !payload_sha256_hex)) {
@@ -584,7 +597,7 @@ static int build_upatch_main(int argc, const char **args,
 		usrc->one_upatch = true;
 		ret = build_package_load(bpf_o, src_path, output, name,
 					 NULL, 0, is_config ? &config : NULL,
-					 usrc, pkey, cert);
+					 confidential, usrc, pkey, cert);
 	}
 
 out:

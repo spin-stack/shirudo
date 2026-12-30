@@ -452,6 +452,10 @@ links, devices, FIFOs and sockets are refused with ``EPERM``.
      - The upatch tree subscription, see `Tree subscription`_.
    * - ``etc/shirudo/node.labels``
      - The labels tree selectors match, see `Node labels`_.
+   * - ``etc/shirudo/records.pub``
+     - The public key that the maps of confidential upatches are sealed
+       to, 1665 bytes, see :ref:`records-key`. Without it the commands
+       that show those maps refuse.
    * - ``keys/trusted/<name>.der``
      - Further BPF signing certificates. Each needs a
        ``keys/trusted/<name>.vouch`` from an already trusted key, and

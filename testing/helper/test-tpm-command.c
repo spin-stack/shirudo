@@ -73,7 +73,12 @@ int main(void)
 		failures += check(shirudo_tpm_access(command, 18, 13),
 				  SHIRUDO_TPM_RUNTIME,
 				  "config NvPCR stays reserved with a config PCR");
+		/* The records index: every mutation, extension included. */
 		put32(command + 14, 0x01818e05);
+		access = shirudo_tpm_access(command, 18, 13);
+		failures += check(access, SHIRUDO_TPM_RUNTIME, "records index mutation");
+		failures += check_runtime_only(access, "records index mutation");
+		put32(command + 14, 0x01818e06);
 		failures += check(shirudo_tpm_access(command, 18, 0x01818e04),
 				  SHIRUDO_TPM_PUBLIC, "NV mutation past the reserved block");
 		put32(command + 14, 0x01500000);
@@ -132,10 +137,16 @@ int main(void)
 	put32(command + 14, 0x4000000c);
 	failures += check(shirudo_tpm_access(command, 18, 13),
 			  SHIRUDO_TPM_RUNTIME, "policy deletion names NV before platform");
+	put32(command + 10, 0x01818e05);
+	failures += check(shirudo_tpm_access(command, 18, 13),
+			  SHIRUDO_TPM_RUNTIME, "records index deletion by policy");
 	put32(command + 10, 0x01d10202);
 	failures += check(shirudo_tpm_access(command, 18, 13),
 			  SHIRUDO_TPM_RUNTIME, "systemd NvPCR deletion by policy");
 	packet(command, 0x13b, 14);
+	put32(command + 10, 0x01818e05);
+	failures += check(shirudo_tpm_access(command, 14, 13),
+			  SHIRUDO_TPM_RUNTIME, "records index authorization change");
 	put32(command + 10, 0x01d10202);
 	failures += check(shirudo_tpm_access(command, 14, 13),
 			  SHIRUDO_TPM_RUNTIME, "systemd NvPCR authorization change");
@@ -151,6 +162,9 @@ int main(void)
 	put32(command + 18, 0x01818e04);
 	failures += check(shirudo_tpm_access(command, 32, 0x01818e04),
 			  SHIRUDO_TPM_RUNTIME, "config NvPCR redefinition");
+	put32(command + 18, 0x01818e05);
+	failures += check(shirudo_tpm_access(command, 32, 13),
+			  SHIRUDO_TPM_RUNTIME, "records index definition");
 	packet(command, 0x12a, 45);
 	command[1] = 2;
 	put32(command + 10, 0x4000000c);

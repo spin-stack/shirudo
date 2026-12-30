@@ -88,7 +88,7 @@ Check that init worked
         UpatchesMeasured   OK      every pinned or archived upatch is in this boot's records
         TpmMeasured        OK      NV index 0x01818E00 readable
         ConfigActive       OK      config 0bf6491fdc7b.. is active
-        XdpCovered         OK      every device an XDP upatch selects runs it
+        XdpCovered         OK      every device an XDP or tcx upatch selects runs it
         BinariesCovered    OK      every labeled or probed file has its label or its probes
         TreeApplied        OK      no upatch tree configured
 
@@ -115,7 +115,7 @@ Check that init worked
    ``Status: ok`` and every condition ``OK`` mean that enforcement is
    attached, the ``.bpf`` keyring is the one init sealed, the register
    matches the eventlog, every pinned upatch is measured, the config is
-   active and every device an XDP upatch selects runs it.
+   active and every device an XDP or tcx upatch selects runs it.
 
 2. Read where the register was bound:
 
@@ -331,8 +331,8 @@ failed to apply <file>`` and ``init: boot-restore failed; further
 changes and attestation remain blocked``. The upatches it loaded before
 that one stay loaded, and no register measures them. The archive is
 sealed, so the next boot tries the same upatch again. The usual cause is
-a kernel on which the upatch no longer loads, or a device that an XDP
-upatch selects whose driver refuses it. :ref:`boot-restore-lockout`
+a kernel on which the upatch no longer loads, or a device that an XDP or
+tcx upatch selects whose driver refuses it. :ref:`boot-restore-lockout`
 describes the way out.
 
 A upatch whose uprobe names a binary that is gone, or that a package
@@ -343,7 +343,20 @@ another build``, or ``is missing``. ``shirudo status`` then reports
 ``degraded`` and lists the upatch under ``BinariesCovered`` until the
 next boot, see :ref:`status-degraded`. A config upatch of a base left
 out so is left out with it, with ``boot-restore: <name> is not restored
-and its archive is removed, its base <base> is not loaded``.
+and its archive is removed, its base <base> is not loaded``. The archive
+of a upatch that ``bpm tree sync`` loaded is held instead, with ``its
+archive is held for its tree``, and the tree's next sync loads it again
+once the binary is the build it was made for, a config upatch after its
+base.
+
+A upatch that is signed to only observe (:ref:`only-observes`) and that
+``bpm tree sync`` loaded does not hold the boot up. Init leaves it for
+the tree's next sync, with ``boot-restore: <name> only observes and is
+left for the tree <tree-id> to load``, and records it as deferred. Until
+that sync, which ``shirudo-bpm-tree-sync.timer`` starts 60 to 75 seconds
+after boot, the upatch is not loaded. Where that is too long, run
+``systemctl start shirudo-bpm-tree-sync.service`` once the root file
+system runs.
 
 Init stops the same way, with ``boot-restore: cannot read the pins of
 <name>`` and the error, when it cannot read the pin directory of an

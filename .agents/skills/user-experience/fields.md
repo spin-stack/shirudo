@@ -32,6 +32,8 @@ last column, never aligned with the names here.
 | Base a config upatch goes into | `Config base:`, under `Signed sections:` in `upatch info` | | `config_base` | `upatch info`, `upatch get` | |
 | Outer map of that base | `Config map:`, under `Signed sections:` in `upatch info` | | `config_map` | `upatch info`, `upatch get` | |
 | Key of the config's slot in it | `Config key:`, under `Signed sections:` in `upatch info` | | `config_key` | `upatch info`, `upatch get` | |
+| Whether its maps are shown sealed alone | `Confidential:`, `yes`, under `Signed sections:`, left out of any other upatch | | `confidential` | `upatch info` | |
+| Whether its programs only observe | `Observes only:`, `yes`, under `Signed sections:`, left out of any other upatch | | `observes_only` | `upatch info` | |
 | Path of the file | `Path:` | | `path` | `upatch info`, `keys` | |
 | Version of the container format | `Format version:` | | `format_version` | `upatch info` | |
 | Verifier log size the writer set | `Log buffer size:` | | `log_buffer_size` | `upatch info` | `log_buf_sz` in the header, as the format names it |
@@ -41,6 +43,7 @@ last column, never aligned with the names here.
 | Where a program attaches | `Location:` | LOCATION | `location` | `upatch get`, `status` | |
 | Runs the kernel skipped | `Missed runs:` | MISSED | `missed_runs` | `upatch get`, `status` | |
 | Kernel program ID | `Program ID:` | PROGRAM ID | `program_id` | `upatch get` | |
+| Upatches left for the next tree sync | `Deferred to the next tree sync:` | | `deferred`, with `name` and `payload_sha256` | `status`, the `init` record | `deferred:` before a name in `--expect` |
 | When a upatch was loaded | `Loaded at:` | | `loaded_at` | `upatch get`, `status` | |
 | Time since the load | `Age:` | AGE | `age_sec`, seconds | `upatch get`, `status` | |
 | upatch a map belongs to | `upatch:` | UPATCH | `upatch` | `upatch map`, `upatch info` | |

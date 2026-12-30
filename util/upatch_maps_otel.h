@@ -76,6 +76,15 @@ int upatch_maps_otel_send_decoded(const struct map_view *v,
 				  const struct otel_opts *opts);
 
 /*
+ * Send the line that carries a sealed map of upatch as one log record,
+ * whatever signal its decoder selects: -E2BIG past the size of a log
+ * record, which no snapshot in S3 stands in for.
+ */
+int upatch_maps_otel_send_sealed(const struct otel_opts *opts,
+				 const char *upatch, const char *line,
+				 size_t len) __must_check;
+
+/*
  * Send body_len bytes as the string body of one OTLP log with a single
  * string attribute. The receiver decodes the very bytes passed in; a
  * body with a NUL or malformed UTF-8 is -EILSEQ and nothing is sent.

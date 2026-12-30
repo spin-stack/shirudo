@@ -1225,12 +1225,14 @@ Attestation, event logs and TPM
        is the digest, or zeros with the error; a BPF or Java load or
        unload takes the model's tag
    * - ``measured-fold-model``
-     - ``measured_event()``, ``measured_holds()``
-     - Every sequence of up to six init, load and unload records over two
-       names and two payloads
+     - ``measured_event()``, ``measured_holds()``,
+       ``measured_deferred()``
+     - Every sequence of up to six init, load, unload and deferral records
+       over two names and two payloads
      - The set holds a name with a payload exactly as the Lean model
-       ``Shirudo.UpatchLoad`` folds the records, and never with the empty
-       payload of a missing xattr
+       ``Shirudo.UpatchLoad`` folds the records, has it as deferred
+       exactly while the last of its records is its deferral, and never
+       either with the empty payload of a missing xattr
    * - ``eventlog-records``
      - ``log_records()``
      - Logs of 0 to 32 bytes
@@ -1444,7 +1446,8 @@ upatch format, metadata and writers
    * - ``upatch-signed-sections``
      - ``parse_signed_sections()``
      - Data of 15, 16, 40 and 64 bytes
-     - Sections kept only behind a valid trailer, the directory ending
+     - A ``CONF`` or ``OBSV`` mark kept beside no unload digest, payload
+       type or jar; sections kept only behind a valid trailer, the directory ending
        where the trailer begins, so that the signed trailer gives the
        length of the data, each section inside the data below the
        directory; none of a directory with a reserved word set or a tag
@@ -1462,8 +1465,9 @@ upatch format, metadata and writers
        terminated map name a upatch pins; a valid binding makes a valid
        section exactly when its map index is below the map count and 64
        in a upatch without programs, and is kept only then and without
-       policy labels, an unload digest, a payload type or a jar, and it
-       is the section the directory names
+       policy labels, an unload digest, a payload type, a jar or a
+       ``CONF`` or ``OBSV`` mark, and it is the section the directory
+       names
    * - ``upatch-signed-name``
      - The ``NAME`` and ``DECODERS`` sections of
        ``parse_signed_sections()``
@@ -1508,7 +1512,7 @@ upatch format, metadata and writers
        accepted program has a known role and kind, a terminated target
        and map, uprobe fields only on a uprobe, kprobe names only on a
        kprobe multi program, and device classes, set and within the
-       known mask, only on XDP
+       known mask, only on XDP and tcx
    * - ``upatch-prog-count``
      - The program count ``prog_specs_parse()`` takes from the header
      - Tables of 3, 16, 176 and 336 bytes, any count larger than they
@@ -1659,6 +1663,18 @@ upatch format, metadata and writers
        refused. The proof checks every byte the writer emits against the
        expected XDP table and gives that table to the reader. The target
        block parser loops are unreachable.
+   * - ``upatch-writer-tcx``
+     - The tcx entries of ``build_prog_metadata()``
+     - ``tcx/ingress/`` and ``tcx/egress/`` with a first digit of 0, 1, 2,
+       4, 8 or 9 and any 3 bytes behind it; one program, two of both
+       directions that start with 1, one beside an ``xdp/2`` program, and
+       ``tcx/egress``, ``tcx/egress/`` and ``tc``
+     - The kind read back is the section's direction and the device
+       classes its decimal mask; a mask the reader refuses and a section
+       without one are refused, and two programs may share a class. The
+       proof checks every byte the writer emits against the expected table
+       and gives that table to the reader. The target block parser loops
+       are unreachable.
    * - ``upatch-writer-uprobes``
      - The uprobe target block of ``build_prog_metadata()``
      - 22 objects from a table: each uprobe section form at the path
@@ -2402,7 +2418,8 @@ Attestation, event logs and TPM
      - ``bytes_injective``: two admitted events hash the same bytes only
        when they are the same event, a Java load or unload never a BPF
        one; ``listing_injective``: the init event's listing spells one set,
-       each member's type with it, while no name holds a newline;
+       with each member whether it is a Java upatch and whether boot
+       restore deferred it, while no name holds a newline;
        ``sorts_unique``: ``qsort()`` leaves a set of distinct names in one
        order; ``replay_injective_on``, ``replay_collision``: equal
        registers come from the same typed events in the same order, or
@@ -2424,8 +2441,11 @@ Attestation, event logs and TPM
        the listing of a non-empty set and the NV extend by review
    * - ``Shirudo.Measured``, ``measured_event()`` of :src:`util/measured.c`
      - ``holds_iff``: ``measured_holds()`` finds a name and payload exactly
-       when the last init, load or unload bearing on the name is its load
-       with that payload; ``measuredSet_nodup``: each name once;
+       when the last init, load, deferral or unload bearing on the name is
+       its load with that payload; ``deferred_iff``:
+       ``measured_deferred()`` finds it exactly when that last event is its
+       deferral, so ``deferred_not_held``: never one the set holds;
+       ``measuredSet_nodup``: each name once;
        ``measuredSet_init``: an init record starts the set over;
        ``holds_last_load``, ``not_holds_after_unload``
      - None
@@ -2438,10 +2458,12 @@ Attestation, event logs and TPM
        ``read_leave``: every
        record the writers give reads back as exactly the events
        ``Shirudo.Measured`` folds, whatever its other fields hold;
-       ``load_from_fields``, ``unload_from_fields``, ``init_from_type``:
+       ``load_from_fields``, ``deferred_from_fields``,
+       ``unload_from_fields``, ``init_from_type``:
        from any line, a load or an unload comes only from that line's
-       ``type`` and ``upatch`` member, or from an entry of an init
-       record's ``set`` that names both its fields, each with a name and
+       ``type`` and ``upatch`` member, or a load from an entry of an init
+       record's ``set`` that names both its fields, a deferral only from
+       such an entry of its ``deferred``, each with a name and
        a payload ``upatch_member_valid()`` accepts, and an init event only
        from a ``type`` of ``init``
      - ``json_parse()`` hands over the members as the line holds them,
@@ -2583,8 +2605,9 @@ upatch format, metadata and writers
        root changes only unlabeled archive files and brings files back;
        an archive file a boot removes without a record, for a revoked
        key before the restore, for a uprobe target that is missing or
-       another build during it, or for a config upatch whose base it left
-       out, goes in a separate step, at any time; a config upatch's slot
+       another build during it, for a config upatch whose base it left
+       out, or because the upatch only observes and is left for its tree's
+       sync, goes in a separate step, at any time; a config upatch's slot
        is one of its pins, and its refusals come before any write, but for
        the slot's refusal of its map, which is undone as a failed attach
        is. For ``replay_differs`` the idealized hash of
@@ -2623,10 +2646,11 @@ a proof covers.
        :src:`util/image_runtime.c`, :src:`util/initrd.c`,
        :src:`util/integrity.c`, :src:`util/java_agent.c`,
        :src:`util/java_attach.c`,
+       :src:`util/kernel_btf.c`,
        :src:`util/kernel_prereq.c`, :src:`util/keyring.c`,
        :src:`util/preflight.c`, :src:`util/runtime_entry.c`,
        :src:`util/seal.c`,
-       :src:`util/tamper.c`, :src:`util/upatch_files.c`,
+       :src:`util/tamper.c`, :src:`util/tcx.c`, :src:`util/upatch_files.c`,
        :src:`util/upatch_maps.c`,
        :src:`util/upatch_pins.c`, :src:`util/upatch_resolve.c`,
        :src:`util/upatch_verify.c`,
@@ -2638,10 +2662,17 @@ a proof covers.
    * - :src:`util/crypto_openssl.c`, :src:`util/curl.c`,
        :src:`util/elf_target.c`, :src:`util/http.c`,
        :src:`util/kernel_abi.c`,
+       :src:`util/hpke.c`,
        :src:`util/nv_writer.c`, :src:`util/sign.c`,
        :src:`util/tls_openssl.c`, :src:`util/upatch_decode.c`
      - Mostly calls into a library a harness would have to model whole:
        OpenSSL, libcurl, libelf, the BTF reader of libbpf and LuaJIT
+   * - :src:`tools/shirudo-build/observer.c`
+     - The builder's check of a upatch that says it only observes: lists
+       of helpers and kfuncs, and the constant each path of a program
+       returns, over the programs libbpf linked. The ``observer`` unit
+       cases run it on each kind of path. The mark it lets through is
+       the signer's word either way. No harness is written for it yet
    * - :src:`util/format.c`, :src:`util/help.c`, :src:`util/report.c`,
        :src:`util/timefmt.c`, :src:`util/upatch_table.c`
      - Output for people: sizes, durations, help, the load report and
@@ -2650,6 +2681,14 @@ a proof covers.
        through the emitters the proofs cover
    * - :src:`util/loader.c`
      - Data only: the embedded BPF objects
+   * - :src:`util/records.c`
+     - The place of the records chain in its state file and in the TPM,
+       which ``t4011`` drives through stops, resets, restores and clones
+       on the libtpms simulator. No harness is written for it yet
+   * - :src:`util/sealed_map.c`
+     - Joins the decoder, the JSON emitter and the envelope, and checks
+       the records key of the signed config image; ``sealed_map`` opens
+       what it seals. No harness is written for it yet
    * - :src:`util/tenant.c`
      - Reads the tenant token from the signed config image, or from a
        file only its owner can read, and checks it a character at a

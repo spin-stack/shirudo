@@ -7,6 +7,7 @@
  * runtime/config mounts alongside the shared bpffs and BPF admission checks.
  */
 #include "verity.h"
+#include "cgroup_device.h"
 #include <bpf/bpf_endian.h>
 #include <shirudo/pin_grant.h>
 
@@ -20,7 +21,7 @@ static __always_inline int shirudo_self_or_deny(enum tamper_point point)
 	__u32 zero = 0;
 
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
-	if (!id || !shirudo_task_is_self(id))
+	if (!id || !shirudo_task_is_self())
 		return shirudo_tamper_deny(point, -EACCES);
 	return 0;
 }
@@ -33,8 +34,15 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 
 	if (ret)
 		return ret;
+	/*
+	 * A signed program's own calls. Of the routes to a descriptor,
+	 * bpf_sys_bpf() offers only a map by id, and lsm/bpf_map admits
+	 * the shirudo task that runs the program: refused, a loader
+	 * reaches only the maps it makes and those it is handed.
+	 */
 	if (kernel)
-		return 0;
+		return cmd == BPF_MAP_GET_FD_BY_ID ?
+			shirudo_tamper_deny(TAMPER_OBJ_GET, -EACCES) : 0;
 
 	switch (cmd) {
 	case BPF_PROG_LOAD:
@@ -43,6 +51,9 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 		 * non-zero signature; the kernel verifies the CMS blob
 		 * against attr->keyring_id immediately after this hook.
 		 */
+		if (BPF_CORE_READ(attr, prog_type) ==
+		    BPF_PROG_TYPE_CGROUP_DEVICE)
+			return 0;
 		if (BPF_CORE_READ(attr, prog_type) != BPF_PROG_TYPE_SYSCALL)
 			point = TAMPER_LOAD_NOT_LOADER;
 		else if (BPF_CORE_READ(attr, signature_size) == 0)
@@ -82,6 +93,19 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 		return shirudo_self_or_deny(TAMPER_OBJ_PIN);
 
 	/*
+	 * A container runtime's or systemd's device filter, which only a
+	 * cgroup device program can be: the kernel takes the program for
+	 * attach_type's own type, shirudo signs none of that type, and a
+	 * cgroup that holds a link is in multi mode, where a detach by
+	 * program never matches the link's entry.
+	 */
+	case BPF_PROG_ATTACH:
+	case BPF_PROG_DETACH:
+		if (BPF_CORE_READ(attr, attach_type) == BPF_CGROUP_DEVICE)
+			return 0;
+		return shirudo_tamper_deny(TAMPER_BPF_CMD, -EACCES);
+
+	/*
 	 * A descriptor keeps its object alive: a link held open stays
 	 * attached after shirudo unpins it for an unload, a revocation or
 	 * the undo of a refused load, and no LSM hook sees a link descriptor
@@ -116,8 +140,7 @@ int BPF_PROG(shirudo_lsm_bpf, int cmd, union bpf_attr *attr,
 	 * Default-DENY, fail closed. This covers the tear-down / replace /
 	 * corruption cmds an attacker would use to detach or swap out
 	 * shirudo's own LSM/upatch links or drain map state
-	 * (BPF_LINK_DETACH, BPF_LINK_UPDATE, BPF_PROG_ATTACH/DETACH,
-	 * BPF_BTF_LOAD, BPF_MAP_DELETE_ELEM and the *_BATCH /
+	 * (BPF_LINK_DETACH, BPF_LINK_UPDATE, BPF_BTF_LOAD, BPF_MAP_DELETE_ELEM and the *_BATCH /
 	 * LOOKUP_AND_DELETE variants) and -- critically -- every cmd
 	 * shirudo has not explicitly vetted above, including ones a newer
 	 * kernel may add (BPF_TOKEN_CREATE, BPF_PROG_BIND_MAP,
@@ -154,13 +177,22 @@ int BPF_PROG(shirudo_lsm_bpf_map, struct bpf_map *map, fmode_t fmode,
 	return shirudo_self_or_deny(TAMPER_OBJ_GET);
 }
 
-/* XDP descriptors also authorize netlink attachment, outside lsm/bpf. */
+/*
+ * These descriptors also authorize attachment outside lsm/bpf: XDP by
+ * rtnetlink, tc programs by cls_bpf and act_bpf.
+ */
+static __always_inline bool shirudo_prog_netlink_attachable(__u32 type)
+{
+	return type == BPF_PROG_TYPE_XDP || type == BPF_PROG_TYPE_SCHED_CLS ||
+	       type == BPF_PROG_TYPE_SCHED_ACT;
+}
+
 SEC("lsm/bpf_prog")
 int BPF_PROG(shirudo_lsm_bpf_prog, struct bpf_prog *prog, int ret)
 {
 	if (ret)
 		return ret;
-	if (BPF_CORE_READ(prog, type) == BPF_PROG_TYPE_XDP)
+	if (shirudo_prog_netlink_attachable(BPF_CORE_READ(prog, type)))
 		return shirudo_self_or_deny(TAMPER_OBJ_GET);
 	return 0;
 }
@@ -204,6 +236,14 @@ int BPF_PROG(shirudo_lsm_bpf_prog_load, struct bpf_prog *prog,
 	ktype   = BPF_CORE_READ(prog, aux, sig.keyring_type);
 	serial  = BPF_CORE_READ(prog, aux, sig.keyring_serial);
 
+	/* lsm/bpf let an unsigned cgroup device program this far, and no other. */
+	if (verdict != BPF_SIG_VERIFIED &&
+	    BPF_CORE_READ(prog, type) == BPF_PROG_TYPE_CGROUP_DEVICE) {
+		if (device_prog_inert(prog, attr))
+			return 0;
+		return shirudo_tamper_deny(TAMPER_LOAD_NOT_LOADER, -EACCES);
+	}
+
 	/*
 	 * Three ways to fail, each counted apart: no verified signature
 	 * on the program, a signature verified against a keyring of the
@@ -245,7 +285,7 @@ int BPF_PROG(shirudo_lsm_task_prctl, int option, unsigned long arg2,
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
 	if (!id)
 		return -EACCES;
-	if (!shirudo_task_is_self(id))
+	if (!shirudo_task_is_self())
 		return shirudo_tamper_deny(TAMPER_EXE_IDENTITY, -EPERM);
 	return -ENOSYS;
 }
@@ -284,7 +324,7 @@ static __always_inline int shirudo_bpffs_guard(__u32 target_dev,
 		return 0;
 	if (!shirudo_protected_filesystem(id, target_dev))
 		return 0;
-	if (shirudo_task_is_self(id))
+	if (shirudo_task_is_self())
 		return 0;
 	if (target_dev == id->sb_dev && point != TAMPER_MAX)
 		return shirudo_tamper_deny(point, -EPERM);
@@ -346,7 +386,7 @@ int BPF_PROG(shirudo_lsm_key_permission, key_ref_t key_ref,
 	}
 	if (need == KEY_NEED_SEARCH && possessed)
 		return 0;
-	return shirudo_task_is_self(id) ? 0 :
+	return shirudo_task_is_self() ? 0 :
 	       shirudo_tamper_deny(TAMPER_KEYRING, -EACCES);
 }
 
@@ -390,7 +430,7 @@ static __always_inline int shirudo_mountpoint_guard(struct dentry *dentry)
 	}
 deny:
 	id = bpf_map_lookup_elem(&shirudo_bpffs_sb, &zero);
-	if (id && shirudo_task_is_self(id))
+	if (id && shirudo_task_is_self())
 		return 0;
 	return shirudo_tamper_deny(TAMPER_BPFFS_UMOUNT_ABOVE, -EPERM);
 }
@@ -420,7 +460,7 @@ static __always_inline int pin_grant_ioctl(struct file *file, unsigned int cmd)
 	__u64 *ino;
 
 	if (!id || !id->sb_dev || BPF_CORE_READ(file, f_inode, i_sb, s_dev) != id->sb_dev ||
-	    !shirudo_task_is_self(id))
+	    !shirudo_task_is_self())
 		return -EPERM;
 	if (cmd == SHIRUDO_PIN_GRANT_END) {
 		bpf_task_storage_delete(&shirudo_unlink_grant, task);
@@ -602,11 +642,11 @@ integrity_point_of(enum lockdown_reason what)
 /*
  * Lockdown in integrity mode, the ways root has to change the running
  * kernel, from an unsigned module and /dev/mem to debugfs writes, and
- * /proc/kcore, which that mode leaves readable, whether or not the
- * command line asks for lockdown: the kernel's own lockdown LSM decides
- * first where it runs. Each refusal counts on the integrity counter of
- * its reason. The hibernation check, which every read of
- * /sys/power/state makes, is refused without a count.
+ * /proc/kcore and the kernel debugger's reads, which that mode leaves
+ * open, whether or not the command line asks for lockdown: the kernel's
+ * own lockdown LSM decides first where it runs. Each refusal counts on
+ * the integrity counter of its reason. The hibernation check, which
+ * every read of /sys/power/state makes, is refused without a count.
  */
 SEC("lsm/locked_down")
 int BPF_PROG(shirudo_lsm_locked_down, enum lockdown_reason what, int ret)
@@ -617,10 +657,32 @@ int BPF_PROG(shirudo_lsm_locked_down, enum lockdown_reason what, int ret)
 					LOCKDOWN_HIBERNATION))
 		return -EPERM;
 	if (what == bpf_core_enum_value(enum lockdown_reason, LOCKDOWN_KCORE) ||
+	    what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_DBG_READ_KERNEL) ||
 	    (what > LOCKDOWN_NONE &&
 	     what < bpf_core_enum_value(enum lockdown_reason,
 					LOCKDOWN_INTEGRITY_MAX)))
 		return shirudo_integrity_deny(integrity_point_of(what), -EPERM);
+	/*
+	 * The reasons that gate the kernel tracing that reads kernel memory
+	 * or registers, left open in integrity mode: LOCKDOWN_KPROBES for a
+	 * kprobe or fprobe event, LOCKDOWN_PERF for a perf event that
+	 * samples the interrupted registers, LOCKDOWN_TRACEFS for a tracefs
+	 * open, routes to what a confidential upatch's maps hold (T13).
+	 * shirudo's own kprobe reaches LOCKDOWN_KPROBES through the perf
+	 * PMU, so runtime authority passes; integrity_point_of counts the
+	 * rest on Other.
+	 */
+	if (what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_KPROBES) ||
+	    what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_PERF) ||
+	    what == bpf_core_enum_value(enum lockdown_reason,
+					LOCKDOWN_TRACEFS)) {
+		if (shirudo_task_is_self())
+			return 0;
+		return shirudo_integrity_deny(integrity_point_of(what), -EPERM);
+	}
 	return 0;
 }
 
@@ -798,8 +860,8 @@ static __always_inline bool shirudo_umount_reaches(struct mount *m,
  * Whether unmounting m unmounts the bpffs mount init made or one above
  * it. The root of the namespace has no parent to be unmounted from.
  */
-static __always_inline bool shirudo_umount_takes_bpffs(struct mount *m,
-						       struct mount *bpffs)
+__noinline int shirudo_umount_takes_bpffs(struct mount *m __arg_untrusted,
+					  struct mount *bpffs __arg_untrusted)
 {
 	struct mount *a = bpffs, *parent;
 	int i;
@@ -854,9 +916,13 @@ static __always_inline int shirudo_mount_next_sibling(struct mount *t,
  * along, and refuse one that reaches the recorded mount or one above
  * it. The namespace lock is not held here, so a tree that cannot be
  * walked within the bounds is refused rather than taken for safe.
+ *
+ * The walks are global functions: the verifier checks each once, on
+ * mounts it takes for untrusted pointers, where inline it went through
+ * their loops again at every call and iteration that reached them.
  */
-static __always_inline bool shirudo_umount_takes(struct mount *t,
-						 struct mount *bpffs)
+__noinline int shirudo_umount_takes(struct mount *t __arg_untrusted,
+				    struct mount *bpffs __arg_untrusted)
 {
 	struct mount *m = t;
 	__u64 next;
@@ -881,10 +947,16 @@ static __always_inline bool shirudo_umount_takes(struct mount *t,
 	return true;
 }
 
-/* A recursive bind preserves the mounted subtree root and its child mountpoints. */
-static __always_inline struct mount *
-shirudo_mount_find_child(struct mount *parent, struct mount *skip,
-			 struct mount *original, bool same_mountpoint)
+/*
+ * A recursive bind preserves the mounted subtree root and its child
+ * mountpoints: the address of the child of parent that copies original,
+ * 0 for none. A global function returns no pointer.
+ */
+__noinline __u64
+shirudo_mount_find_child(struct mount *parent __arg_untrusted,
+			 struct mount *skip __arg_untrusted,
+			 struct mount *original __arg_untrusted,
+			 bool same_mountpoint)
 {
 	__u64 head = shirudo_mount_children(parent), next;
 	struct super_block *sb = BPF_CORE_READ(original, mnt.mnt_sb);
@@ -894,21 +966,31 @@ shirudo_mount_find_child(struct mount *parent, struct mount *skip,
 	int i;
 
 	if (!sb || !root || (same_mountpoint && !mp))
-		return NULL;
+		return 0;
 
 	next = (__u64)BPF_CORE_READ(parent, mnt_mounts.next);
 	bpf_for(i, 0, MOUNT_CHILDREN_MAX) {
 		if (!next || next == head)
-			return NULL;
+			return 0;
 		child = shirudo_mount_child(next);
 		if (child != skip &&
 		    BPF_CORE_READ(child, mnt.mnt_sb) == sb &&
 		    BPF_CORE_READ(child, mnt.mnt_root) == root &&
 		    (!same_mountpoint || BPF_CORE_READ(child, mnt_mp) == mp))
-			return child;
+			return (__u64)child;
 		next = (__u64)BPF_CORE_READ(child, mnt_child.next);
 	}
-	return NULL;
+	return 0;
+}
+
+/*
+ * The host's PID 1 is a process, and any of its threads may run the
+ * handoff: bpf_get_current_pid_tgid() has the thread in its low half and
+ * the process in its high half.
+ */
+static __always_inline bool shirudo_host_pid1(void)
+{
+	return bpf_get_current_pid_tgid() >> 32 == 1;
 }
 
 /*
@@ -935,7 +1017,7 @@ shirudo_root_switch_copy(struct mount *t, int flags,
 	int i, level, depth = 0;
 
 	if (!(flags & SHIRUDO_MNT_DETACH) ||
-	    (__u32)bpf_get_current_pid_tgid() != 1 || !rec->initrd_root_id ||
+	    !shirudo_host_pid1() || !rec->initrd_root_id ||
 	    BPF_CORE_READ(t, mnt_id_unique) != rec->initrd_root_id)
 		return NULL;
 	root = shirudo_mount_of(BPF_CORE_READ(task, fs, root.mnt));
@@ -960,7 +1042,8 @@ shirudo_root_switch_copy(struct mount *t, int flags,
 		if (level < 0 || level >= MOUNT_CHAIN_MAX)
 			break;
 		orig = (struct mount *)chain[level];
-		copy = shirudo_mount_find_child(copy, i ? NULL : t, orig, i != 0);
+		copy = (struct mount *)shirudo_mount_find_child(copy, i ? NULL : t,
+								orig, i != 0);
 		if (!copy)
 			return NULL;
 	}
@@ -1069,7 +1152,7 @@ static __always_inline int shirudo_parent_mount(struct super_block *sb,
 	if (!sb || !id || !id->run_dev ||
 	    BPF_CORE_READ(sb, s_dev) != id->run_dev)
 		return 0;
-	return trusted_target && shirudo_task_is_self(id) ? 0 : -EPERM;
+	return trusted_target && shirudo_task_is_self() ? 0 : -EPERM;
 }
 
 static __always_inline int shirudo_image_mount(struct super_block *sb,
@@ -1088,7 +1171,7 @@ static __always_inline int shirudo_image_mount(struct super_block *sb,
 	if (!device)
 		return 0;
 	if (replace && device->kind == DEVICE_CONFIG &&
-	    shirudo_task_is_self(id))
+	    shirudo_task_is_self())
 		return 0;
 	return -EPERM;
 }
@@ -1121,7 +1204,7 @@ static __always_inline bool shirudo_initrd_pid1(const struct mount_record *rec)
 	struct vfsmount *vfsmnt;
 	struct mount *root;
 
-	if ((__u32)bpf_get_current_pid_tgid() != 1 || !rec->initrd_root_id)
+	if (!shirudo_host_pid1() || !rec->initrd_root_id)
 		return false;
 	task = bpf_get_current_task_btf();
 	vfsmnt = BPF_CORE_READ(task, fs, root.mnt);
@@ -1343,7 +1426,7 @@ int BPF_PROG(shirudo_lsm_bdev_setintegrity, struct block_device *bdev,
 	if (!diff) {
 		device.kind = DEVICE_RUNTIME;
 	} else {
-		if (!shirudo_task_is_self(id))
+		if (!shirudo_task_is_self())
 			return 0;
 		expected = bpf_task_storage_get(&shirudo_roots,
 						bpf_get_current_task_btf(),
@@ -1386,7 +1469,7 @@ static __always_inline int shirudo_dm_ioctl(struct file *file,
 	struct sb_id *id = shirudo_policy();
 	struct inode *inode;
 
-	if (ret || !id || shirudo_task_is_self(id))
+	if (ret || !id || shirudo_task_is_self())
 		return ret;
 	inode = BPF_CORE_READ(file, f_inode);
 	if ((BPF_CORE_READ(inode, i_mode) & 0170000) != 0020000 ||
@@ -1477,7 +1560,7 @@ int BPF_PROG(shirudo_lsm_tpm_command, struct file *file,
 	if (!id || length > 4096)
 		return -EPERM;
 	access = shirudo_tpm_access(command, length, id->config_pcr);
-	if (shirudo_tpm_allowed(access, shirudo_task_is_self(id)))
+	if (shirudo_tpm_allowed(access, shirudo_task_is_self()))
 		return 0;
 	if (length >= 18) {
 		__u32 code, index;

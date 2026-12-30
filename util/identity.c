@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -19,6 +20,7 @@
 
 #include <shirudo/enforcement.h>
 #include <shirudo/misc.h>
+#include <shirudo/string.h>
 
 #include "identity.h"
 #include "integrity.h"
@@ -195,6 +197,37 @@ int identity_check_state_root(const struct identity *id, int fd)
 	if (!S_ISDIR(st.st_mode) || st.st_dev != id->state_dev || st.st_ino != id->state_ino)
 		return -EXDEV;
 	return 0;
+}
+
+int state_dir_open(const char *rel, bool create)
+{
+	char buf[PATH_MAX], *comp;
+	int active, dir, next;
+	ssize_t len;
+	size_t n;
+
+	active = enforcement_active();
+	if (active < 0)
+		return active;
+	if (!active) {
+		if (strsprintf(buf, sizeof(buf), "%s/%s", VAR_LIB, rel) < 0)
+			return -ENAMETOOLONG;
+		return create ? seal_mkdir_open(buf, 0700) : seal_dir_open(buf);
+	}
+	len = strscpy(buf, rel, sizeof(buf));
+	if (len <= 0)
+		return len < 0 ? -ENAMETOOLONG : -EINVAL;
+	dir = state_root_open();
+	for_each_token(comp, n, buf, (size_t)len, "/") {
+		if (dir < 0)
+			break;
+		comp[n] = '\0';
+		next = create ? seal_mkdir_child(dir, comp, 0700, false) :
+		       seal_open_child(dir, comp, O_RDONLY | O_DIRECTORY);
+		close(dir);
+		dir = next;
+	}
+	return dir;
 }
 
 int state_root_open(void)

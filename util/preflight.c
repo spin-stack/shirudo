@@ -26,6 +26,7 @@
 #include "initrd.h"
 #include "io.h"
 #include "kernel_abi.h"
+#include "kernel_btf.h"
 #include "kernel_prereq.h"
 #include "keys.h"
 #include "loader.h"
@@ -276,13 +277,15 @@ static void check_lsm_hooks(struct preflight_result *r)
 }
 
 static void check_module_signatures(struct preflight_result *r,
-				    const struct kernel_options *opts)
+				    const struct kernel_options *opts,
+				    int btf_err)
 {
 	struct preflight_check *c =
 		next_slot(r, PRE_MODULE_SIG, "module_signatures");
 
 	if (!opts)
-		fail(r, c, "cannot read the kernel BTF");
+		fail(r, c, "cannot read the kernel BTF: %s",
+		     kernel_btf_error(btf_err));
 	else if (!opts->modules || opts->module_sig)
 		pass(c);
 	else
@@ -329,15 +332,15 @@ static void check_kernel_options(struct preflight_result *r)
 {
 	const struct kernel_options *have = NULL;
 	struct kernel_options opts = {};
-	struct btf *btf;
+	const struct btf *btf;
+	int err;
 
-	btf = btf__load_vmlinux_btf();
-	if (!libbpf_get_error(btf)) {
+	err = kernel_btf_vmlinux(&btf, NULL);
+	if (!err) {
 		kernel_prereq_options(btf, &opts);
 		have = &opts;
-		btf__free(btf);
 	}
-	check_module_signatures(r, have);
+	check_module_signatures(r, have, err);
 }
 
 static void check_cert(struct preflight_result *r)

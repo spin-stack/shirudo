@@ -89,6 +89,14 @@ int xdp_devices_read(struct xdp_device **out, size_t *count);
 void xdp_devices_warn_unclassified(const struct xdp_device *devs,
 				   size_t count);
 int xdp_device_verify(const struct xdp_device *expected);
+
+/*
+ * 1 when the device ifindex names in the caller's network namespace runs
+ * prog_id, 0 when it runs another program, no device there has that
+ * ifindex or prog_id is 0, or a negative errno. The kernel's link dump
+ * carries no link id, so this places an XDP link by its program.
+ */
+int xdp_device_runs(__u32 ifindex, __u32 prog_id);
 int xdp_features_parse(const void *data, size_t len, __u64 *features);
 int xdp_device_features(__u32 ifindex, __u64 *features);
 

@@ -8,8 +8,8 @@
  * role and kind with terminated names, every uprobe an absolute path and
  * rising offsets, every kprobe multi program terminated, strictly rising
  * names in its buffer, every usdt program a spec for each site, every XDP
- * program known device classes, and frees all it took on refusal, as
- * prog_specs_free() does.
+ * and tcx program known device classes, and frees all it took on refusal,
+ * as prog_specs_free() does.
  */
 
 #include "proof.h"
@@ -109,8 +109,10 @@ static void usdt_valid(const struct prog_spec *s)
 static void attach_valid(const struct prog_spec *s)
 {
 	__CPROVER_assert(!s->map[0], "no map");
-	__CPROVER_assert(s->kind <= UPATCH_ATTACH_USDT, "a known attach kind");
-	if (s->kind == UPATCH_ATTACH_XDP)
+	__CPROVER_assert(s->kind <= UPATCH_ATTACH_USDT ||
+			 s->kind == UPATCH_ATTACH_TCX_INGRESS ||
+			 s->kind == UPATCH_ATTACH_TCX_EGRESS, "a known attach kind");
+	if (kind_on_device(s->kind))
 		__CPROVER_assert(s->device_classes &&
 				 !(s->device_classes & ~(__u32)UPATCH_XDP_ALL),
 				 "known device classes");
@@ -139,9 +141,9 @@ static void spec_valid(const struct prog_spec *s)
 	if (!kind_has_uprobe_target(s->kind))
 		__CPROVER_assert(!s->uprobe_path && !s->uprobe_offsets,
 				 "uprobe targets for uprobes alone");
-	if (s->kind != UPATCH_ATTACH_XDP)
+	if (!kind_on_device(s->kind))
 		__CPROVER_assert(!s->device_classes,
-				 "device classes for XDP alone");
+				 "device classes for XDP and tcx alone");
 	if (!kind_is_kprobe_multi(s->kind))
 		__CPROVER_assert(!s->kprobe_syms && !s->kprobe_sym_buf,
 				 "kprobe names for kprobe multi alone");

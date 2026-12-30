@@ -161,6 +161,10 @@ The policy is frozen during authenticated initialization:
 - Every mutation of the config NvPCR ``0x01818E04``, extensions
   included, needs the full role. When shirudo uses it, it extends no
   config PCR, and PCR 13 is left to systemd-stub.
+- Every mutation of the records index ``0x01818E05``, extensions
+  included, needs the full role. shirudo writes it under an empty
+  authorization value, so this guard alone keeps root from it
+  (:ref:`records-chain`).
 - Hierarchy changes, clear, global write locks, shutdown and other
   measurement-affecting administration need the full role, as do unknown
   and vendor commands. ``TPM2_Startup`` stays available: systemd probes
@@ -345,10 +349,12 @@ the formulas, ``\0`` is the NUL that ends the tag.
 the SHA-256 of the certificate's DER when the set has one member, else
 the SHA-256 over the members' DER digests in sorted order.
 ``set_digest`` is the SHA-256 of one line ``<payload_sha256 hex>
-<name>\n`` per restored upatch, sorted by name, a Java upatch's line
-prefixed with ``java ``. A payload digest is hex alone, so a Java member
-never lists like a BPF one. ``tree_root`` is the
-upatch tree's projection root at boot, or 32 zero bytes without a tree.
+<name>\n`` per restored upatch and per upatch the restore left for its
+tree's sync, sorted by name, a Java upatch's line prefixed with ``java ``
+and that of one left for the sync with ``deferred ``. A payload digest is
+64 hex digits, so the line of a restored BPF upatch, of a Java upatch and
+of a deferred one always differ. ``tree_root`` is the upatch tree's
+projection root at boot, or 32 zero bytes without a tree.
 
 Boot restore is one event however many upatches it restores, and the
 root file system's ``init`` adds none. Every operation after that is its
@@ -358,7 +364,10 @@ purges follows as a ``upatch_unload`` with the reason ``key_revoke``.
 Revocations a config carries at boot are not individual events; the
 ``init`` event's trust set reflects them. A upatch boot restore leaves
 out, because its uprobe target is missing or another build, is no event
-either: the ``init`` event's set is without it.
+either: the ``init`` event's set is without it. One it leaves for the
+tree's sync because it only observes is in the event as deferred, and
+the sync's load of it extends ``upatch_load``. A register with the first
+and without the second says that the upatch is not loaded.
 
 A node that leaves its upatch tree for another one unloads what the
 tree loaded, each unload a ``upatch_unload`` or a ``java_unload`` with

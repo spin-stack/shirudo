@@ -733,7 +733,7 @@ int tree_state_read(struct tree_state *out)
 	return 0;
 }
 
-int tree_state_write(const struct tree_state *s)
+int tree_state_write(const struct tree_state *s, const struct tree_adds *adds)
 {
 	__CPROVER_assert(!dir_present && !left_present,
 			 "the tree joined is recorded once the left one's state is gone");

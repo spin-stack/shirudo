@@ -99,6 +99,7 @@ enum eventlog_upatch_event {
 	EVENTLOG_UPATCH_INIT,
 	EVENTLOG_UPATCH_LOAD,
 	EVENTLOG_UPATCH_UNLOAD,
+	EVENTLOG_UPATCH_DEFERRED,
 };
 
 /*
@@ -125,7 +126,7 @@ bool eventlog_upatch_kind_parse(const char *kind, size_t len, __u32 *type,
  * The loads and unloads the records measure, in order: this boot's, or
  * every boot's since the log began. An init record gives
  * EVENTLOG_UPATCH_INIT with no name, which starts the set over, then
- * each upatch of its set as a load.
+ * each upatch of its set as a load and each one it deferred as such.
  */
 int eventlog_boot_upatches(int (*cb)(enum eventlog_upatch_event event,
 				     const char *name,

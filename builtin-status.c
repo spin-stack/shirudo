@@ -44,6 +44,7 @@
 #include "util/json.h"
 #include "util/identity.h"
 #include "util/keepalive.h"
+#include "util/kernel_btf.h"
 #include "util/keepalive_quote.h"
 #include "util/image_bootstrap.h"
 #include "util/image_runtime.h"
@@ -1319,6 +1320,8 @@ struct status_pins {
 	char	links_lost_names[UNMEASURED_NAMES];
 	char	xdp_uncovered_names[UNMEASURED_NAMES];
 	char	binaries_uncovered_names[UNMEASURED_NAMES];
+	struct measured_set	*measured;	/* NULL when unmeasured < 0 */
+	size_t	deferred;
 	int	unmeasured;
 	int	xdp_tampered;
 	int	links_lost;
@@ -1559,6 +1562,14 @@ static int count_unmeasured(const struct measured_set *mset, char *names)
 	return unmeasured;
 }
 
+static int count_deferred(const char *name, const char *payload_hex, void *ctx)
+{
+	size_t *n = ctx;
+
+	(*n)++;
+	return 0;
+}
+
 static void status_check_pins(struct status_pins *pins)
 {
 	struct upatch_checks checks = {
@@ -1590,7 +1601,8 @@ static void status_check_pins(struct status_pins *pins)
 		pins->checks_rc = checks.check_err;
 		pins->xdp_coverage_rc = checks.coverage_err;
 		pins->binaries_coverage_rc = checks.binary_coverage_err;
-		measured_set_free(mset);
+		pins->measured = mset;
+		measured_each_deferred(mset, count_deferred, &pins->deferred);
 	}
 	eventlog_unlock(lock);
 }
@@ -1877,6 +1889,7 @@ static void status_view_free(struct status_view *v)
 	libc_free(v->ups);
 	xfree(v->java.rows, v->java.n * sizeof(*v->java.rows));
 	xfree(v->tree_leaving, sizeof(*v->tree_leaving));
+	measured_set_free(v->pins.measured);
 	xfree(v, sizeof(*v));
 }
 
@@ -1931,7 +1944,7 @@ static size_t build_upatches_table(const struct status_view *v,
 	struct dirent **ups = v->ups;
 	struct upatch_table_row *rows;
 	int n_ups = v->n_ups;
-	struct btf *vbtf;
+	const struct btf *vbtf;
 	int i;
 
 	*out = NULL;
@@ -1943,11 +1956,8 @@ static size_t build_upatches_table(const struct status_view *v,
 	if (v->java.n)
 		memcpy(&rows[n_ups], v->java.rows,
 		       v->java.n * sizeof(*rows));
-	/*
-	 * vmlinux BTF loaded once; per-upatch reload would burn syscalls
-	 * for no gain since every shirudo upatch attaches to vmlinux.
-	 */
-	vbtf = btf__load_vmlinux_btf();
+	if (kernel_btf_vmlinux(&vbtf, NULL))
+		vbtf = NULL;
 	for (i = 0; i < n_ups; i++) {
 		struct upatch_table_row *r = &rows[i];
 		struct map_summary *list = NULL;
@@ -1976,7 +1986,6 @@ static size_t build_upatches_table(const struct status_view *v,
 						   &r->missed_runs);
 		r->age_sec = upatch_age_sec(r->loaded_at);
 	}
-	btf__free(vbtf);
 	*out = rows;
 	return n_rows;
 }
@@ -1989,6 +1998,49 @@ static void emit_upatches_json(struct json_emit *e,
 
 	upatch_table_emit_json(e, rows, n_rows);
 	xfree(rows, n_rows * sizeof(*rows));
+}
+
+static int emit_deferred_one(const char *name, const char *payload_hex,
+			     void *ctx)
+{
+	struct json_emit *e = ctx;
+
+	json_obj_open(e);
+	json_kv_string(e, "name", name);
+	json_kv_string(e, "payload_sha256", payload_hex);
+	json_obj_close(e);
+	return 0;
+}
+
+/*
+ * What boot restore left for the tree's sync and no sync has loaded, as
+ * the records the TPM vouches for say; null when they cannot be read.
+ */
+static void emit_deferred_json(struct json_emit *e,
+			       const struct status_pins *pins)
+{
+	if (!pins->measured) {
+		json_kv_null(e, "deferred");
+		return;
+	}
+	json_arr_open(e, "deferred");
+	measured_each_deferred(pins->measured, emit_deferred_one, e);
+	json_arr_close(e);
+}
+
+static int print_deferred_one(const char *name, const char *payload_hex,
+			      void *ctx)
+{
+	printf("  %-22s %s\n", name, payload_hex);
+	return 0;
+}
+
+static void print_deferred(const struct status_pins *pins)
+{
+	if (!pins->deferred)
+		return;
+	printf("\nDeferred to the next tree sync:\n");
+	measured_each_deferred(pins->measured, print_deferred_one, NULL);
 }
 
 static void emit_assets_json(struct json_emit *e,
@@ -2182,6 +2234,7 @@ static void status_emit_json(struct json_emit *e, const struct status_view *v,
 	keyring_emit_json(e, "bpf_keyring", &v->bpf, "primary");
 	keyring_emit_json(e, "dm_verity_keyring", &v->dmv, "config");
 	emit_upatches_json(e, v);
+	emit_deferred_json(e, &v->pins);
 	emit_assets_json(e, &v->assets);
 	emit_guard_counts_json(e, &v->counts);
 	emit_config_json(e, v);
@@ -2206,7 +2259,8 @@ static size_t status_json_cap(const struct status_view *v,
 
 	json_cap = 16384 + 6 * sizeof(struct enroll_marker) +
 		   ((size_t)v->n_ups + v->java.n) *
-		   (6 * sizeof(struct upatch_table_row) + 256);
+		   (6 * sizeof(struct upatch_table_row) + 256) +
+		   v->pins.deferred * (UPATCH_NAME_MAX + 256);
 	json_cap += (v->bpf.n_certs + v->bpf.n_links + v->dmv.n_certs +
 		     v->dmv.n_links) *
 		    (6 * (KEYRING_DESC_MAX + STATUS_SUBJECT_MAX) + 512);
@@ -2524,6 +2578,7 @@ static void status_print_text(const struct status_view *v,
 	upatch_table_print(rows, n_rows);
 	xfree(rows, n_rows * sizeof(*rows));
 	rows = NULL;
+	print_deferred(&v->pins);
 	print_events(a->include_eventlog);
 	if (open.keyrings)
 		print_keyrings(v);

@@ -358,12 +358,26 @@ Section tags
      - The binding of a config upatch to its base, see `UCFG section`_.
        Present in a load artifact that ``shirudo build --config-base``
        made, never beside ``SHPL``.
+   * - ``CONF``
+     - ``0x464e4f43``
+     - 4
+     - The mark that what the upatch's maps hold is confidential, a
+       little-endian ``__u32`` equal to ``1``. Present in a BPF load
+       artifact that ``shirudo build --confidential`` made, never beside
+       ``UCFG``.
+   * - ``OBSV``
+     - ``0x5653424f``
+     - 4
+     - The mark that the upatch's programs only observe, a little-endian
+       ``__u32`` equal to ``1``. Present in a BPF load artifact whose
+       object declares it, see `OBSV section`_, never beside ``SHPL`` or
+       ``UCFG``.
 
 For a BPF payload the writer emits ``NAME``, then ``UNLD`` for an unload
-directive, or ``UPGM`` and optional ``DCDB``, ``SHPL`` and ``UCFG``
-sections for a load artifact. For a Java payload it emits ``NAME`` and
-``PTYP``, then ``UNLD`` for an unload directive or ``JAVA`` for a load
-artifact.
+directive, or ``UPGM`` and optional ``DCDB``, ``SHPL``, ``UCFG``,
+``CONF`` and ``OBSV`` sections for a load artifact. For a Java payload it
+emits ``NAME`` and ``PTYP``, then ``UNLD`` for an unload directive or
+``JAVA`` for a load artifact.
 
 Java payloads
 ~~~~~~~~~~~~~
@@ -439,10 +453,10 @@ Each program entry is 160 bytes:
        roles.
    * - +8
      - 8
-     - ``offset`` / ``xdp``
+     - ``offset`` / ``device``
      - Byte offset into the function for ``kprobe`` and for ``uprobe`` at a
        function; the file offset the target uses is in the ``UPUT`` record.
-       For XDP, a
+       For XDP and tcx, a
        little-endian ``u32 device_classes`` followed by ``u32 reserved``
        (0). The mask is non-zero and uses only bits 1 (network-facing),
        2 (virtual), 8 (VM) and 16 (unknown); 27 selects all classes.
@@ -540,12 +554,19 @@ Each program entry is 160 bytes:
      - usdt
      - ``usdt/<absolute-path>:<provider>:<name>``,
        ``usdt.s/<absolute-path>:<provider>:<name>``
+   * - 128
+     - tcx ingress device classes
+     - ``tcx/ingress/<decimal-mask>``
+   * - 129
+     - tcx egress device classes
+     - ``tcx/egress/<decimal-mask>``
 
 :doc:`/upatches/write/attach-kinds` describes how the target attaches each kind.
 XDP retains the 160-byte entry and UPGM version 1; readers that do not
 know kind 8 refuse it. Its ``target`` and ``map`` are empty. A reader
 refuses a device-class mask that sets a bit outside 27, which bit 4 is,
-and a table whose XDP entries share a class.
+and a table whose XDP entries share a class. Kinds 128 and 129 use the
+same entry and mask rules, and their entries may share a class.
 :doc:`/upatches/write/attach-kinds` says how a device is classified.
 
 When any entry has kind 7, 9, 10, 11 or 14, one ``UPUT`` block follows
@@ -883,6 +904,16 @@ source file, at most 16 MiB. A decoder whose ``language``,
 values above fails the build. :doc:`/upatches/write/decoders` covers the decoder
 API.
 
+OBSV section
+~~~~~~~~~~~~
+
+The writer signs ``OBSV`` for an object that declares a ``struct
+observer_manifest`` in ``.rodata`` (:src:`bpf/lib/observer.h`, 16 bytes,
+the magic ``0x524556524553424f``, the bytes ``OBSERVER``, a ``u32``
+``version`` of 1 and a ``u32`` ``reserved`` of 0). It scans ``.rodata`` at
+4-byte steps for it, and fails the build where it can tell that the
+object does more than observe. :ref:`only-observes` lists what it looks at.
+
 SHPL section
 ~~~~~~~~~~~~
 
@@ -1070,10 +1101,13 @@ unload later refuses for the section it lacks, and
 #. Each entry has ``reserved`` 0 and a section that ends at or before
    ``dir_off``.
 #. Each tag is ``NAME``, ``UPGM``, ``UNLD``, ``DCDB``, ``SHPL``, ``PTYP``,
-   ``JAVA`` or ``UCFG``, and appears at most once, and ``UCFG`` not with
-   ``SHPL``, ``UNLD``, ``PTYP`` or ``JAVA``.
+   ``JAVA``, ``UCFG``, ``CONF`` or ``OBSV``, and appears at most once,
+   ``UCFG`` not with ``SHPL``, ``UNLD``, ``PTYP`` or ``JAVA``, ``CONF``
+   not with ``UCFG``, ``UNLD``, ``PTYP`` or ``JAVA``, and ``OBSV`` not
+   with those or ``SHPL``.
 #. ``NAME`` is 256 bytes and contains a NUL. ``UPGM`` is not empty.
    ``UNLD`` is 32 bytes. ``PTYP`` is 4 bytes. ``JAVA`` is not empty.
+   ``CONF`` and ``OBSV`` are 4 bytes that hold 1.
 #. ``DCDB`` has magic ``DCDB``, version 1, at least one entry, all entries
    inside the section, NUL-terminated strings, non-zero ``language``,
    ``api_version``, ``input_format`` and ``export_signal``, and each source
@@ -1139,6 +1173,9 @@ An unload directive passes the reader, then these checks:
    header ``name``.
 #. Load checks 2 to 6 above, then the kernel verifies the signature in
    ``BPF_PROG_LOAD``. The target never runs the directive's loader.
+#. The archive of the upatch records no tree in its
+   ``security.bpf.shirudo.tree`` xattr, or the unload is the delete of a
+   ``bpm tree sync`` of the tree with the recorded ID (``tree_bound``).
 #. The ``UNLD`` value equals the ``security.bpf.shirudo.payload`` xattr of
    the loaded upatch, or no upatch of that name is pinned.
 
@@ -1176,9 +1213,18 @@ Versioning
    * - ``SHPL``
      - 1
      - Treats the directory as absent.
+   * - ``CONF``
+     - 1
+     - Treats the directory as absent.
+   * - ``OBSV``
+     - 1
+     - Treats the directory as absent.
    * - Decoder manifest in ``.rodata``
      - 1
      - The writer skips the candidate.
+   * - Observer manifest in ``.rodata``
+     - 1
+     - The writer fails the build.
 
 A section tag the reader does not know makes it treat the directory as
 absent. A new section therefore needs readers that know its tag before

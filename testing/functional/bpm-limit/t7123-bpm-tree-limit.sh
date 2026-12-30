@@ -9,8 +9,8 @@
 # append fills up, and the load of the next upatch is refused before it
 # changes anything (upatches_full): the sync stops at that operation,
 # again on the next run, and so does a load by hand. The records still
-# fold, so status holds, an unload works and makes room for the operation
-# the sync stopped at, and a signed config that names another tree takes
+# fold, so status holds. An unload by hand of a upatch the tree loaded is
+# refused (tree_bound), and a signed config that names another tree takes
 # the node off, with every upatch of the tree unloaded. The test prints
 # how long the loads and the unloads took. In a VM of its own, on a node
 # that follows no tree, and only when the family is named: it loads
@@ -140,13 +140,14 @@ test_expect_success 'a load by hand is refused with upatches_full before it chan
 	[ "$(wc -l <"$EVENTLOG")" = "$before" ]
 '
 
-test_expect_success 'an unload makes room, and the sync applies the operation it stopped at' '
-	"$SHIRUDO_BIN" upatch unload "$FIXTURES/$FIRST.unload.upatch" >/dev/null &&
-	[ ! -e "$PINS/$FIRST" ] &&
-	sync_err room &&
-	[ "$(report_field last_seq <"$WORK/room.json")" = $((CAP + 1)) ] &&
-	[ "$(report_field applied <"$WORK/room.json")" = 1 ] &&
-	[ -d "$PINS/$LAST" ] &&
+test_expect_success 'an unload by hand of a upatch the tree loaded is refused with tree_bound' '
+	before=$(wc -l <"$EVENTLOG") &&
+	category=$("$SHIRUDO_BIN" upatch unload \
+		"$FIXTURES/$FIRST.unload.upatch" \
+		--report=- 2>/dev/null | report_field category) &&
+	[ "$category" = tree_bound ] &&
+	[ -d "$PINS/$FIRST" ] &&
+	[ "$(wc -l <"$EVENTLOG")" = "$before" ] &&
 	[ "$(loaded)" = "$CAP" ]
 '
 

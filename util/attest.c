@@ -214,6 +214,52 @@ static void emit_certification(struct json_emit *e,
 	emit_hex(e, "after_signature", after->signature, after->signature_len);
 }
 
+/*
+ * Certify the records index, once: exports go on while evidence is made,
+ * and what one adds later is in no envelope the evidence has to answer
+ * for. A target that exported no confidential map has no such index, and
+ * certified then stays empty.
+ */
+static int certify_records(struct tpm *tpm, struct tpm_key *ak,
+			   const __u8 nonce[32],
+			   struct tpm_attestation *certified)
+{
+	__u8 name[TPM_NAME_LEN];
+	struct tpm_nv_info nv;
+	int ret;
+
+	ret = tpm_nv_info(tpm, RECORDS_INDEX, &nv);
+	if (!ret)
+		ret = tpm_records_name(true, name);
+	if (ret || !nv.defined || nv.name_len != sizeof(name) ||
+	    memcmp(nv.name, name, sizeof(name)))
+		return ret;
+	return tpm_nv_certify(tpm, ak, RECORDS_INDEX, nonce, 32, certified);
+}
+
+/* Its name and its value are those the certification holds. */
+static void emit_records(struct json_emit *e,
+			 const struct tpm_attestation *certified)
+{
+	struct tpm_attest a;
+	char index[16];
+
+	if (tpm_attest_parse(certified->attest, certified->attest_len, &a) ||
+	    a.type != TPM_ST_ATTEST_NV || a.nv_len != TPM_NV_DIGEST_LEN ||
+	    strsprintf(index, sizeof(index), "0x%08X", RECORDS_INDEX) < 0) {
+		e->err = -EBADMSG;
+		return;
+	}
+	json_obj_open_key(e, "records_index");
+	json_kv_string(e, "nv_index", index);
+	emit_hex(e, "name", a.index_name, a.index_name_len);
+	emit_hex(e, "value", a.nv_data, a.nv_len);
+	emit_hex(e, "attest", certified->attest, certified->attest_len);
+	emit_hex(e, "signature", certified->signature,
+		 certified->signature_len);
+	json_obj_close(e);
+}
+
 int attest_evidence_config(const __u8 *nonce, size_t nonce_len,
 			   __u32 pcr_mask,
 			   const struct attest_challenge *c,
@@ -225,7 +271,7 @@ int attest_evidence_config(const __u8 *nonce, size_t nonce_len,
 	struct tpm_key ak_copy = {}, ek_copy = {};
 	struct tpm_attestation quote = {}, certify = {};
 	struct tpm_attestation config_certify = {}, config_after = {};
-	struct tpm_attestation reg_after = {};
+	struct tpm_attestation reg_after = {}, records = {};
 	__u8 quote_nonce[32], after_nonce[32];
 	struct config_evidence config = {};
 	struct tpm_attest quoted, certified;
@@ -332,6 +378,8 @@ int attest_evidence_config(const __u8 *nonce, size_t nonce_len,
 	if (!ret)
 		ret = certify_after_quote(tpm, &ak, NV_INDEX, after_nonce,
 					  &certify, &reg_after);
+	if (!ret)
+		ret = certify_records(tpm, &ak, after_nonce, &records);
 	if (ret)
 		goto out;
 	ek_cert = xmalloc(EK_CERT_MAX);
@@ -465,6 +513,8 @@ int attest_evidence_config(const __u8 *nonce, size_t nonce_len,
 		emit_certification(&e, &config_certify, &config_after);
 		json_obj_close(&e);
 	}
+	if (records.attest_len)
+		emit_records(&e, &records);
 	json_arr_open(&e, "eventlog");
 	/*
 	 * A boot without an init record has no record to carry, which
@@ -580,6 +630,8 @@ struct parse {
 	char		cred_hex[2 * TPM_CREDENTIAL_LEN + 1];
 	char		reg_index[16];
 	__s64		reg_pcr;
+	struct signed_fields records;
+	char		records_value_hex[65];
 	char		reg_name_hex[2 * TPM_NAME_LEN + 1];
 	char		reg_value_hex[65];
 	__s64		pcr_index;
@@ -860,6 +912,7 @@ struct verify {
 	bool				have_cred;
 	bool				have_nvpcr;
 	bool				have_nvpcr_value;
+	bool				have_records;
 	__u8				nvpcr_value[32];
 	__u8				nonce[ATTEST_NONCE_MAX];
 	size_t				nonce_len;
@@ -986,6 +1039,14 @@ static int evidence_parse(struct verify *v, const char *evidence, size_t len)
 		{ "after_signature", JSON_T_STRING, p->nvpcr_after.sig_hex,
 		  sizeof(p->nvpcr_after.sig_hex), 0, NULL, 0 },
 	};
+	struct json_field records_sub[] = {
+		{ "value", JSON_T_STRING, p->records_value_hex,
+		  sizeof(p->records_value_hex), 0, NULL, 0 },
+		{ "attest", JSON_T_STRING, p->records.attest_hex,
+		  sizeof(p->records.attest_hex), 0, NULL, 0 },
+		{ "signature", JSON_T_STRING, p->records.sig_hex,
+		  sizeof(p->records.sig_hex), 0, NULL, 0 },
+	};
 	struct json_field upatch_sub[] = {
 		{ "name", JSON_T_STRING, p->upatch_name,
 		  sizeof(p->upatch_name), 0, NULL, 0 },
@@ -1077,6 +1138,8 @@ static int evidence_parse(struct verify *v, const char *evidence, size_t len)
 		  ARRAY_SIZE(ek_sub) },
 		{ "credential", JSON_T_OBJECT, NULL, 0, 0,
 		  cred_sub, ARRAY_SIZE(cred_sub) },
+		{ "records_index", JSON_T_OBJECT, NULL, 0, 0,
+		  records_sub, ARRAY_SIZE(records_sub) },
 		{ "config_nvpcr", JSON_T_OBJECT, NULL, 0, 0,
 		  nvpcr_sub, ARRAY_SIZE(nvpcr_sub) },
 	};
@@ -1093,10 +1156,12 @@ static int evidence_parse(struct verify *v, const char *evidence, size_t len)
 	v->have_ek = ek_sub[0].seen && ek_sub[1].seen && ek_sub[2].seen;
 	v->have_cred = cred_sub[0].seen;
 	v->have_nvpcr = top[ARRAY_SIZE(top) - 1].seen;
+	v->have_records = top[ARRAY_SIZE(top) - 2].seen;
 	if (decode_signed(&p->quote) || decode_signed(&p->reg) ||
 	    decode_signed(&p->reg_after) ||
 	    (v->have_nvpcr && (!nvpcr_sub[0].seen || decode_signed(&p->nvpcr) ||
-			       decode_signed(&p->nvpcr_after))))
+			       decode_signed(&p->nvpcr_after))) ||
+	    (v->have_records && decode_signed(&p->records)))
 		return -EINVAL;
 	ret = snapshot_quote_nonce(&p->reg.wire, &p->nvpcr.wire, v->quote_nonce);
 	if (ret)
@@ -1442,6 +1507,46 @@ static int verify_config_nvpcr(struct verify *v)
 	return verify_after_quote(v, "config NvPCR after quote", &nvpcr, &p->nvpcr_after);
 }
 
+/*
+ * The chain of the confidential upatches' envelopes: the check of the
+ * envelopes is that of whoever holds them, against the value here.
+ */
+static int verify_records(struct verify *v)
+{
+	const struct tpm_attest *quote = &v->quote;
+	struct reporter *rep = &v->rep;
+	__u8 name[TPM_NAME_LEN], value[32];
+	struct tpm_attest records = {};
+	bool contents;
+	int ret;
+
+	if (!v->have_records)
+		return 0;
+	if (hex_decode(v->p->records_value_hex, value, sizeof(value)))
+		return -EINVAL;
+	ret = tpm_records_name(true, name);
+	if (ret)
+		return ret;
+	if (check_signed(v, "records index", &v->p->records, v->after_nonce,
+			 &records))
+		return 0;
+	contents = records.type == TPM_ST_ATTEST_NV &&
+		   records.index_name_len == sizeof(name) &&
+		   !memneq_explicit(records.index_name, name, sizeof(name)) &&
+		   records.offset == 0 && records.nv_len == sizeof(value) &&
+		   !memneq_explicit(records.nv_data, value, sizeof(value));
+	say(rep, contents,
+	    "records index: certified name and contents");
+	say(rep, !v->qrc && records.reset_count == quote->reset_count &&
+	    records.restart_count == quote->restart_count &&
+	    records.firmware_version == quote->firmware_version,
+	    "records index: same TPM boot as quote");
+	if (contents)
+		note(rep, "records index: the envelopes received must fold to %s",
+		     v->p->records_value_hex);
+	return 0;
+}
+
 static void verify_config(struct verify *v)
 {
 	const struct attest_expect *expect = v->expect;
@@ -1653,6 +1758,57 @@ static void verify_anchor(struct verify *v)
 	}
 }
 
+/*
+ * Whether the last event after boot that measures m, a member boot
+ * restore deferred, is a load of it. The replay ties the events to the
+ * register, so their digests alone say what was loaded.
+ */
+static int loaded_since(const struct parse *p, const struct measured_upatch *m,
+			bool *loaded)
+{
+	__u8 load[32], unload[32], payload[UPATCH_PAYLOAD_HASH_LEN];
+	size_t i;
+
+	*loaded = false;
+	if (hex_decode(m->payload_hex, payload, sizeof(payload)))
+		return -EINVAL;
+	if (chain_upatch_event(chain_upatch_tag(m->type, true), m->name,
+			       payload, load) ||
+	    chain_upatch_event(chain_upatch_tag(m->type, false), m->name,
+			       payload, unload))
+		return -EIO;
+	for (i = 1; i < p->n_recs; i++) {
+		if (!memneq_explicit(p->recs[i].digest, load, sizeof(load)))
+			*loaded = true;
+		else if (!memneq_explicit(p->recs[i].digest, unload,
+					  sizeof(unload)))
+			*loaded = false;
+	}
+	return 0;
+}
+
+/* No failure: how long a target may take to load one is the reader's. */
+static void verify_deferred(struct verify *v)
+{
+	const struct attest_expect *expect = v->expect;
+	bool loaded;
+	size_t i;
+
+	for (i = 0; i < expect->n_members; i++) {
+		const struct measured_upatch *m = &expect->members[i];
+
+		if (!m->deferred)
+			continue;
+		if (loaded_since(v->p, m, &loaded))
+			say(&v->rep, false, "state: cannot tell whether %s, which boot restore deferred, is loaded",
+			    m->name);
+		else
+			note(&v->rep, "state: boot restore deferred %s, which %s",
+			     m->name, loaded ? "was loaded since" :
+			     "is not loaded");
+	}
+}
+
 static void verify_state(struct verify *v)
 {
 	const struct attest_expect *expect = v->expect;
@@ -1665,6 +1821,7 @@ static void verify_state(struct verify *v)
 		    !memneq_explicit(p->init.digest, expect->init_event, 32),
 		    "state: init event covers the expected certificate, set "
 		    "and tree root");
+	verify_deferred(v);
 	if (expect->have_chain) {
 		say(rep, !memneq_explicit(v->reg_value, expect->chain, 32),
 		    "state: register equals the expected value");
@@ -1735,6 +1892,9 @@ static int verify_document(struct verify *v, const char *evidence,
 	if (ret)
 		return ret;
 	ret = verify_config_nvpcr(v);
+	if (ret)
+		return ret;
+	ret = verify_records(v);
 	if (ret)
 		return ret;
 	verify_config(v);
