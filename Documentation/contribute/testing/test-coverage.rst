@@ -612,7 +612,10 @@ unit tests offline with the pinned Rust toolchain.
        where ``can_raw`` has one of the name that it can, is refused as
        ``attach_scope_mismatch`` and leaves no pin, and one at functions
        ftrace can trace loads, with ``kernel.kptr_restrict`` at 1 and at
-       2. Skipped on a kernel without ``can_raw``, as the one CI boots.
+       2. The refusal is skipped on a kernel without ``can_raw``, as the
+       one CI boots, whose modules share no such name. The unit suites
+       ``upatch_link`` and ``upatch_resolve`` hold it as root, on the
+       kernel they run on.
    * - ``t3121-rust-upatches``
      - Functional CI shard 1 builds four Rust fixtures with Rust
        nightly-2026-09-17. The upatch guest checks socket and file denials, the

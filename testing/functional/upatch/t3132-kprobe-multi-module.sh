@@ -20,9 +20,15 @@ for fixture in shirudo-test-kprobe-multi-module.upatch \
 	shirudo-test-kprobe-multi.upatch shirudo-test-kprobe-multi.unload.upatch; do
 	[ -s "$FIXTURES/$fixture" ] || test_skip_all "missing fixture $fixture"
 done
-modprobe can_raw 2>/dev/null || test_skip_all "the kernel has no can_raw module"
-[ "$(awk '$3 == "raw_init" { print NF }' /proc/kallsyms | sort -u | tr '\n' ' ')" = '3 4 ' ] ||
-	test_skip_all "raw_init is not a function of both the kernel and can_raw"
+
+# Whether the kernel and a module both have raw_init(). No module of the
+# kernel CI boots has a function ftrace can trace, of the name of one of
+# the kernel's that it cannot.
+name_is_shared() {
+	modprobe can_raw 2>/dev/null &&
+		[ "$(awk '$3 == "raw_init" { print NF }' /proc/kallsyms |
+			sort -u | tr '\n' ' ')" = '3 4 ' ]
+}
 
 WORK=$(mktemp -d)
 WAS=$(cat "$RESTRICT")
@@ -45,7 +51,13 @@ loads() {
 
 for restrict in 1 2; do
 	echo "$restrict" >"$RESTRICT"
-	test_expect_success "a link at the module's function is refused with kptr_restrict $restrict" refused
+	title="a link at the module's function is refused with kptr_restrict $restrict"
+	if name_is_shared; then
+		test_expect_success "$title" refused
+	else
+		TAP_COUNT=$((TAP_COUNT + 1))
+		printf 'ok %d - %s # SKIP raw_init is not in the kernel and in can_raw\n' "$TAP_COUNT" "$title"
+	fi
 	test_expect_success "a link at the kernel's functions loads with kptr_restrict $restrict" loads
 done
 
