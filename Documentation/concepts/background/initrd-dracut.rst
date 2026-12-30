@@ -124,6 +124,14 @@ the images (``dm_mod``, ``dm_verity``, ``loop``, ``ext4``). Its
 - the ``mount`` tool, with which the unit remounts ``/sysroot``;
 - ``shirudo-initrd.service``, enabled for ``initrd.target``.
 
+Its ``config()`` asks dracut for the libraries ``systemd-pcrextend``
+loads with ``dlopen()``, which its ``.note.dlopen`` names as the
+``tpm`` and ``libcrypto`` features: tpm2-tss and libcrypto. dracut's
+own ``tpm2-tss`` module installs them too, but only where tpm2-tools is
+installed, and ``systemd-pcrphase-initrd.service`` runs
+``systemd-pcrextend --graceful``, which measures nothing without them
+and still succeeds.
+
 ``shirudo-gen-initrd`` runs dracut with this module, checks the result
 with ``lsinitrd`` and prints the kernel parameters the initrd needs,
 ``bpf.keyring_unsealed=1 dm_verity.keyring_unsealed=1``. See

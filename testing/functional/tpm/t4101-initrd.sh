@@ -78,6 +78,42 @@ test_expect_success 'the runtime command can check initialization after switch-r
 	[ "$(status_field tpm.bound_in)" = initrd ]
 '
 
+MARK=/run/shirudo/initrd-complete
+
+test_expect_success 'the completed initrd run left its mark, which root cannot remove' '
+	test -f "$MARK" &&
+	! rm -f "$MARK" 2>/dev/null &&
+	test -f "$MARK"
+'
+
+# The conditions of a unit as systemd-analyze condition takes them, with
+# the mark's path replaced by one that does not exist.
+conditions_without_mark()
+{
+	systemctl cat "$1" | sed -n "/^Condition/{s|$MARK|/run/t4101-no-mark|;p}"
+}
+
+test_expect_success 'with the mark, shirudo.service is skipped and the handover unit runs init' '
+	systemctl start shirudo.service &&
+	[ "$(systemctl show -P ConditionResult shirudo.service)" = no ] &&
+	systemctl start shirudo-handover.service &&
+	[ "$(systemctl show -P Result shirudo-handover.service)" = success ] &&
+	journalctl -b -u shirudo-handover.service --no-pager -o cat |
+		grep -q "^init: complete"
+'
+
+test_expect_success 'without the mark, shirudo.service runs init before sysinit.target' '
+	systemctl show -P Before shirudo.service | grep -qw sysinit.target &&
+	systemd-analyze condition $(conditions_without_mark shirudo.service) &&
+	! systemd-analyze condition $(conditions_without_mark shirudo-handover.service)
+'
+
+test_expect_success 'the handover unit runs after sysinit.target, wanted by multi-user.target' '
+	! systemctl show -P Before shirudo-handover.service | grep -qw sysinit.target &&
+	systemctl show -P After shirudo-handover.service | grep -qw sysinit.target &&
+	systemctl cat shirudo-handover.service | grep -qx "WantedBy=multi-user.target"
+'
+
 # Any caller may ask for the shared state the guard keeps, and none but
 # PID 1 in the initrd for another. A change the guard let through is
 # undone before the case fails.

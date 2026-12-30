@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /* Copyright (c) 2026 Authors of shirudo */
 
+#include <errno.h>
 #include <string.h>
 
 #include <linux/btf.h>
@@ -79,10 +80,52 @@ static void modules_without_signatures(void)
 	EXPECT_FALSE(opts.module_sig);
 }
 
+static int lockdown_of(const char *text)
+{
+	return kernel_prereq_lockdown(text, strlen(text));
+}
+
+static void lockdown_levels(void)
+{
+	EXPECT_EQ(lockdown_of("[none] integrity confidentiality\n"),
+		  LOCKDOWN_LEVEL_NONE);
+	EXPECT_EQ(lockdown_of("none [integrity] confidentiality\n"),
+		  LOCKDOWN_LEVEL_INTEGRITY);
+	EXPECT_EQ(lockdown_of("none integrity [confidentiality]\n"),
+		  LOCKDOWN_LEVEL_CONFIDENTIALITY);
+}
+
+static void lockdown_without_a_level(void)
+{
+	EXPECT_EQ(lockdown_of(""), -EINVAL);
+	EXPECT_EQ(lockdown_of("none integrity confidentiality\n"), -EINVAL);
+	EXPECT_EQ(lockdown_of("[] none\n"), -EINVAL);
+}
+
+static void lockdown_with_an_unknown_or_second_level(void)
+{
+	EXPECT_EQ(lockdown_of("none integrity [secrecy]\n"), -EINVAL);
+	EXPECT_EQ(lockdown_of("[none] [confidentiality]\n"), -EINVAL);
+	EXPECT_EQ(lockdown_of("[confidentiality] [none]\n"), -EINVAL);
+}
+
+/* The length bounds the read: a level past it is not seen. */
+static void lockdown_reads_only_len_bytes(void)
+{
+	static const char text[] = "none [integrity] [confidentiality]";
+
+	EXPECT_EQ(kernel_prereq_lockdown(text, strlen("none [integrity]")),
+		  LOCKDOWN_LEVEL_INTEGRITY);
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(options_of_a_kernel_with_all),
 	UNIT_CASE(options_of_a_kernel_with_none),
 	UNIT_CASE(modules_without_signatures),
+	UNIT_CASE(lockdown_levels),
+	UNIT_CASE(lockdown_without_a_level),
+	UNIT_CASE(lockdown_with_an_unknown_or_second_level),
+	UNIT_CASE(lockdown_reads_only_len_bytes),
 	{}
 };
 
