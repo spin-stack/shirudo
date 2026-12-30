@@ -1267,6 +1267,8 @@ build/unit/quote_check: tools/quote-check/row.o
 UPATCH_LINK_OBJS := $(filter-out $(call obj,builtin-upatch.o),$(BUILTIN_OBJS))
 build/unit/upatch_link: UNIT_OBJS := $(UPATCH_LINK_OBJS)
 build/unit/upatch_link: builtin-upatch.c $(UPATCH_LINK_OBJS)
+build/unit/upatch_link: testing/unit/upatch_link_test.h
+build/unit/upatch_link: private LDFLAGS += -Wl,--wrap=bpf_link_get_info_by_fd
 
 # And for the builder's USDT note reader.
 build/unit/usdt: UNIT_OBJS := util/usdt.o

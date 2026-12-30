@@ -110,6 +110,20 @@ automation passes.
 Upgrade shirudo
 ---------------
 
+.. _upgrade-fmod-ret:
+
+Unload upatches the new build refuses
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+shirudo refuses a upatch with an ``fmod_ret`` program whose attach
+metadata names no function. ``shirudo build`` leaves the name out in
+upstream's shirudo, and did so here before commit ``38de079b5e7e``. The new
+``shirudo bpm import`` refuses a package that has one.
+
+``init`` fails at every boot that finds such a upatch in the archive
+(:ref:`boot-restore-lockout`). Unload it from each target before the
+upgrade, build and sign it again, and load the new one.
+
 Build on the operator host
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

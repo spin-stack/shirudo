@@ -445,7 +445,7 @@ whose type or meaning changes, takes a new schema number.
        the function of an ``fentry``, ``fexit`` or ``fmod_ret`` program,
        the hook of an ``lsm`` one or the tracepoint of a ``tp_btf`` one;
        ``null`` for a kind the metadata gives none and for a
-       ``raw_tracepoint`` or ``fmod_ret`` entry that records no name.
+       ``raw_tracepoint`` entry, which records no name.
        ``path`` is the binary of a uprobe,
        ``offset`` the probe offset, ``symbols`` the names of a kprobe
        multi and ``device_classes`` the classes of an XDP program.

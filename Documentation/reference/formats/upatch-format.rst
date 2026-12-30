@@ -578,9 +578,10 @@ same entry and mask rules, and their entries may share a class.
 :doc:`/upatches/write/attach-kinds` says how a device is classified.
 
 Kinds 5 and 130 to 133 keep the same entry with an ``offset`` of 0, and a
-reader refuses one whose ``target`` is empty, except kind 5: an
-``fmod_ret`` entry with an empty ``target`` records no function, and the
-target attaches it without comparing the link with a name.
+reader refuses one whose ``target`` is empty. ``shirudo build`` leaves the
+``target`` of an ``fmod_ret`` entry empty in upstream's shirudo, and did so
+here before commit ``38de079b5e7e``: build and sign such a upatch again, and
+see :ref:`upgrade-fmod-ret` for the targets that have it.
 
 When any entry has kind 7, 9, 10, 11 or 14, one ``UPUT`` block follows
 the program entries. When any entry has kind 12 or 13, one ``UPKS``

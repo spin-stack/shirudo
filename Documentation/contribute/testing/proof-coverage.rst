@@ -1516,7 +1516,7 @@ upatch format, metadata and writers
        and map, uprobe fields only on a uprobe, kprobe names only on a
        kprobe multi program, device classes, set and within the known
        mask, only on XDP and tcx, and a BTF name and no offset on
-       fentry, fexit, lsm and tp_btf, the name optional on fmod_ret
+       fentry, fexit, fmod_ret, lsm and tp_btf
    * - ``upatch-prog-count``
      - The program count ``prog_specs_parse()`` takes from the header
      - Tables of 3, 16, 176 and 336 bytes, any count larger than they

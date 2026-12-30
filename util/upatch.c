@@ -1331,14 +1331,6 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 		case UPATCH_ATTACH_TP_BTF:
 			if (prog.offset)
 				goto out;
-			/*
-			 * An fmod_ret entry may name no function, and its
-			 * link is held to the attach type alone.
-			 */
-			if (kind == UPATCH_ATTACH_FMOD_RET && !prog.target[0]) {
-				spec->kind = kind;
-				continue;
-			}
 			break;
 		case UPATCH_ATTACH_KPROBE:
 		case UPATCH_ATTACH_KRETPROBE:
