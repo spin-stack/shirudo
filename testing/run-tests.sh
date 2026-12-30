@@ -2,16 +2,19 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Authors of shirudo
 #
-# testing/run-tests.sh [-t <regex>] [unit[/<suite>]|ci-checks|functional[/<family>]|end2end]...
+# testing/run-tests.sh [-j <n>] [-t <regex>] [unit[/<suite>]|ci-checks|functional[/<family>]|end2end]...
 # -- the tests of each tier named, all of them without an argument, that
 # run on the build host: the unit tests and the operator tests (t?0??) in
 # number order. The target tests run in the test VM through
-# run-target-tests.sh. CI-friendly; the exit status counts the suites that
+# run-target-tests.sh. -j <n>, or TEST_JOBS=<n>, runs n scripts at a time,
+# one per CPU by default, and prints each one's output in that order once
+# it has finished. CI-friendly; the exit status counts the suites that
 # failed.
 
 set -eu
 
 cd "$(dirname "$0")"
+test_options=j:t:
 . ./test-filter.sh
 
 [ $# -gt 0 ] || set -- unit ci-checks functional end2end
@@ -48,22 +51,54 @@ operator_tests()
 	done | sort | cut -d' ' -f2
 }
 
+jobs=${TEST_JOBS:-$(nproc 2>/dev/null || echo 1)}
+[ "$jobs" -ge 1 ] 2>/dev/null || {
+	printf 'test jobs must be a count of at least 1: %s\n' "$jobs" >&2
+	exit 2
+}
+
+selected=$(for t in $(unit_tests) $(operator_tests); do
+	test_matches "$t" && printf '%s\n' "$t"
+done) || :
+
+run_one() {
+	case "$1" in
+	*.sh) sh "$1" ;;
+	*) "$1" ;;
+	esac
+}
+
 fail=0
 : "${SHIRUDO_TEST_SUITE_FAILURES_FILE:=}"
-for t in $(unit_tests) $(operator_tests); do
-	test_matches "$t" || continue
-	case "$t" in
-	*.sh) set -- sh "$t" ;;
-	*) set -- "$t" ;;
-	esac
-	if "$@"; then
-		:
-	else
-		fail=$((fail + 1))
-		if [ -n "$SHIRUDO_TEST_SUITE_FAILURES_FILE" ]; then
-			printf '%s\n' "$t" >>"$SHIRUDO_TEST_SUITE_FAILURES_FILE" 2>/dev/null || :
-		fi
+failed() {
+	fail=$((fail + 1))
+	if [ -n "$SHIRUDO_TEST_SUITE_FAILURES_FILE" ]; then
+		printf '%s\n' "$1" >>"$SHIRUDO_TEST_SUITE_FAILURES_FILE" 2>/dev/null || :
 	fi
-done
+}
 
+if [ "$jobs" -eq 1 ]; then
+	for t in $selected; do
+		run_one "$t" || failed "$t"
+	done
+	exit "$fail"
+fi
+
+# Each script's output and status go to <n>.out and <n>.rc, and are
+# printed in the order the scripts would have run in.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+printf '%s\n' "$selected" | awk 'NF { print NR, $0 }' |
+	xargs -r -n 2 -P "$jobs" sh -c '
+		case "$2" in
+		*.sh) sh "$2" ;;
+		*) "$2" ;;
+		esac >"$0/$1.out" 2>&1 </dev/null
+		echo $? >"$0/$1.rc"' "$work"
+n=0
+for t in $selected; do
+	n=$((n + 1))
+	cat "$work/$n.out"
+	[ "$(cat "$work/$n.rc")" = 0 ] || failed "$t"
+done
 exit "$fail"

@@ -46,9 +46,20 @@ def package(readme=README):
     return package_bytes(entries)
 
 
-def staged_downloads():
-    return [name for name in os.listdir("/tmp")
-            if name.startswith("shirudo-bpm-")]
+def staged_downloads(blob):
+    """The files in /tmp that hold the start of blob. Other tests run at the
+    same time and stage files of their own there, so a name says nothing."""
+    staged = []
+    for name in os.listdir("/tmp"):
+        if not name.startswith("shirudo-bpm-"):
+            continue
+        try:
+            data = Path("/tmp", name).read_bytes()
+        except OSError:
+            continue
+        if data and blob.startswith(data):
+            staged.append(name)
+    return staged
 
 
 def open_files(pid):
@@ -385,12 +396,11 @@ class MemoryTests(BpmTestCase):
         blob = package(readme=README + b"x" * 300000)
         registry = Registry(blob, hold=True)
         self.addCleanup(registry.close)
-        before = set(staged_downloads())
         proc = subprocess.Popen([SHIRUDO, "bpm", "info", registry.reference],
                                 cwd=self.root, env=self.env(),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertTrue(registry.halfway.wait(30))
-        staged = set(staged_downloads()) - before
+        staged = staged_downloads(blob)
         links = open_files(proc.pid)
         registry.release.set()
         out, err = proc.communicate(timeout=60)

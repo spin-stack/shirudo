@@ -10,6 +10,9 @@ on:
   # passes the checks the queue requires.
   merge_group:
     types: [checks_requested]
+  # spinbox-tested.yml runs the suite on spinbox. In the fork the suite's own
+  # triggers are off: it is disabled in GitHub's settings.
+  workflow_call:
   workflow_dispatch:
     inputs:
       kernel_run_id:
@@ -122,8 +125,8 @@ jobs:
             runner: ubuntu-latest
             vm: '1'
             suite: functional-ci-4
-          - name: CI host tests (arm64)
-            runner: ubuntu-24.04-arm
+          - name: CI host tests
+            runner: ubuntu-latest
             vm: '0'
             suite: host
     env: &test-env

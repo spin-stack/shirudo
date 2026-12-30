@@ -7,7 +7,8 @@
 # of them at a time, keeping what they find in a scratch directory, or
 # with FUZZ_CORPUS=<dir> in <dir>/<target> for the next run, merged down
 # to the inputs that add coverage. A crash fails the run and leaves the
-# input that caused it in testing/fuzz.
+# input that caused it in testing/fuzz. For 0 seconds each target runs the
+# inputs of its corpora once and stops, finding nothing new to keep.
 #
 #   testing/fuzz/run.sh <seconds> [<target>...]
 
@@ -21,6 +22,12 @@ esac
 cd "$(dirname "$0")"
 seconds=${1:?usage: run.sh <seconds> [<target>...]}
 shift
+# libFuzzer takes a total time of 0 as no limit.
+if [ "$seconds" -eq 0 ]; then
+	limit=-runs=0
+else
+	limit=-max_total_time=$seconds
+fi
 if [ $# -eq 0 ]; then
 	for c in fuzz-*.c; do
 		t=${c#fuzz-}
@@ -56,10 +63,11 @@ run() {
 		out=$FUZZ_CORPUS/$1
 	fi
 	mkdir -p "$out"
-	./fuzz-"$1" -max_total_time="$seconds" -timeout=10 \
+	./fuzz-"$1" "$limit" -timeout=10 \
 		-rss_limit_mb=2048 -artifact_prefix="$PWD/crash-$1-" \
 		"$out" "corpus/$1" >"$work/$1.log" 2>&1 || status=$?
-	if [ "$status" -eq 0 ] && [ -n "${FUZZ_CORPUS:-}" ]; then
+	if [ "$status" -eq 0 ] && [ "$seconds" -gt 0 ] &&
+	   [ -n "${FUZZ_CORPUS:-}" ]; then
 		keep "$1" "$out"
 	fi
 	echo $status >"$work/$1.rc"

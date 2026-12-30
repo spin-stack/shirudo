@@ -72,6 +72,9 @@ ignored_types() {
 	EMAIL_SUBJECT
 	FILE_PATH_CHANGES
 	FROM_SIGN_OFF_MISMATCH
+	# The fork's commits end in the Co-Authored-By trailer its agents
+	# are given, which checkpatch spells Co-authored-by.
+	BAD_SIGN_OFF
 	JIFFIES_COMPARISON
 	LINE_CONTINUATIONS
 	MACRO_WITH_FLOW_CONTROL
