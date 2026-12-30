@@ -41,8 +41,11 @@ for _ in range(100):
             raise
         time.sleep(0.1)
         continue
+    # The open released the task, which may close its end before the write.
     try:
         os.write(fd, b"x")
+    except BrokenPipeError:
+        pass
     finally:
         os.close(fd)
     break

@@ -10,11 +10,17 @@
 
 FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
-COPY packages install-clang.sh install-static-libcrypto-deps.sh /tmp/shirudo-build/
+COPY packages install-static-libcrypto-deps.sh /tmp/shirudo-build/
 RUN export DEBIAN_FRONTEND=noninteractive && \
 	apt-get update && \
 	apt-get install -y --no-install-recommends \
 		$(cat /tmp/shirudo-build/packages) && \
 	sh /tmp/shirudo-build/install-static-libcrypto-deps.sh && \
-	sh /tmp/shirudo-build/install-clang.sh && \
+	rm -rf /var/lib/apt/lists/* /tmp/shirudo-build
+
+# clang comes last, in a layer of its own, so that a change to
+# install-clang.sh leaves the packages above installed, and no package
+# installed after it can replace the links it makes in /usr/bin.
+COPY install-clang.sh /tmp/shirudo-build/
+RUN sh /tmp/shirudo-build/install-clang.sh && \
 	rm -rf /var/lib/apt/lists/* /tmp/shirudo-build
