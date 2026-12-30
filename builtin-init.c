@@ -1474,7 +1474,13 @@ static int restore_one(struct restore *r, const char *file, int root_fd)
 			       m->name);
 			return -EINVAL;
 		}
-		if (upatch_links_complete(m->name, path) != 1) {
+		loaded = upatch_links_complete(m->name, path);
+		if (loaded < 0) {
+			pr_err("boot-restore: %s is loaded, and its archive does not say which links it has: %s",
+			       m->name, strerror(-loaded));
+			return loaded;
+		}
+		if (!loaded) {
 			pr_err("boot-restore: %s is loaded without every link its signed metadata implies (tampered)",
 			       m->name);
 			return -EPERM;
