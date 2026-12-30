@@ -1516,7 +1516,8 @@ upatch format, metadata and writers
        and map, uprobe fields only on a uprobe, kprobe names only on a
        kprobe multi program, device classes, set and within the known
        mask, only on XDP and tcx, and a BTF name and no offset on
-       fentry, fexit, fmod_ret, lsm and tp_btf
+       fentry, fexit, fmod_ret, lsm and tp_btf, with a module before the
+       name on the first three alone, and none called ``vmlinux``
    * - ``upatch-prog-count``
      - The program count ``prog_specs_parse()`` takes from the header
      - Tables of 3, 16, 176 and 336 bytes, any count larger than they
@@ -1631,8 +1632,9 @@ upatch format, metadata and writers
      - ``build_prog_metadata()`` and the section parsers it calls, read
        back by ``prog_specs_parse()``; libbpf's object and the ELF
        resolver modeled, each binary read at the path its section names
-     - 25 objects of 0 to 2 programs from a table: the sections attached
-       by BTF name, the name at its limit and past it, cgroup and
+     - 28 objects of 0 to 2 programs from a table: the sections attached
+       by BTF name, the name at its limit and past it, one with the
+       function's module, cgroup and
        netfilter, a test run, serializers of
        one and two maps, one with any 3 bytes behind its map's first,
        a map name at its limit, and the sections and programs the writer

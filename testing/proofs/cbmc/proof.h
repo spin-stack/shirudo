@@ -25,10 +25,13 @@
 #include <shirudo/types.h>
 
 /*
- * glibc 2.43 makes this a const-preserving _Generic macro under C23,
- * which a definition of the function cannot be spelled through.
+ * glibc 2.43 makes these const-preserving _Generic macros under C23,
+ * which a definition of the function cannot be spelled through. CBMC
+ * 5.95's own strrchr() is spelled through it and fails to parse there,
+ * leaving strrchr() without a body.
  */
 #undef memchr
+#undef strrchr
 
 /*
  * CBMC models neither strnlen(), memchr(), memmem() nor vsnprintf(), and
@@ -74,6 +77,19 @@ void *memchr(const void *s, int c, size_t n)
 	return NULL;
 }
 #endif
+
+char *strrchr(const char *s, int c)
+{
+	const char *last = NULL;
+	size_t i;
+
+	for (i = 0;; i++) {
+		if (s[i] == (char)c)
+			last = s + i;
+		if (!s[i])
+			return (char *)last;
+	}
+}
 
 void *memmem(const void *hay, size_t hay_len, const void *needle,
 	     size_t needle_len)

@@ -916,7 +916,7 @@ bool btf_target_valid(__u32 kind, const char *target)
 	if (!func)
 		return target[0] != '\0';
 	return kind != UPATCH_ATTACH_LSM && kind != UPATCH_ATTACH_TP_BTF &&
-	       func != target && func[1] && !strchr(func + 1, ':') &&
+	       func != target && func[1] && strrchr(target, ':') == func &&
 	       !str_has_prefix(target, "vmlinux:");
 }
 
