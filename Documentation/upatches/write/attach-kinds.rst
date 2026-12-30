@@ -136,12 +136,7 @@ the program with ``BPF_PROG()`` and the function's parameters. The
 verifier checks the prototype against the kernel's BTF.
 
 The signed loader looks the function up in the target's BTF and loads the
-program with that BTF id as its attach target. The kernel searches its own
-BTF and then the BTF of each loaded module, so a name that both have gives
-the kernel's function. The kernel's BTF leaves out some of the kernel's
-functions. For the name of one of these that a module's BTF has, the
-kernel gives the module's function, and the load refuses the link with
-``attach_scope_mismatch``. shirudo calls
+program with that BTF id as its attach target. shirudo calls
 ``BPF_RAW_TRACEPOINT_OPEN`` with no name, so the kernel attaches at the
 BTF id the program carries. A function that is not in the target's BTF,
 often because the compiler inlined it, fails inside the loader, as
@@ -154,6 +149,47 @@ as it does for ``fmod_ret``, ``lsm`` and ``tp_btf``.
 them only on functions it allows to sleep in: system call entry points
 and, with ``CONFIG_FUNCTION_ERROR_INJECTION``, the functions marked for
 error injection that may sleep.
+
+.. _function-of-a-module:
+
+Functions of a module
+---------------------
+
+The module has to be loaded before the upatch, at boot too. Every load
+writes the upatch to the archive, and ``init`` restores the archive in the
+initrd, which has the TPM drivers and the modules that the runtime image
+needs and no other. Without the module ``init`` fails at that boot and at
+every later one (:ref:`boot-restore-lockout`). So load a upatch at a
+module's function, of any kind, only on a target whose initrd loads the
+module. Generate the initrd with ``-- --force-drivers "<module>"`` at the
+end of the ``shirudo-gen-initrd`` command, build a UKI with it and boot that
+(:doc:`/operate/deploy/boot-integration`). dracut then loads the modules it
+names, in that order: where two modules have a function of the name, name
+both, the one of the section first.
+
+In the section, write the module and a colon before the function, as
+``fentry/veth:veth_open``, with the name of the module that ``lsmod``
+prints. ``fentry``, ``fexit``, ``fmod_ret`` and their ``.s`` forms take a
+module, and so do ``kprobe`` and ``kretprobe``. ``lsm`` and ``tp_btf`` do
+not.
+
+An ``fentry``, ``fexit`` or ``fmod_ret`` function with no module is the
+kernel's. The kernel looks up the name of the function alone, in its own
+BTF and then in that of each module, in the order they were loaded. When it
+finds another function than the signed one, the load refuses the link with
+``attach_scope_mismatch``, and the journal names the function with its
+module. This has one of three causes:
+
+- The section names no module, and the function is a module's. Add the
+  module.
+- The section names no module, and the kernel's BTF leaves the kernel's
+  function out, as it does some, while a module has a function of that
+  name. Attach to another function.
+- The kernel, or a module loaded before the one the section names, has a
+  function of that name. These three kinds do not reach the second function
+  of a name. Use a ``kprobe``, as ``kprobe/veth:veth_open``, which the
+  kernel looks up in that module alone, attach to another function or,
+  where two modules have the name, load the one the section names first.
 
 fmod_ret
 --------
@@ -233,14 +269,17 @@ arguments with their BTF types. Tracepoints are stable observation points
 that the kernel maintains on purpose.
 
 The loader resolves the tracepoint by BTF, and shirudo attaches with
-``BPF_RAW_TRACEPOINT_OPEN`` as for ``fentry``.
+``BPF_RAW_TRACEPOINT_OPEN`` as for ``fentry``. The metadata and the link
+name the tracepoint and no module, so the load does not tell a module's
+tracepoint from the kernel's.
 
 kprobe and kretprobe
 --------------------
 
 ``kprobe/<symbol>`` and ``kretprobe/<symbol>`` attach at the entry or the
 return of any kernel function that kallsyms lists, whether or not it is in
-BTF. ``kprobe/<symbol>+<offset>`` probes an instruction inside the
+BTF. ``kprobe/<module>:<symbol>`` names one of a module, see `Functions of
+a module`_. ``kprobe/<symbol>+<offset>`` probes an instruction inside the
 function. The offset is decimal or ``0x`` hexadecimal. A leading zero is
 refused rather than read as octal, and a ``kretprobe`` takes no offset.
 The program reads its arguments from ``struct pt_regs``, so the source
@@ -1024,6 +1063,11 @@ it generates a loader.
    * - ``fmod_ret``, ``fmod_ret.s`` without a function
      - ``unsupported fmod_ret section '<section>'; use fmod_ret/<symbol> or
        fmod_ret.s/<symbol>``
+   * - ``fentry``, ``fexit`` or ``fmod_ret`` with a colon and no module or
+       no function, with a second colon or with ``vmlinux`` for the module,
+       and ``lsm`` or ``tp_btf`` with a colon
+     - ``invalid section '<section>': expected a name, or
+       <module>:<function> for fentry, fexit and fmod_ret``
    * - ``tc``, ``classifier``, ``action`` and their ``/`` forms,
        ``tc/*``, ``tcx/ingress`` and ``tcx/egress`` without a mask, and
        other ``tcx*`` forms
@@ -1088,8 +1132,7 @@ signed metadata:
      - a tracing link with attach type ``BPF_TRACE_FENTRY``,
        ``BPF_TRACE_FEXIT``, ``BPF_MODIFY_RETURN`` or ``BPF_LSM_MAC``, at
        the recorded function or LSM hook as the kernel's own BTF names
-       it, or at a module's function whose name the kernel does not have,
-       in its BTF or among its symbols
+       it, or at the recorded function of the recorded module
    * - ``tcx/ingress``, ``tcx/egress``
      - a tcx link on the selected device's ifindex, in the signed
        direction

@@ -63,18 +63,22 @@ struct upatch_link_misses {
  */
 const char *upatch_tracing_link_kind(const struct bpf_link_info *info);
 
+/* A module's name and its NUL: at least the kernel's MODULE_NAME_LEN. */
+#define MODULE_BTF_NAME_MAX	64
+
 /*
- * The hook at the function type_id of btf, the kernel's BTF or a module's
- * split on it, into out: the function's name, for an LSM hook without its
- * bpf_lsm_. -EXDEV for a type that is no function, or a function its name
- * does not find: the kernel looks a name up in its own BTF first, so a
- * module's function that shares one with the kernel's is not the hook of
- * that name. Also not where the kernel's BTF leaves out its function of
- * the name, which only its symbol table tells. -E2BIG when the name does
+ * The hook at the function type_id of btf into out. module is NULL for the
+ * kernel's own BTF: the hook is then the function's name, for an LSM hook
+ * without its bpf_lsm_. For a module's BTF, split on the kernel's, it is
+ * <module>:<function>, so it is never the name of a function of the
+ * kernel's, which may be one that the kernel's BTF leaves out. -EXDEV for
+ * a type that is no function, or a function its name does not find: the
+ * kernel looks a name up in its own BTF first, so no lookup in BTF reaches
+ * a module's function that shares one with it. -E2BIG when the name does
  * not fit.
  */
-int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
-			 char *out, size_t cap);
+int upatch_btf_hook_name(const struct btf *btf, const char *module,
+			 __u32 type_id, bool lsm, char *out, size_t cap);
 
 /*
  * upatch_btf_hook_name() of the program behind a tracing link. Also

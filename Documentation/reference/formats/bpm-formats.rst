@@ -443,6 +443,7 @@ whose type or meaning changes, takes a new schema number.
        that attaches; empty for a Java upatch. ``kind`` is the name
        ``upatch get`` prints. ``target`` is the probe symbol or glob,
        the function of an ``fentry``, ``fexit`` or ``fmod_ret`` program,
+       with ``<module>:`` before a module's,
        the hook of an ``lsm`` one or the tracepoint of a ``tp_btf`` one;
        ``null`` for a kind the metadata gives none and for a
        ``raw_tracepoint`` entry, which records no name.

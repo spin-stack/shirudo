@@ -323,10 +323,17 @@ static int prog_info_by_id(__u32 prog_id, struct bpf_prog_info *info)
 	return ret;
 }
 
-/* 0 for a BTF object of the kernel's, -EXDEV for another, such as a program's. */
-static int kernel_btf_check(__u32 id)
+/*
+ * The module of a BTF object that is not the kernel's own, which a buffer
+ * of MODULE_BTF_NAME_MAX fits. -EXDEV for an object no module has, such as
+ * a program's.
+ */
+static int module_btf_name(__u32 id, char *name, size_t cap)
 {
-	struct bpf_btf_info info = {};
+	struct bpf_btf_info info = {
+		.name		= ptr_to_u64(name),
+		.name_len	= cap,
+	};
 	__u32 len = sizeof(info);
 	int fd, ret;
 
@@ -340,20 +347,11 @@ static int kernel_btf_check(__u32 id)
 	return info.kernel_btf ? 0 : -EXDEV;
 }
 
-/* -EXDEV for a function the kernel has, in its BTF or not. */
-static int kernel_lacks_function(const char *name)
-{
-	int ret = kallsyms_count(&name, 1);
-
-	return ret > 0 ? -EXDEV : ret;
-}
-
-int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
-			 char *out, size_t cap)
+int upatch_btf_hook_name(const struct btf *btf, const char *module,
+			 __u32 type_id, bool lsm, char *out, size_t cap)
 {
 	const struct btf_type *t = btf__type_by_id(btf, type_id);
 	const char *name;
-	int ret;
 
 	if (!t || !btf_is_func(t))
 		return -EXDEV;
@@ -361,9 +359,9 @@ int upatch_btf_hook_name(const struct btf *btf, __u32 type_id, bool lsm,
 	if (!name ||
 	    (__u32)btf__find_by_name_kind(btf, name, BTF_KIND_FUNC) != type_id)
 		return -EXDEV;
-	ret = btf__base_btf(btf) ? kernel_lacks_function(name) : 0;
-	if (ret)
-		return ret;
+	if (module)
+		return strsprintf(out, cap, "%s:%s", module, name) < 0 ?
+		       -E2BIG : 0;
 	if (lsm && !str_skip_prefix(&name, "bpf_lsm_"))
 		return -EXDEV;
 	if (!*name)
@@ -375,9 +373,10 @@ int upatch_tracing_link_hook(const struct bpf_link_info *link,
 			     char *out, size_t cap)
 {
 	bool lsm = link->tracing.attach_type == BPF_LSM_MAC;
+	char module[MODULE_BTF_NAME_MAX];
 	struct bpf_prog_info prog = {};
 	const struct btf *vmlinux;
-	struct btf *module;
+	struct btf *btf;
 	__u32 vmlinux_id;
 	int ret;
 
@@ -394,18 +393,19 @@ int upatch_tracing_link_hook(const struct bpf_link_info *link,
 	if (ret)
 		return ret;
 	if (prog.attach_btf_obj_id == vmlinux_id)
-		return upatch_btf_hook_name(vmlinux, prog.attach_btf_id, lsm,
-					    out, cap);
-	ret = kernel_btf_check(prog.attach_btf_obj_id);
+		return upatch_btf_hook_name(vmlinux, NULL, prog.attach_btf_id,
+					    lsm, out, cap);
+	ret = module_btf_name(prog.attach_btf_obj_id, module, sizeof(module));
 	if (ret)
 		return ret;
 	/* libbpf keeps the pointer in the module's BTF and only reads it. */
-	module = btf__load_from_kernel_by_id_split(prog.attach_btf_obj_id,
-						   (struct btf *)vmlinux);
-	if (!module)
+	btf = btf__load_from_kernel_by_id_split(prog.attach_btf_obj_id,
+						(struct btf *)vmlinux);
+	if (!btf)
 		return -errno;
-	ret = upatch_btf_hook_name(module, prog.attach_btf_id, lsm, out, cap);
-	btf__free(module);
+	ret = upatch_btf_hook_name(btf, module, prog.attach_btf_id, lsm, out,
+				   cap);
+	btf__free(btf);
 	return ret;
 }
 

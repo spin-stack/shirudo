@@ -115,14 +115,23 @@ Upgrade shirudo
 Unload upatches the new build refuses
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-shirudo refuses a upatch with an ``fmod_ret`` program whose attach
-metadata names no function. ``shirudo build`` leaves the name out in
-upstream's shirudo, and did so here before commit ``38de079b5e7e``. The new
-``shirudo bpm import`` refuses a package that has one.
+shirudo refuses two kinds of upatch that an older build of it loaded:
+
+- One with an ``fmod_ret`` program whose attach metadata names no
+  function. ``shirudo build`` leaves the name out in upstream's shirudo, and
+  did so here before commit ``38de079b5e7e``. The new ``shirudo bpm import``
+  refuses a package that has one.
+- One with an ``fentry``, ``fexit`` or ``fmod_ret`` program at a module's
+  function whose section does not name the module
+  (:ref:`function-of-a-module`). Only the load can tell.
 
 ``init`` fails at every boot that finds such a upatch in the archive
 (:ref:`boot-restore-lockout`). Unload it from each target before the
-upgrade, build and sign it again, and load the new one.
+upgrade, and build and sign it again, with the module in the section for
+the second kind. Before you load one of the second kind again, see that
+the target's initrd loads the module, and first where another module has a
+function of the name (:ref:`function-of-a-module`). Without that ``init``
+fails at every boot too.
 
 Build on the operator host
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -276,7 +285,9 @@ canary target before you upgrade the fleet.
           --output /boot/initrd-shirudo-<new-kernel-release>.img
       target# shirudo-gen-initrd --check /boot/initrd-shirudo-<new-kernel-release>.img
 
-   Do not use an initrd that your distribution's kernel hooks generate:
+   Where the initrd before loads modules for a upatch, give the same
+   ``-- --force-drivers`` again (:ref:`function-of-a-module`). Do not use
+   an initrd that your distribution's kernel hooks generate:
    they run dracut with the host configuration and without the UKI
    bootstrap file.
 

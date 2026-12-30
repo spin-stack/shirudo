@@ -245,11 +245,12 @@ ftrace direct calls are among the kernel options shirudo requires
 
 A upatch uses them for its own programs. ``shirudo build`` accepts
 ``fentry/<function>`` and ``fexit/<function>`` sections and their ``.s``
-forms. The signed loader looks the function up in the target's BTF and
-loads the program bound to it, and ``shirudo upatch load`` attaches it
-and pins the link (:doc:`/upatches/write/attach-kinds`). The function
-is therefore part of what the operator signed: the program runs at the
-function its source names, or the load fails.
+forms, with ``<module>:`` before a module's function. The signed loader
+looks the function up in the target's BTF and loads the program bound to
+it, and ``shirudo upatch load`` attaches it and pins the link
+(:doc:`/upatches/write/attach-kinds`). The function is therefore part of
+what the operator signed: the program runs at the function its source
+names, or the load fails.
 :src:`upatches/kernel-obs/userns-unshare-counter.bpf.c` is a small
 example, an ``fentry`` program that counts the ``unshare(2)`` calls
 that ask for a user namespace.
