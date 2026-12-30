@@ -159,7 +159,9 @@ a reboot when the config revoked a key you need again
 (:doc:`/reference/cli/image`). A target without a TPM fails ``init`` at
 boot and reports ``lsm-off`` (:ref:`status-lsm-off`); with a new TPM it
 boots, and its new attestation key needs a new enrollment
-(:doc:`/reference/cli/attest-enroll`).
+(:doc:`/reference/cli/attest-enroll`). A tree published for the old key
+is refused until it names the new one, see
+:ref:`deliver-packages-bind-tree`.
 
 .. figure:: /images/operate-recovery-states.svg
    :alt: Eight states around ok. reboot-pending returns to ok with a
@@ -293,11 +295,17 @@ Cause: ``init`` restores the archive in name order, config upatches
 after the others, and stops at the first upatch that fails, without
 unloading what it already loaded. The usual cause is a new kernel on
 which the upatch fails with ``verifier_rejected``,
-``attach_target_missing`` or ``kernel_abi_unsupported``. For an XDP
-upatch, a line ``xdp: the driver of <device> refused the program``
-before it names that device: a NIC added since the load, or a setting
-that survived the reboot, in the NIC's firmware or the hypervisor, such
-as LRO, header-data split or a device without multi-buffer XDP.
+``attach_target_missing`` or ``kernel_abi_unsupported``. A new shirudo can
+refuse one with ``parser_rejected`` or ``attach_scope_mismatch``
+(:ref:`upgrade-fmod-ret`). A upatch at a module's function fails with
+``verifier_rejected``, ``attach_target_missing`` or
+``attach_scope_mismatch`` when the initrd does not load the module, or
+loads another one with a function of that name first
+(:ref:`function-of-a-module`). For an XDP upatch, a line
+``xdp: the driver of <device> refused the program`` before it names that
+device: a NIC added since the load, or a setting that survived the
+reboot, in the NIC's firmware or the hypervisor, such as LRO,
+header-data split or a device without multi-buffer XDP.
 
 ``init`` restores the same archive at every boot, so a reboot fails the
 same way. These do not work:
@@ -310,7 +318,9 @@ same way. These do not work:
 
 For an XDP device, undo the setting or remove the device, and reboot. A
 device that cannot take XDP needs a upatch signed with a class mask
-that leaves it out. Otherwise remove the upatch from a boot on which it
+that leaves it out. For a upatch at a module's function, generate an
+initrd that loads the modules in the order the upatch needs, build a UKI
+with it and boot that. Otherwise remove the upatch from a boot on which it
 loads:
 
 #. Before you reboot, read the name of the failed upatch:

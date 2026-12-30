@@ -45,7 +45,7 @@ int upatch_loaded_boottime(const char *name, __u64 *ns);
 
 /*
  * vbtf may be NULL; the location then degrades to the bare prefix. On
- * failure out is empty.
+ * failure out is empty. A target outside the kernel's BTF degrades it too.
  */
 int upatch_resolve_location(const struct btf *vbtf, const char *name,
 			    char *out, size_t cap);
@@ -68,6 +68,41 @@ struct upatch_link_misses {
  * "fentry", "fexit", "fmod_ret" or "lsm". NULL for a link of another type.
  */
 const char *upatch_tracing_link_kind(const struct bpf_link_info *info);
+
+/* A module's name and its NUL: at least the kernel's MODULE_NAME_LEN. */
+#define MODULE_BTF_NAME_MAX	64
+
+/*
+ * The hook at the function type_id of btf into out. module is NULL for the
+ * kernel's own BTF: the hook is then the function's name, for an LSM hook
+ * without its bpf_lsm_. For a module's BTF, split on the kernel's, it is
+ * <module>:<function>, so it is never the name of a function of the
+ * kernel's, which may be one that the kernel's BTF leaves out. -EXDEV for
+ * a type that is no function, or a function its name does not find: the
+ * kernel looks a name up in its own BTF first, so no lookup in BTF reaches
+ * a module's function that shares one with it. -E2BIG when the name does
+ * not fit.
+ */
+int upatch_btf_hook_name(const struct btf *btf, const char *module,
+			 __u32 type_id, bool lsm, char *out, size_t cap);
+
+/*
+ * upatch_btf_hook_name() of the program behind a tracing link. Also
+ * -EXDEV for a link of another type, or of a program attached to anything
+ * but the kernel's BTF or a module's, as to another program.
+ */
+int upatch_tracing_link_hook(const struct bpf_link_info *link,
+			     char *out, size_t cap);
+
+/*
+ * Whether a link the kernel made for a kprobe multi program at these nr
+ * names, sorted as its metadata has them, is at the kernel's function of
+ * each that the kernel has: 0, or -EXDEV. The kernel takes a module's
+ * function of the name where ftrace cannot trace its own, and never its
+ * own for a name it does not have, so the two numbers are the same or one
+ * is a module's.
+ */
+int upatch_kprobe_multi_check(int link_fd, const char *const *syms, __u32 nr);
 
 /*
  * Whether the runs the kernel skips of the program behind this link are

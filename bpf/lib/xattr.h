@@ -7,6 +7,11 @@
 #define XATTR_SEAL	"security.bpf.shirudo"
 #define XATTR_POLICY	"security.bpf.shirudo.policy"
 #define XATTR_ANCESTOR	"security.bpf.shirudo.ancestor"
+/*
+ * XATTR_POLICY holds a __u64 per slot, from slot 0 on. Token for token
+ * as in include/shirudo/enforcement.h, which upatches do not get.
+ */
+#define POLICY_SLOTS	32
 /* The label is a SHA-256 hex string (util/seal.h) -- always 64 bytes. */
 #define LABEL_LEN	64
 

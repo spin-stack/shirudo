@@ -1,0 +1,12 @@
+[package]
+name = "policy-unsandbox"
+description = "policy state another signer's upatch clears"
+license = "GPL-2.0 OR BSD-2-Clause"
+
+[[upatches]]
+source = "policy-unsandbox.bpf.c"
+
+[[upatches.policy]]
+id = "own"
+bit = 0x8
+paths = ["/tmp/shirudo-policy-label-test/unsandbox-own"]

@@ -121,6 +121,9 @@ int seal_lock(const char *path);
  * append_line(). 0 or -errno.
  */
 int seal_append_line(const char *path, const char *line, size_t len);
+/* The same for the child name of the directory parent holds open. */
+int seal_append_line_at(int parent, const char *name, const char *line,
+			size_t len);
 
 /*
  * Open a file the caller names for shirudo to write: a report, a

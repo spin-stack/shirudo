@@ -243,6 +243,29 @@ static int archive_truncate(const char *name)
 	return 0;
 }
 
+/*
+ * A second link to the archive of name at path, outside the archive
+ * directory: a labeled inode that stays linked after the archive goes,
+ * which root can then bind back over it. Only a task of the runtime
+ * image may link a sealed inode.
+ */
+static int archive_link(const char *name, const char *path)
+{
+	char archive[PATH_MAX];
+	int len;
+
+	len = snprintf(archive, sizeof(archive), "%s/%s.upatch", UPATCHES_DIR,
+		       name);
+	if (strchr(name, '/') || len < 0 || (size_t)len >= sizeof(archive))
+		return 2;
+	if (link(archive, path)) {
+		fprintf(stderr, "archive link: %s to %s: %s\n", archive, path,
+			strerror(errno));
+		return 1;
+	}
+	return 0;
+}
+
 int __wrap_main(int argc, const char **argv)
 {
 	if (argc == 3 && !strcmp(argv[1], "archive-hold"))
@@ -253,6 +276,8 @@ int __wrap_main(int argc, const char **argv)
 		return config_root_test(argv[2], argv[3]);
 	if (argc == 3 && !strcmp(argv[1], "archive-truncate"))
 		return archive_truncate(argv[2]);
+	if (argc == 4 && !strcmp(argv[1], "archive-link"))
+		return archive_link(argv[2], argv[3]);
 	if (argc != 4 || strcmp(argv[1], "image") ||
 	    strcmp(argv[2], "update")) {
 		fprintf(stderr, "usage: shirudo-image-fault "
@@ -262,7 +287,9 @@ int __wrap_main(int argc, const char **argv)
 			"       shirudo-image-fault "
 			"image update <prefix>\n"
 			"       shirudo-image-fault "
-			"archive-truncate <upatch>\n");
+			"archive-truncate <upatch>\n"
+			"       shirudo-image-fault "
+			"archive-link <upatch> <path>\n");
 		return 2;
 	}
 	return __real_main(argc, argv);

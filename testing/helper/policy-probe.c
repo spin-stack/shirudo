@@ -5,6 +5,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#include "../../include/shirudo/enforcement.h"
 #include "../../include/shirudo/misc.h"
 
 #include <errno.h>
@@ -95,7 +96,7 @@ static int read_socket_policy(int socket_fd, __u64 *active)
 	__u64 value = 0;
 	int fd, ret;
 
-	attr.pathname = (uintptr_t)SOCKET_POLICY_PIN;
+	attr.pathname = (uintptr_t)(SOCKET_POLICY_PIN "_0");
 	attr.file_flags = BPF_F_RDONLY;
 	fd = syscall(SYS_bpf, BPF_OBJ_GET, &attr, sizeof(attr));
 	if (fd < 0)
@@ -152,7 +153,7 @@ static int accept_child(void)
 		return 1;
 	listener = strtol(listener_text, &end, 10);
 	if (*end || listener < 0 ||
-	    read_policy(POLICY_PIN, &active) ||
+	    read_policy(POLICY_PIN "_0", &active) ||
 	    active != task_bits)
 		return 1;
 	accepted = accept((int)listener, NULL, NULL);
@@ -171,7 +172,7 @@ static int socket_inheritance(const char *script, __u64 extra)
 	__u64 active = 0;
 	pid_t child;
 
-	if (read_policy(POLICY_PIN, &active) || !active)
+	if (read_policy(POLICY_PIN "_0", &active) || !active)
 		return 1;
 	listener = socket(AF_INET, SOCK_STREAM, 0);
 	if (listener < 0 || check_socket_policy(listener, active))
@@ -238,13 +239,19 @@ static int socket_inheritance(const char *script, __u64 extra)
 	return !WIFEXITED(status) || WEXITSTATUS(status);
 }
 
-static int set_policy(const char *path, const char *text)
+/* The label of path, one __u64 for each slot from slot 0 on. */
+static int set_policy(const char *path, int nr_slots, char **texts)
 {
-	__u64 value;
+	__u64 value[POLICY_SLOTS];
 
-	if (parse_policy(text, &value))
+	if (nr_slots > POLICY_SLOTS)
 		return 2;
-	return setxattr(path, XATTR_POLICY, &value, sizeof(value), 0) ? 1 : 0;
+	for (int i = 0; i < nr_slots; i++) {
+		if (parse_policy(texts[i], &value[i]))
+			return 2;
+	}
+	return setxattr(path, XATTR_POLICY, value,
+			(size_t)nr_slots * sizeof(value[0]), 0) ? 1 : 0;
 }
 
 static int remove_policy(const char *path)
@@ -263,7 +270,7 @@ static int check_policy(const char *text)
 	__u64 expected, active = 0;
 
 	if (parse_policy(text, &expected) ||
-	    read_policy(POLICY_PIN, &active))
+	    read_policy(POLICY_PIN "_0", &active))
 		return 1;
 	return active != expected;
 }
@@ -410,8 +417,8 @@ int main(int argc, char **argv)
 		printf("%lu\n", getauxval(AT_SECURE));
 		return 0;
 	}
-	if (argc == 4 && !strcmp(argv[1], "set-policy"))
-		return set_policy(argv[2], argv[3]);
+	if (argc >= 4 && !strcmp(argv[1], "set-policy"))
+		return set_policy(argv[2], argc - 3, argv + 3);
 	if (argc == 3 && !strcmp(argv[1], "remove-policy"))
 		return remove_policy(argv[2]);
 	if (argc >= 2 && !strcmp(argv[1], "check-policy"))

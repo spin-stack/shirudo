@@ -34,12 +34,12 @@ static bool written(const struct upatch *u, const void *got, __u32 off,
 
 void harness(void)
 {
-	__u32 nr_maps, map_idx, socket_map_idx, len = 0xdeadbeef, k;
+	__u32 nr_maps, len = 0xdeadbeef, k;
 	const __u8 *decoders = any_bytes(DECODERS_LEN);
 	const __u8 *labels = any_bytes(LABELS_LEN);
 	const __u8 *attach = any_bytes(ATTACH_LEN);
 	const __u8 *data = any_bytes(LEN);
-	struct upatch u = {}, alone = {};
+	struct upatch u = {}, alone = {}, labeled = {};
 	void *out = (void *)1;
 	bool taken;
 
@@ -47,9 +47,9 @@ void harness(void)
 	name = any_bytes(UPATCH_NAME_MAX);
 	__CPROVER_assume(k < UPATCH_NAME_MAX && !name[k]);
 	u.hdr.nr_maps = nr_maps;
+	labeled.hdr.nr_maps = nr_maps;
 	taken = parse_decoders(&alone, decoders, DECODERS_LEN) &&
-		parse_policy_labels(labels, LABELS_LEN, nr_maps, &map_idx,
-				    &socket_map_idx);
+		parse_policy_labels(&labeled, labels, LABELS_LEN);
 	add_section(UPATCH_SECTION_NAME, name, UPATCH_NAME_MAX);
 	add_section(UPATCH_SECTION_ATTACH, attach, ATTACH_LEN);
 	add_section(UPATCH_SECTION_DECODERS, decoders, DECODERS_LEN);
@@ -78,8 +78,11 @@ void harness(void)
 	__CPROVER_assert(written(&u, u.signed_policy_labels, LABELS_OFF,
 				 labels, LABELS_LEN) &&
 			 u.signed_policy_labels_len == LABELS_LEN &&
-			 u.signed_policy_map_idx == map_idx &&
-			 u.signed_socket_policy_map_idx == socket_map_idx,
+			 u.signed_policy_map_idx ==
+				labeled.signed_policy_map_idx &&
+			 u.signed_socket_policy_map_idx ==
+				labeled.signed_socket_policy_map_idx &&
+			 u.signed_slot_map_idx == labeled.signed_slot_map_idx,
 			 "the policy labels and the maps they name");
 	__CPROVER_assert(!u.signed_unload_payload, "no unload digest");
 }

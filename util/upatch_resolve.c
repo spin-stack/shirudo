@@ -23,6 +23,8 @@
 #include <shirudo/string.h>
 #include <shirudo/upatch.h>
 
+#include "kallsyms.h"
+#include "kernel_btf.h"
 #include "malloc.h"
 #include "paths.h"
 #include "hex.h"
@@ -321,6 +323,121 @@ static int prog_info_by_id(__u32 prog_id, struct bpf_prog_info *info)
 	return ret;
 }
 
+/*
+ * The module of a BTF object that is not the kernel's own, which a buffer
+ * of MODULE_BTF_NAME_MAX fits. -EXDEV for an object no module has, such as
+ * a program's.
+ */
+static int module_btf_name(__u32 id, char *name, size_t cap)
+{
+	struct bpf_btf_info info = {
+		.name		= ptr_to_u64(name),
+		.name_len	= cap,
+	};
+	__u32 len = sizeof(info);
+	int fd, ret;
+
+	fd = bpf_btf_get_fd_by_id(id);
+	if (fd < 0)
+		return -errno;
+	ret = bpf_btf_get_info_by_fd(fd, &info, &len);
+	close(fd);
+	if (ret)
+		return ret;
+	return info.kernel_btf ? 0 : -EXDEV;
+}
+
+int upatch_btf_hook_name(const struct btf *btf, const char *module,
+			 __u32 type_id, bool lsm, char *out, size_t cap)
+{
+	const struct btf_type *t = btf__type_by_id(btf, type_id);
+	const char *name;
+
+	if (!t || !btf_is_func(t))
+		return -EXDEV;
+	name = btf__name_by_offset(btf, t->name_off);
+	if (!name ||
+	    (__u32)btf__find_by_name_kind(btf, name, BTF_KIND_FUNC) != type_id)
+		return -EXDEV;
+	if (module)
+		return strsprintf(out, cap, "%s:%s", module, name) < 0 ?
+		       -E2BIG : 0;
+	if (lsm && !str_skip_prefix(&name, "bpf_lsm_"))
+		return -EXDEV;
+	if (!*name)
+		return -EXDEV;
+	return strscpy(out, name, cap) < 0 ? -E2BIG : 0;
+}
+
+int upatch_tracing_link_hook(const struct bpf_link_info *link,
+			     char *out, size_t cap)
+{
+	bool lsm = link->tracing.attach_type == BPF_LSM_MAC;
+	char module[MODULE_BTF_NAME_MAX];
+	struct bpf_prog_info prog = {};
+	const struct btf *vmlinux;
+	struct btf *btf;
+	__u32 vmlinux_id;
+	int ret;
+
+	if (link->type != BPF_LINK_TYPE_TRACING)
+		return -EXDEV;
+	ret = prog_info_by_id(link->prog_id, &prog);
+	if (ret)
+		return ret;
+	if (!prog.attach_btf_obj_id ||
+	    prog.attach_btf_obj_id != link->tracing.target_obj_id ||
+	    prog.attach_btf_id != link->tracing.target_btf_id)
+		return -EXDEV;
+	ret = kernel_btf_vmlinux(&vmlinux, &vmlinux_id);
+	if (ret)
+		return ret;
+	if (prog.attach_btf_obj_id == vmlinux_id)
+		return upatch_btf_hook_name(vmlinux, NULL, prog.attach_btf_id,
+					    lsm, out, cap);
+	ret = module_btf_name(prog.attach_btf_obj_id, module, sizeof(module));
+	if (ret)
+		return ret;
+	/* libbpf keeps the pointer in the module's BTF and only reads it. */
+	btf = btf__load_from_kernel_by_id_split(prog.attach_btf_obj_id,
+						(struct btf *)vmlinux);
+	if (!btf)
+		return -errno;
+	ret = upatch_btf_hook_name(btf, module, prog.attach_btf_id, lsm, out,
+				   cap);
+	btf__free(btf);
+	return ret;
+}
+
+int upatch_kprobe_multi_check(int link_fd, const char *const *syms, __u32 nr)
+{
+	int kernels = kallsyms_count(syms, nr), at_kernels;
+
+	if (kernels < 0)
+		return kernels;
+	at_kernels = kprobe_multi_count(link_fd, nr);
+	if (at_kernels < 0)
+		return at_kernels;
+	return at_kernels == kernels ? 0 : -EXDEV;
+}
+
+/*
+ * The name in the kernel's BTF of what the program attaches to; NULL for a
+ * target in another object, where its type ID is another type's.
+ */
+static const char *kernel_attach_name(const struct btf *vbtf,
+				      const struct bpf_prog_info *prog)
+{
+	const struct btf_type *t;
+	__u32 vmlinux_id;
+
+	if (!vbtf || kernel_btf_vmlinux(&vbtf, &vmlinux_id) ||
+	    prog->attach_btf_obj_id != vmlinux_id)
+		return NULL;
+	t = btf__type_by_id(vbtf, prog->attach_btf_id);
+	return t ? btf__name_by_offset(vbtf, t->name_off) : NULL;
+}
+
 /* Empty when text does not fit, as strsprintf() leaves a location. */
 static int location_copy(char *out, size_t cap, const char *text)
 {
@@ -349,7 +466,7 @@ static int link_location(const struct btf *vbtf, int link_fd,
 			 const struct bpf_prog_info *pinfo, char *out, size_t cap)
 {
 	struct bpf_prog_info info = {};
-	const char *attach_name = NULL;
+	const char *attach_name;
 	__u32 attach_type = 0;
 	const char *prefix;
 	int ret;
@@ -376,14 +493,7 @@ static int link_location(const struct btf *vbtf, int link_fd,
 		pinfo = &info;
 	}
 
-	if (vbtf && pinfo->attach_btf_id &&
-	    pinfo->attach_btf_id < btf__type_cnt(vbtf)) {
-		const struct btf_type *t = btf__type_by_id(vbtf,
-							   pinfo->attach_btf_id);
-
-		if (t)
-			attach_name = btf__name_by_offset(vbtf, t->name_off);
-	}
+	attach_name = kernel_attach_name(vbtf, pinfo);
 
 	prefix = loc_prefix(pinfo->type, attach_type);
 	if (!prefix)

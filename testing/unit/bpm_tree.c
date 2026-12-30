@@ -18,6 +18,10 @@
 #define DIGEST "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 #define SEALED "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 #define ROOT "0123456789abcdef0123456789abcdef0123456789ABCDEF0123456789abcdef"
+/* TPM names of two attestation keys. */
+#define NAME_TAIL "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"
+#define NODE "000bee" NAME_TAIL
+#define OTHER_NODE "000bef" NAME_TAIL
 
 static void set(char *dst, size_t cap, const char *src)
 {
@@ -157,6 +161,86 @@ static void accepted_trees_read_back(void)
 	pub.n_accepts = 0;
 	EXPECT_FALSE(tree_publication_accepts(&pub, "fleet-base"));
 	tree_publication_free(&back);
+}
+
+/*
+ * The node a publication is for: absent from the document of one for any
+ * node, whose bytes an earlier shirudo wrote the same, and otherwise
+ * written before the base and read back.
+ */
+static void publication_writes_its_node(void)
+{
+	struct tree_publication pub = { .schema = 1, .generation = 1 };
+	struct tree_publication back = {};
+	char *doc = NULL;
+	size_t len = 0;
+
+	set(pub.tree_id, sizeof(pub.tree_id), "t");
+	ASSERT_EQ(tree_emit_publication(&pub, NULL, &doc, &len), 0);
+	EXPECT_STREQ(doc, "{\"schema\":1,\"tree_id\":\"t\",\"generation\":1,"
+			  "\"base\":{\"seq\":0},\"operations\":[],"
+			  "\"head\":{\"seq\":0}}");
+	ASSERT_EQ(tree_parse(doc, len, &back), 0);
+	EXPECT_STREQ(back.node, "");
+	xfree(doc, len);
+
+	set(pub.node, sizeof(pub.node), NODE);
+	ASSERT_EQ(tree_accepts_add(&pub, "fleet"), 0);
+	ASSERT_EQ(tree_emit_publication(&pub, NULL, &doc, &len), 0);
+	EXPECT_STREQ(doc, "{\"schema\":1,\"tree_id\":\"t\",\"generation\":1,"
+			  "\"accepts\":[\"fleet\"],\"node\":\"" NODE "\","
+			  "\"base\":{\"seq\":0},\"operations\":[],"
+			  "\"head\":{\"seq\":0}}");
+	ASSERT_EQ(tree_parse(doc, len, &back), 0);
+	EXPECT_STREQ(back.node, NODE);
+	EXPECT_EQ(tree_publication_check(&back), 0);
+	xfree(doc, len);
+}
+
+/* A node is named by a whole TPM name in lowercase, or the document fails. */
+static void publication_refuses_malformed_node(void)
+{
+	static const char *const nodes[] = {
+		"\"\"",
+		"\"000b\"",
+		"\"000bEE" NAME_TAIL "\"",
+		"\"000be" NAME_TAIL "\"",
+		"\"000beeg" NAME_TAIL "\"",
+		"\"000bee" NAME_TAIL "00\"",
+		"\"000cee" NAME_TAIL "\"",
+		"\"0004ee" NAME_TAIL "\"",
+		"7",
+		"[\"" NODE "\"]",
+	};
+	struct tree_publication pub;
+	char doc[512];
+	int len;
+
+	for (size_t i = 0; i < ARRAY_SIZE(nodes); i++) {
+		len = strsprintf(doc, sizeof(doc),
+				 "{\"schema\":1,\"tree_id\":\"t\",\"generation\":1,\"node\":%s,\"base\":{\"seq\":0},\"operations\":[],\"head\":{\"seq\":0}}",
+				 nodes[i]);
+		ASSERT_TRUE(len > 0);
+		EXPECT_EQ(tree_parse(doc, (size_t)len, &pub), -EINVAL);
+	}
+	EXPECT_TRUE(tree_node_valid(NODE));
+	EXPECT_FALSE(tree_node_valid(""));
+	EXPECT_FALSE(tree_node_valid("000be" NAME_TAIL));
+	EXPECT_FALSE(tree_node_valid(NODE "0"));
+}
+
+/* Which node a publication is for: one attestation key's, or no node's. */
+static void publication_names_one_node(void)
+{
+	struct tree_publication pub = {};
+	__u8 ak_name[TPM_NAME_LEN], other[TPM_NAME_LEN];
+
+	ASSERT_EQ(hex_decode(NODE, ak_name, sizeof(ak_name)), 0);
+	ASSERT_EQ(hex_decode(OTHER_NODE, other, sizeof(other)), 0);
+	EXPECT_FALSE(tree_publication_names(&pub, ak_name));
+	set(pub.node, sizeof(pub.node), NODE);
+	EXPECT_TRUE(tree_publication_names(&pub, ak_name));
+	EXPECT_FALSE(tree_publication_names(&pub, other));
 }
 
 /* What the publisher writes, the node reads back to the same digest. */
@@ -666,6 +750,28 @@ static void operation_validates_against_its_digest(void)
 	xfree(op, sizeof(*op));
 }
 
+/*
+ * The digest is the one shirudo took of this operation before the RFC
+ * 8785 form, with the keys in the order seq, op, id, selector, artifact
+ * and the artifact's repository, manifest_digest, layer_digest,
+ * payload_sha256.
+ */
+static void operation_validates_against_its_earlier_digest(void)
+{
+	struct tree_operation *op = operation();
+
+	set(op->operation_digest, sizeof(op->operation_digest),
+	    "sha256:d28f85b49f8e495760edadb49dbdacb746338cc0e1936199f74b399e529604be");
+	EXPECT_EQ(tree_operation_validate(op), 0);
+	op->seq = 2;
+	EXPECT_EQ(tree_operation_validate(op), -EKEYREJECTED);
+	op->seq = 1;
+	set(op->id, sizeof(op->id), "u");
+	EXPECT_EQ(tree_operation_validate(op), -EKEYREJECTED);
+	tree_selector_free(&op->selector);
+	xfree(op, sizeof(*op));
+}
+
 static void publication_runs_from_base_to_head(void)
 {
 	struct tree_operation ops[2] = { { .seq = 1 }, { .seq = 2 } };
@@ -1008,12 +1114,16 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(segment_refuses_malformed_keys),
 	UNIT_CASE(operation_digest_is_of_rfc8785),
 	UNIT_CASE(operation_validates_against_its_digest),
+	UNIT_CASE(operation_validates_against_its_earlier_digest),
 	UNIT_CASE(publication_runs_from_base_to_head),
 	UNIT_CASE(publication_verifies_as_sync_does),
 	UNIT_CASE(segment_names_its_base),
 	UNIT_CASE(publication_follows_the_recorded_state),
 	UNIT_CASE(publication_is_of_the_expected_tree),
 	UNIT_CASE(accepted_trees_read_back),
+	UNIT_CASE(publication_writes_its_node),
+	UNIT_CASE(publication_refuses_malformed_node),
+	UNIT_CASE(publication_names_one_node),
 	UNIT_CASE(segment_asks_for_a_walk),
 	UNIT_CASE(segment_precedes_its_successor),
 	UNIT_CASE(walk_stays_within_its_limit),

@@ -72,6 +72,9 @@ test_expect_success 'a value or an argument that is no file offers none' '
 		complete_words bpm tree create --accept-from "") >"$W/out" &&
 	! grep -q . "$W/out" &&
 	(cd "$W" && export SHIRUDO_BUILD="$SHB" &&
+		complete_words bpm tree create --node "") >"$W/out" &&
+	! grep -q . "$W/out" &&
+	(cd "$W" && export SHIRUDO_BUILD="$SHB" &&
 		complete_words bpm tree create --merge-from "") >"$W/out" &&
 	! grep -q . "$W/out"
 '

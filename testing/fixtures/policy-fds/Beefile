@@ -1,0 +1,12 @@
+[package]
+name = "policy-fds"
+description = "the map descriptors a loader of a policy slot reaches"
+license = "GPL-2.0 OR BSD-2-Clause"
+
+[[upatches]]
+source = "policy-fds.bpf.c"
+
+[[upatches.policy]]
+id = "fds"
+bit = 0x1
+paths = ["/tmp/shirudo-policy-fds-test/labeled"]

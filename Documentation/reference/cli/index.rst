@@ -40,6 +40,7 @@ install beside ``shirudo``.
    bpm-config
    bpm-install
    bpm-build
+   bpm-import
    bpm-pull
    bpm-key
    bpm-tree-sync

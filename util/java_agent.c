@@ -224,6 +224,17 @@ static int archived_java(const char *name, struct upatch *u)
 	return 0;
 }
 
+int java_agent_installed(const char *name, const struct upatch *u)
+{
+	const void *jar;
+	__u32 len;
+
+	if (!java_load(u))
+		return 0;
+	jar = upatch_signed_jar(u, &len);
+	return jar ? jar_installed(name, jar, len) : 0;
+}
+
 int java_agent_payload(const char *name,
 		       __u8 payload[UPATCH_PAYLOAD_HASH_LEN])
 {

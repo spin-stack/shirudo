@@ -216,6 +216,21 @@ Publish a package and add it to the registry's signed index with
 Add ``--new-index`` for the first package of a namespace, which has no
 index yet.
 
+Sign a package another publisher pushed with your key, once its index and
+upatches check against that publisher's certificates, with :doc:`bpm
+import <cli/bpm>`:
+
+.. code-block:: console
+
+   operator$ shirudo bpm import oci://quay.io/vendor/kernel-obs:1.0.0 --package-digest sha256:<manifest> --index-cert vendor-index.der --signer-cert vendor.der --keys-dir ~/shirudo-keys -o kernel-obs-1.0.0.bee
+
+List the packages and manifest digests of that publisher's index, checked
+against its certificate, with :doc:`bpm index list <cli/bpm>`:
+
+.. code-block:: console
+
+   operator$ shirudo bpm index list oci://quay.io/vendor --index-cert vendor-index.der
+
 Build the next version with a new ``.rodata`` input with :doc:`bpm config
 update <cli/bpm-config>`. ``watch`` names the Beefile input ``watch.list``:
 
@@ -244,6 +259,13 @@ Retract them on another tree reference with :doc:`bpm tree append
 .. code-block:: console
 
    operator$ shirudo bpm tree append <package> oci://quay.io/example/tree --tree-id <canary-tree-id> --keys-dir ~/shirudo-keys --reference canary --op delete
+
+Name the one target a tree is for, by the name of its attestation key,
+with :doc:`bpm tree append <cli/bpm-tree-append>`:
+
+.. code-block:: console
+
+   operator$ shirudo bpm tree append oci://quay.io/example/tree --tree-id <tree-id> --node <ak-name> --keys-dir ~/shirudo-keys
 
 Publish a merged tree that takes its operations from two trees, and
 bring it up to date after an append to either, with :doc:`bpm tree

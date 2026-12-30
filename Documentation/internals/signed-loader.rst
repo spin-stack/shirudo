@@ -167,11 +167,15 @@ made inside the test run, reach it with ``kernel`` true.
 pre-flight row; the keyring comparison runs again inside the load, so
 those paths keep it.
 
-When the signed ``SHPL`` section is present, shirudo opens its pinned
-``shirudo_task_policy`` and ``shirudo_sock_policy`` before the test run
-and supplies both descriptors at their signed indices in the loader's
-context. The generated loader reuses them; it neither creates nor pins
-private copies.
+When the signed ``SHPL`` section is present, shirudo opens the pinned
+maps of the signer's policy slot, its task and socket storage
+``task_policy_<slot>`` and ``socket_policy_<slot>`` and its number
+``policy_slot_<slot>``, checks the type, sizes, flags and name of each,
+and supplies the three descriptors at their signed indices in the
+loader's context, as ``shirudo_task_policy``, ``shirudo_sock_policy``
+and ``shirudo_policy_slot``, before the test run. The signer scope check
+gives the slot (:ref:`signer-scope`). The generated loader reuses them;
+it neither creates nor pins private copies.
 
 The loader returns the descriptors of what it created in its context
 buffer, and the command attaches and pins them. Links are created in
@@ -281,6 +285,14 @@ trusted set. A caller-supplied user keyring never reaches the hook: with
 ``bpf.keyring_unsealed=1`` on the command line, which shirudo requires,
 the kernel refuses any ``keyring_id`` other than the system selectors and
 ``KEY_SPEC_BPF_KEYRING`` with ``EPERM``.
+
+Before any of that, and before it admits a signed loader's own load
+from kernel context, the hook reads the program's instructions. A
+loader decides at run time which programs it loads, so this is the one
+place their calls are known. A call of ``bpf_set_dentry_xattr()``,
+``bpf_remove_dentry_xattr()`` or ``bpf_inode_init_xattr()``, which
+write ``security.bpf.*`` xattrs past the seal's xattr hooks, is refused
+``LoadLabelKfunc``, whoever signed the loader.
 
 Root without the key fails earlier than this. Creating the metadata map
 needs runtime authority, so a root process with a validly signed

@@ -60,6 +60,7 @@ static void read_back(const struct tree_publication *pub,
 	    again.snapshot_operations != pub->snapshot_operations ||
 	    again.head_seq != pub->head_seq ||
 	    again.n_accepts != pub->n_accepts ||
+	    strcmp(again.node, pub->node) ||
 	    !tree_publication_check(&again) != !tree_publication_check(pub))
 		abort();
 	for (int i = 0; i < pub->n_accepts; i++) {

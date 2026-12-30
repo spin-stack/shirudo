@@ -35,7 +35,7 @@ struct member {
 static struct member members[MEMBERS_MAX];
 static int n_members, n_written;
 static bool opened, closed, reading_back;
-static int emit_error, mkdir_error, write_error, read_back_ret;
+static int emit_error, mkdir_error, write_error, read_back_ret, ret_at;
 static struct tree_pending read_back;
 static const char *emitted;
 static size_t emitted_len;
@@ -85,16 +85,47 @@ void json_obj_close(struct json_emit *e)
 	emitted_len = len;
 }
 
+/*
+ * Off an enforcing target the record is written by its path, its
+ * directory made first; on one, below the directory state_dir_open()
+ * makes. Either way mkdir_error is the directory's failure.
+ */
+static bool enforcing;
+
+int enforcement_active(void)
+{
+	return enforcing;
+}
+
 int seal_mkdir_p(const char *path, mode_t mode)
 {
-	__CPROVER_assert(!n_written, "the directory before the file");
+	__CPROVER_assert(!enforcing && !n_written,
+			 "the directory before the file");
 	return mkdir_error;
+}
+
+int state_dir_open(const char *rel, bool create)
+{
+	__CPROVER_assert(enforcing && create && !n_written,
+			 "the directory before the file");
+	return mkdir_error ? mkdir_error : 9;
+}
+
+int close(int fd)
+{
+	__CPROVER_assert(fd == 9, "the directory opened");
+	return 0;
+}
+
+void pr_err(const char *fmt, ...)
+{
 }
 
 /* The record is read back while the buffer that holds it is there. */
 int seal_write_file(const char *path, const void *data, size_t len,
 		    mode_t mode)
 {
+	__CPROVER_assert(!enforcing, "by path only off an enforcing target");
 	__CPROVER_assert(closed && !emit_error && data == emitted &&
 			 len == emitted_len,
 			 "the whole document, when the emitter took it");
@@ -103,6 +134,17 @@ int seal_write_file(const char *path, const void *data, size_t len,
 	read_back_ret = tree_pending_parse(data, len, &read_back);
 	reading_back = false;
 	return write_error;
+}
+
+int seal_write_file_at(int parent, const char *name, const void *data,
+		       size_t len, mode_t mode)
+{
+	__CPROVER_assert(enforcing && parent == 9 && !strcmp(name, "pending.json"),
+			 "below the directory the state root holds");
+	enforcing = false;
+	ret_at = seal_write_file(name, data, len, mode);
+	enforcing = true;
+	return ret_at;
 }
 
 /* The members that name a field, each once, of its type and fitting. */
@@ -217,6 +259,7 @@ _Static_assert(sizeof(((struct tree_operation *)0)->id) <=
 static void written(void)
 {
 	int any_emit, any_mkdir, any_write;
+	bool any_enforcing;
 	struct tree_operation op;
 	char text[sizeof(op.operation_digest)];
 	__u8 digest[32];
@@ -225,8 +268,11 @@ static void written(void)
 
 	emit_error = any_emit;
 	mkdir_error = any_mkdir;
+	enforcing = any_enforcing;
 	write_error = any_write;
+	/* A failure is an -errno, which a message may print. */
 	__CPROVER_assume(emit_error <= 0 && mkdir_error <= 0 &&
+			 mkdir_error >= -4095 &&
 			 write_error <= 0 && i <= ID_MAX && d <= 71);
 	op.id[ID_MAX] = '\0';
 	op.operation_digest[71] = '\0';

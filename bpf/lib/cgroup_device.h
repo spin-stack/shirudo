@@ -30,6 +30,7 @@
 #define INSN_CALL		0x80
 #define INSN_EXIT		0x90
 #define INSN_JCOND		0xe0
+#define INSN_PSEUDO_KFUNC_CALL	2
 
 /*
  * runc's and systemd's device filters are a few hundred instructions; the

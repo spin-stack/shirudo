@@ -31,9 +31,10 @@ Description
 ``status`` reads the state of the host without changing it and prints a
 report. The roles come from what is present:
 
-- target: the certificate (:doc:`init` lists its path), the pinned LSM
-  link ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that
-  ``init`` froze
+- target: the runtime image's certificate
+  ``/run/shirudo/runtime/keys/cert.der``, the pinned LSM link
+  ``/run/shirudo/bpffs/lsm_link`` or the ``.bpf`` keyring that ``init``
+  froze
 - operator: ``/var/lib/shirudo/keys/signing_key.pem``
 
 The report shows nine conditions, each ``OK``, ``WARN`` or ``ALERT``:
@@ -213,6 +214,10 @@ Files and environment
   ``/var/lib/shirudo/eventlog``, ``/var/lib/shirudo/keys``, the config
   certificate the runtime image's bootstrap names and the config
   activation records
+- For the trusted set it reports, the directory every load is checked
+  against and no other: the active config image's ``keys/``, else
+  ``/run/shirudo/runtime/keys`` less
+  ``/var/lib/shirudo/keys/revoked``
 - With ``--keepalive`` or ``--otel``: ``state.json``, ``pending.json``, ``outcomes``,
   ``tree-eventlog`` and ``status/`` under
   ``/var/lib/shirudo/bpm/upatch-tree``, ``/etc/os-release`` (else
@@ -318,6 +323,7 @@ system as well:
      Certificates:          2 trusted, 0 revoked, 0 unvouched, 2 in the bpf keyring
        b05c204841940197307fef256b1171ef2bd88f1a86edabf70e6e5979e2aa6be8
          CN=shirudo, ML-DSA-87, not before 2026-12-11
+         scope none (any upatch, vouch, tree)
          key 710010506  shirudo: ac503d1d4549af97f120b364345f9b44beece361  (frozen)
        af822c422b1f76f693acb053239b5e857065273f56ba2b0fc5bfa15bbee4e158  (primary)
          CN=shirudo, ML-DSA-87, not before 2026-12-11
@@ -352,7 +358,7 @@ system as well:
      Activation pending:    no
 
    Assets (/var/lib/shirudo):
-     Certificate:           present  (keys/cert.der)
+     Certificate:           present  (/run/shirudo/runtime/keys/cert.der)
      Signing key:           absent  (keys/signing_key.pem)
      Eventlog:              present, 2324 bytes  (eventlog)
      Archive:               1 upatch  (upatches/)
@@ -383,7 +389,7 @@ Print the keepalive body of the same target, which follows no tree:
 .. code-block:: console
 
    target# shirudo status --keepalive
-   {"schema":"shirudo.keepalive/1","boot_id":"fe726ff4-b0dc-456f-bbc8-3b084ca0b823","version_id":"f6bdf3bac00f389e530f79e9c13ecb59df583dd60b6c2e491fb641f7c3e9b7d3","config_root":"0bf6491fdc7bf8035c6a2ab68f205e966fd6e930003968d76b68c7cd357ad1cc","kernel_release":"7.4-shirudo-ci-20261123","image_id":"test-vm","image_version":"20ca4aaf2e1b","image_root":null,"verdict":"ok","cond":21845,"flags":0,"tamper":[15,0,0,0,0,1,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"integrity":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"tree_id":null,"generation":null,"base_seq":null,"last_seq":null,"base_root":null,"projection_root":null,"mask":null,"set_sha256":"e464f91ada7cce247eba6d4e32b657ac4c4619c456bef78fa3b37ecc475acf4e","count":1,"not_ok":0}
+   {"schema":"shirudo.keepalive/1","boot_id":"fe726ff4-b0dc-456f-bbc8-3b084ca0b823","version_id":"f6bdf3bac00f389e530f79e9c13ecb59df583dd60b6c2e491fb641f7c3e9b7d3","config_root":"0bf6491fdc7bf8035c6a2ab68f205e966fd6e930003968d76b68c7cd357ad1cc","kernel_release":"7.4-shirudo-ci-20261123","image_id":"test-vm","image_version":"20ca4aaf2e1b","image_root":null,"verdict":"ok","cond":21845,"flags":0,"tamper":[15,0,0,0,0,1,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"integrity":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"tree_id":null,"generation":null,"base_seq":null,"last_seq":null,"base_root":null,"projection_root":null,"mask":null,"set_sha256":"e464f91ada7cce247eba6d4e32b657ac4c4619c456bef78fa3b37ecc475acf4e","count":1,"not_ok":0}
 
 List the records of every boot in place of this boot's last 10:
 

@@ -7,9 +7,11 @@
  * of util/bpm_package.c, for the payload and signature layers LEN picks:
  * bpm_oci_parse_manifest() reads back the two layers as written, and the
  * node takes those bytes as the canonical form; the layers swapped, or two
- * payloads in the publisher's own form, it refuses. The manifest of the
- * payload alone, as bpm tree append writes a segment, reads back as its
- * one layer, and tree_manifest_named() takes it, and the signed form, by
+ * payloads in the publisher's own form, it refuses. The node takes the two
+ * layers under tree_earlier_manifest_emit()'s key order as well, by digest
+ * too, and refuses them swapped there too. The manifest of the payload
+ * alone, as bpm tree append writes a segment, reads back as its one
+ * layer, and tree_manifest_named() takes it, and the signed form, by
  * digest, while tree_manifest_canonical(), for the publication a chain
  * starts from, refuses it; by digest too the layers swapped or two
  * payloads are refused. And the manifest of
@@ -150,6 +152,36 @@ static void by_digest(const struct bpm_descriptor *payload,
 			 -EBADMSG, "its layers swapped refused by digest");
 }
 
+static void earlier(const struct bpm_descriptor *payload,
+		    const struct bpm_descriptor *sig)
+{
+	const struct bpm_descriptor *const signed_layers[] = { payload, sig };
+	static char doc[DOC_MAX];
+	struct bpm_descriptor layers[2], swapped[2];
+	struct bpm_buffer manifest;
+	size_t len;
+	int n = 0;
+
+	__CPROVER_assert(!tree_earlier_manifest_emit(BPM_TREE_ARTIFACT,
+						     signed_layers, 2, doc,
+						     sizeof(doc), &len) &&
+			 len < sizeof(doc), "the earlier manifest written");
+	__CPROVER_assert(!bpm_oci_parse_manifest((const __u8 *)doc, len, layers,
+						 2, &n, NULL, 0) &&
+			 n == 2 && same(&layers[0], payload) &&
+			 same(&layers[1], sig),
+			 "which reads back as its two layers");
+	manifest = (struct bpm_buffer){ (__u8 *)doc, len, sizeof(doc) };
+	__CPROVER_assert(!tree_manifest_canonical(&manifest, layers, n),
+			 "and is taken");
+	__CPROVER_assert(!tree_manifest_named(&manifest, layers, n),
+			 "and by digest, as a segment sealed in that form");
+	swapped[0] = layers[1];
+	swapped[1] = layers[0];
+	__CPROVER_assert(tree_manifest_canonical(&manifest, swapped, n) ==
+			 -EBADMSG, "the layers swapped refused");
+}
+
 void harness(void)
 {
 	static const __s64 sizes[][2] = {
@@ -183,6 +215,7 @@ void harness(void)
 	__CPROVER_assert(tree_manifest_canonical(&manifest, swapped, n) ==
 			 -EBADMSG, "the layers swapped refused");
 	by_digest(&payload, &manifest, layers, swapped);
+	earlier(&payload, &sig);
 	snapshot(sizes[LEN][0], &manifest);
 	/* Two payloads, written as the publisher would write them. */
 	bpm_copy_string(sig.media, sizeof(sig.media), BPM_TREE_MEDIA);

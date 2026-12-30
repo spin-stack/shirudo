@@ -83,6 +83,13 @@ shirudo and shirudo-build
    * - ``RUSTUP_HOME``
      - ``shirudo-build`` looking for the pinned Rust compiler
      - Directory holding rustup toolchains. Uses ``$HOME/.rustup`` when unset or empty.
+   * - ``SHIRUDO_SIGN_COMMAND``
+     - ``shirudo-build`` when it signs, and ``keys cert``
+     - Command, run with ``/bin/sh -c``, that signs in place of a
+       private key: the bytes to sign on standard input, the raw
+       ML-DSA-87 signature on standard output. Set and nonempty, the
+       helper reads no private key and refuses ``--key-fd``
+       (:doc:`/reference/cli/build`).
    * - ``PATH``
      - ``shirudo`` looking up ``shirudo-build``; ``shirudo-build``
        running ``veritysetup``; the generator scripts
@@ -109,6 +116,7 @@ Registry access
 ---------------
 
 Read by the target's ``bpm`` commands and by ``shirudo-build bpm push``,
+``shirudo-build bpm import``, ``shirudo-build bpm index list``,
 ``shirudo-build bpm tree create``, ``shirudo-build bpm tree append`` and
 ``shirudo-build bpm tree show``.
 Honored on a target.

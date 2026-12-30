@@ -17,9 +17,6 @@
 /* BPF_TCX_INGRESS or BPF_TCX_EGRESS for a tcx attach kind. */
 enum bpf_attach_type tcx_attach_type(__u32 kind);
 
-/* "tcx/ingress" or "tcx/egress" for a tcx attach kind. */
-const char *tcx_kind_name(__u32 kind);
-
 /* Whether info is a tcx link on ifindex in the direction type names. */
 bool tcx_link_matches(const struct bpf_link_info *info, __u32 ifindex,
 		      enum bpf_attach_type type);

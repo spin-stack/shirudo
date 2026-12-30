@@ -186,7 +186,8 @@ sandboxes; a sandbox that no slot's rules name is refused nothing:
      - Refuses, for a task in a sandbox
    * - ``lsm.s/bprm_check_security``
      - executing a file that carries neither the sandbox's bit nor one
-       its ``exec`` rule names
+       its ``exec`` rule names, in the policy slot of the package's
+       signer, which ``shirudo_file_policy()`` reads
    * - ``lsm/socket_connect``, ``lsm/socket_sendmsg``
      - an IPv4 or IPv6 peer outside the networks of its ``network`` rule
    * - ``lsm/socket_create``

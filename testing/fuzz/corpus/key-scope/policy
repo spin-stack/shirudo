@@ -1,0 +1,4 @@
+# a publisher
+upatch *
+upatch !spin-seal
+policy 3

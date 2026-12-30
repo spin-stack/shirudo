@@ -114,8 +114,8 @@ Exit status
    * - 1
      - Failure, printed as ``bpm <action>: <error>``. Also ``config
        register add`` or ``remove`` on a target with a config image,
-       ``config register add`` for a certificate it refuses, and ``config
-       register remove`` for a source that is not registered.
+       ``config register add`` for a certificate it refuses, and
+       ``config register remove`` for a source that is not registered.
    * - 2
      - A usage error, printed as ``bpm <subcommand>: <what is wrong>``:
        an unknown subcommand, action or option, an option given twice, a

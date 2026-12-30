@@ -408,7 +408,8 @@ name under ``/etc/shirudo``.
      - Environment file that systemd reads for ``shirudo-keepalive.service``
        and ``shirudo-map-export.service``.
    * - ``keys/trusted/``
-     - Vouched BPF signing certificates.
+     - Vouched BPF signing certificates, with the scope of each that
+       has one.
    * - ``keys/revoked/``
      - Revoked certificates.
 
@@ -468,9 +469,15 @@ by ``BPF_OBJ_GET`` (``ObjGet``). Directories stay listable.
    * - ``unlink_grant``
      - Per-task permission to remove pins in one open upatch directory.
    * - ``task_policy``, ``socket_policy``
-     - Maps ``shirudo_task_policy`` and ``shirudo_sock_policy``: the
-       policy bits of each task and of each socket it creates, which
-       policy-label upatches read.
+     - Maps ``shirudo_task_slots`` and ``shirudo_sock_slots``: the
+       policy slots, which the seal alone reads.
+   * - ``task_policy_<slot>``, ``socket_policy_<slot>``
+     - The policy bits of each task and of each socket it creates in
+       one slot, which the policy-label upatches of that slot's signers
+       bind. ``init`` makes slot 0 and each slot the config image names.
+   * - ``policy_slot_<slot>``
+     - The number of one slot, which those upatches bind read-only to
+       read their slot of a file's policy label.
    * - ``devices``
      - Map of the dm-verity devices shirudo set up, with their root
        hashes.
@@ -540,9 +547,10 @@ Extended attributes
        creation.
    * - ``security.bpf.shirudo.policy``
      - Executable inodes carrying task policy bits.
-     - Exactly 8 bytes, the target-native representation of a ``__u64``
-       bitset. Exec ORs the original file and interpreter values into
-       task storage. Only a task with runtime authority may set, update
+     - A target-native ``__u64`` bitset per policy slot, from slot 0
+       on, at most 32: a multiple of 8 bytes up to 256. Exec ORs the
+       original file and interpreter values of each slot into that
+       slot's task storage. A load labels in its signer's slot alone. Only a task with runtime authority may set, update
        or remove it (``SealLabel``).
    * - ``security.bpf.shirudo.ancestor``
      - Each directory above ``/var/lib/shirudo`` on its file system,

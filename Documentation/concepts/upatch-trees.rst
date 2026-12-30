@@ -275,8 +275,12 @@ names gets too. A service can therefore name only trees the operator
 signed. Among those, the target takes the service's answer. A target
 that follows no tree yet takes whichever tree the service names, and a
 target that follows a tree moves to any tree whose publication accepts
-it (:ref:`R28 <tm-r28>` in :doc:`/security/threat-model`). An
-``unassigned`` answer leaves the target where it is, with what it
+it (:ref:`R28 <tm-r28>` in :doc:`/security/threat-model`). A
+publication can also name the one target it is for, by the name of that
+target's attestation key, and every other target refuses it, whichever
+service or config led there.
+
+An ``unassigned`` answer leaves the target where it is, with what it
 loaded. A service that does not answer leaves it there too, and the
 target applies no operation appended to its tree until a later sync gets
 an answer.

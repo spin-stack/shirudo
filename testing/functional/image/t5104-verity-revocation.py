@@ -23,6 +23,9 @@ XDP_NAME = "shirudo-test-revoked-xdp"
 XDP_UPATCH = signer.FIXTURES / (XDP_NAME + ".upatch")
 XDP_PIN = PIN.parent / XDP_NAME
 XDP_ARCHIVE = ARCHIVE.parent / (XDP_NAME + ".upatch")
+PRIMARY = signer.FIXTURES / (NAME + "-primary.upatch")
+# On the file system of the archives, so that a link reaches it.
+DECOY = Path("/var/lib/t5104-decoy")
 
 
 def snapshot(label, expected):
@@ -75,6 +78,65 @@ def revocation_extensions(before, after):
             f"NV chain does not replay added revocation events: {events}")
 
 
+def events():
+    return len(Path("/var/lib/shirudo/eventlog").read_text().splitlines())
+
+
+def revoke_under(mount):
+    # Root's own mount namespace: the bind goes with the command.
+    result = subprocess.run(
+        ["unshare", "-m", "sh", "-c", mount + ' && exec "$0" image update "$1"',
+         config.BINARY, signer.FIXTURES / "config-revoke"],
+        capture_output=True, text=True, timeout=120)
+    return result.returncode, result.stdout + result.stderr
+
+
+def bound():
+    # A second link keeps the boot signer's archive of NAME a labeled inode
+    # after its unload, which root binds back over the archive while the
+    # primary key's NAME runs. A revocation of the boot signer must neither
+    # detach that NAME nor go on with the archives hidden.
+    before = events()
+    DECOY.unlink(missing_ok=True)
+    subprocess.run([*config.fault_command(), "archive-link", NAME, DECOY],
+                   check=True)
+    config.run("decoy-unload", "upatch", "unload",
+               signer.FIXTURES / (NAME + ".unload.upatch"))
+    config.run("primary-load", "upatch", "load", PRIMARY)
+    try:
+        loaded = events()
+        empty = config.RESULTS / "empty-archives"
+        empty.mkdir(exist_ok=True)
+        for label, mount in (
+                ("entry", f"mount --bind {DECOY} {ARCHIVE}"),
+                ("directory", f"mount --bind {empty} {ARCHIVE.parent}")):
+            code, output = revoke_under(mount)
+            (config.RESULTS / f"bound-{label}.out").write_text(output)
+            require("mount:" not in output,
+                    f"the {label} mount failed:\n{output}")
+            require(code != 0, f"revocation under a mount over the {label} "
+                    f"was applied:\n{output}")
+            require("Invalid cross-device link" in output,
+                    f"the {label} mount is not the refusal:\n{output}")
+            require((PIN / "link").exists() and ARCHIVE.is_file(),
+                    f"revocation under a mount over the {label} detached "
+                    f"the primary key's {NAME}")
+            require(events() == loaded,
+                    f"revocation under a mount over the {label} measured")
+            signer.keyring(2)
+    finally:
+        # Put the boot signer's NAME back for the revocation that follows.
+        for arguments in (("unload", signer.FIXTURES /
+                           (NAME + "-primary.unload.upatch")),
+                          ("load", UPATCH)):
+            subprocess.run([config.BINARY, "upatch", *map(str, arguments)],
+                           capture_output=True, timeout=120, check=False)
+    require(events() == before + 4, "unexpected events around the mounts")
+    after = snapshot("loaded", 2)
+    after["nv_events"] = events()
+    config.save("loaded", after)
+
+
 def main():
     mode = sys.argv[1]
     if mode == "initial":
@@ -119,6 +181,8 @@ def main():
         after["nv_events"] = len(
             Path("/var/lib/shirudo/eventlog").read_text().splitlines())
         config.save("loaded", after)
+    elif mode == "bound":
+        bound()
     elif mode == "revoke":
         before = config.load("loaded")
         config.run("revoke-config", "image", "update", signer.FIXTURES / "config-revoke")

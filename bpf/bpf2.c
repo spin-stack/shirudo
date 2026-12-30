@@ -198,6 +198,46 @@ int BPF_PROG(shirudo_lsm_bpf_prog, struct bpf_prog *prog, int ret)
 }
 
 /*
+ * The vmlinux BTF ids of bpf_set_dentry_xattr(), bpf_remove_dentry_xattr()
+ * and bpf_inode_init_xattr(), which init sets before it loads this object.
+ */
+#define LABEL_KFUNCS	3
+const volatile __u32 label_kfuncs[LABEL_KFUNCS] SEC(".rodata.label_kfuncs");
+
+/*
+ * Whether prog calls a kfunc that writes security.bpf.* xattrs past the
+ * xattr hooks, or cannot be read. The hook runs before verification, so
+ * these are the instructions the verifier will check, subprograms and
+ * callbacks included, and a kfunc call is only ever this one form. Every
+ * slot is read, the second half of a 64-bit load too: a match there
+ * refuses a load the verifier would refuse anyway. A module kfunc's id
+ * follows vmlinux's, so imm alone names the kfunc, whichever BTF off
+ * selects.
+ */
+static __always_inline bool prog_calls_label_kfunc(struct bpf_prog *prog)
+{
+	struct bpf_insn insn;
+	__u32 len, i, k;
+
+	/* The kernel refuses an empty program before this hook. */
+	len = BPF_CORE_READ(prog, len);
+	if (!len)
+		return true;
+	bpf_for(i, 0, len) {
+		if (bpf_probe_read_kernel(&insn, sizeof(insn),
+					  &prog->insnsi[i]))
+			return true;
+		if (insn.code != (INSN_JMP | INSN_CALL) ||
+		    insn.src_reg != INSN_PSEUDO_KFUNC_CALL)
+			continue;
+		for (k = 0; k < LABEL_KFUNCS; k++)
+			if ((__u32)insn.imm == label_kfuncs[k])
+				return true;
+	}
+	return false;
+}
+
+/*
  * Admission gate. Fires from a single call site inside the verifier
  * (bpf_check), after the kernel has verified any PKCS#7 signature and
  * recorded the verdict on prog->aux->sig -- so the fields read here are
@@ -206,8 +246,9 @@ int BPF_PROG(shirudo_lsm_bpf_prog, struct bpf_prog *prog, int ret)
  * denied, fail-closed.
  *
  * kernel == true means the load originates from inside an already-vetted
- * signed loader running in kernel context; those are always allowed
- * (the loader itself passed this gate when it was loaded from userspace).
+ * signed loader running in kernel context; those are allowed but for the
+ * label kfuncs (the loader itself passed this gate when it was loaded
+ * from userspace).
  */
 SEC("lsm/bpf_prog_load")
 int BPF_PROG(shirudo_lsm_bpf_prog_load, struct bpf_prog *prog,
@@ -220,6 +261,13 @@ int BPF_PROG(shirudo_lsm_bpf_prog_load, struct bpf_prog *prog,
 
 	if (ret)
 		return ret;
+	/*
+	 * A signed loader decides at run time what it loads, so only here
+	 * are its programs' calls known. The seal, the one program that
+	 * calls a label kfunc, loads before this gate attaches.
+	 */
+	if (prog_calls_label_kfunc(prog))
+		return shirudo_tamper_deny(TAMPER_LOAD_LABEL_KFUNC, -EACCES);
 	if (kernel)
 		return 0;
 

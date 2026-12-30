@@ -264,9 +264,15 @@ static void matches_add_cands_on_vmlinux(void)
 	/*
 	 * Every named type is checked against the rule. A walk of
 	 * bpf_core_add_cands() reads all of vmlinux, a minute for all of
-	 * them, so every 37th type is compared with it: about 3000.
+	 * them, so every 37th type is compared with it: about 3000. MSan
+	 * makes the walk that much slower that it compares one in four of
+	 * those, to end within UNIT_TIMEOUT.
 	 */
+#ifdef UNIT_MSAN
+	EXPECT_TRUE(check_named(btf, BATCH, 4 * 37) > 250);
+#else
 	EXPECT_TRUE(check_named(btf, BATCH, 37) > 1000);
+#endif
 	btf__free(btf);
 }
 

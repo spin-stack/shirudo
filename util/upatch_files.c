@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <shirudo/byteorder.h>
+#include <shirudo/enforcement.h>
 #include <shirudo/overflow.h>
 #include <shirudo/string.h>
 #include <shirudo/upatch.h>
@@ -167,25 +168,32 @@ struct label_walk {
 	void				*ctx;
 };
 
-/* 1 when the file at path lacks bit, 0 when it has it or is not there. */
-static int label_missing(const char *path, __u64 bit, bool follow)
+/*
+ * 1 when the file at path lacks bit in slot, 0 when it has it or is not
+ * there.
+ */
+static int label_missing(const char *path, __u64 bit, __u32 slot,
+			 bool follow)
 {
-	__u64 label = 0;
+	__u64 label[POLICY_SLOTS] = {};
 	ssize_t n;
 
-	n = follow ? getxattr(path, XATTR_POLICY, &label, sizeof(label)) :
-		     lgetxattr(path, XATTR_POLICY, &label, sizeof(label));
+	if (slot >= POLICY_SLOTS)
+		return -EINVAL;
+	n = follow ? getxattr(path, XATTR_POLICY, label, sizeof(label)) :
+		     lgetxattr(path, XATTR_POLICY, label, sizeof(label));
 	if (n < 0 && no_file(-errno))
 		return 0;
-	if (n < 0 && errno != ENODATA && errno != EOPNOTSUPP)
+	if (n < 0 && errno != ENODATA && errno != EOPNOTSUPP && errno != ERANGE)
 		return -errno;
-	return n != (ssize_t)sizeof(label) || !(label & bit);
+	return n < 0 || n % sizeof(label[0]) ||
+	       (size_t)n <= slot * sizeof(label[0]) || !(label[slot] & bit);
 }
 
 static int label_one(const struct label_walk *w, const char *path, __u64 bit,
 		     bool follow)
 {
-	int ret = label_missing(path, bit, follow);
+	int ret = label_missing(path, bit, w->files->policy_slot, follow);
 
 	if (ret != 1 || reported_as_probed(w->files, path))
 		return min(ret, 0);

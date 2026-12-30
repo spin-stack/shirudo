@@ -620,13 +620,15 @@ void bpf_gen__map_create(struct bpf_gen *gen,
 void bpf_gen__record_attach_target(struct bpf_gen *gen, const char *attach_name,
 				   enum bpf_attach_type type)
 {
+	const char *fn_name = strchr(attach_name, ':');
 	const char *prefix;
 	int kind, ret;
 
 	btf_get_kernel_prefix_kind(type, &prefix, &kind);
 	gen->attach_kind = kind;
+	/* The loader's lookup takes no module, as [<module>:]<function> has. */
 	ret = snprintf(gen->attach_target, sizeof(gen->attach_target), "%s%s",
-		       prefix, attach_name);
+		       prefix, fn_name ? fn_name + 1 : attach_name);
 	if (ret >= sizeof(gen->attach_target))
 		gen->error = -ENOSPC;
 }

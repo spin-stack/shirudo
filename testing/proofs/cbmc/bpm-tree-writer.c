@@ -5,8 +5,8 @@
  * tree_emit_publication() of util/bpm_tree.c, which bpm tree create and
  * bpm tree append sign, against tree_parse(), on publications without
  * operations that LEN picks: tree, generation, parent, the trees it
- * accepts nodes from, base and head read back as written, up to the last
- * generation and sequence number the target takes.
+ * accepts nodes from, the node it is for, base and head read back as
+ * written, up to the last generation and sequence number the target takes.
  */
 
 /* util/string.c behind a file that includes its header. */
@@ -25,8 +25,10 @@
 #define DOC_MAX		512
 #define PARENT								\
 	"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+#define NODE_NAME							\
+	"000b0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-enum { FIRST, ACCEPTS, LAST, GENERATION_PAST, HEAD_PAST, UNNAMED };
+enum { FIRST, ACCEPTS, NODE, LAST, GENERATION_PAST, HEAD_PAST, UNNAMED };
 
 /*
  * The allocator hands out objects of their types, so that the bytes
@@ -66,6 +68,10 @@ void harness(void)
 		[ACCEPTS] = {
 			.schema = 1, .tree_id = "tree", .generation = 1,
 			.accepts = { "a", "bc" }, .n_accepts = 2,
+		},
+		[NODE] = {
+			.schema = 1, .tree_id = "tree", .generation = 1,
+			.node = NODE_NAME,
 		},
 		[LAST] = {
 			.schema = 1, .tree_id = "tree",
@@ -108,7 +114,9 @@ void harness(void)
 			 !strcmp(back.accepts[0], pub->accepts[0]) &&
 			 !strcmp(back.accepts[1], pub->accepts[1]),
 			 "and the trees it accepts nodes from, in order");
+	__CPROVER_assert(!strcmp(back.node, pub->node),
+			 "and the node it is for, or none");
 	__CPROVER_assert(tree_publication_check(&back) ==
-			 (written <= ACCEPTS ? 0 : -EINVAL),
+			 (written <= NODE ? 0 : -EINVAL),
 			 "tree sync goes on with one whose head is its base");
 }

@@ -246,6 +246,11 @@ where the caller is the loader.
    * - ``BPF_OBJ_GET_INFO_BY_FD``
      - On each link before it is pinned, compared as the table below
        says; a mismatch is ``attach_scope_mismatch``.
+   * - ``BPF_PROG_GET_FD_BY_ID``, ``BPF_BTF_GET_NEXT_ID``,
+       ``BPF_BTF_GET_FD_BY_ID``
+     - For each ``fentry``, ``fexit``, ``fmod_ret`` and ``lsm`` link, the
+       program behind it and the BTF object it attached to, and once per
+       load the kernel's own BTF, found among the BTF ids, below.
    * - ``BPF_OBJ_PIN``
      - Links at ``upatches/<name>/link`` or ``link_<n>``, serializer
        programs at ``serializers/<map>``, the test-run program at
@@ -286,7 +291,8 @@ numbered as in the signed attach metadata. Every call is
    * - 0, any other program
      - None: ``BPF_RAW_TRACEPOINT_OPEN``
      - ``raw_tracepoint.name`` 0, ``prog_fd``.
-     - A raw tracepoint or tracing link.
+     - A raw tracepoint link, or a tracing link of ``BPF_TRACE_FENTRY``,
+       ``BPF_TRACE_FEXIT`` or ``BPF_LSM_MAC``.
    * - 1, 2: kprobe, kretprobe
      - ``BPF_PERF_EVENT``
      - ``target_fd`` a perf event of the kprobe PMU, below.
@@ -299,7 +305,8 @@ numbered as in the signed attach metadata. Every call is
    * - 5: ``fmod_ret``
      - ``BPF_MODIFY_RETURN``
      - ``target_fd`` 0.
-     - A tracing link of ``BPF_MODIFY_RETURN``.
+     - A tracing link of ``BPF_MODIFY_RETURN`` at the signed function,
+       below.
    * - 6: netfilter
      - ``BPF_NETFILTER``
      - ``pf`` 10 (``NFPROTO_IPV6``), ``hooknum`` 0
@@ -329,6 +336,11 @@ numbered as in the signed attach metadata. Every call is
      - ``target_fd`` a perf event of the uprobe PMU, below.
      - Perf event type, the file offset as signed and
        ``ref_ctr_offset`` 0.
+   * - 12, 13: ``kprobe.multi``, ``kretprobe.multi``
+     - ``BPF_TRACE_KPROBE_MULTI``
+     - ``target_fd`` 0, ``syms`` the signed names, ``cnt``, ``flags``
+       ``BPF_F_KPROBE_MULTI_RETURN`` for kind 13.
+     - Function count, the return flag and the functions, below.
    * - 14: ``usdt`` and ``usdt.s``
      - ``BPF_TRACE_UPROBE_MULTI``
      - As for kind 7, with ``cookies`` each site's spec id and
@@ -342,6 +354,20 @@ numbered as in the signed attach metadata. Every call is
      - ``BPF_LINK_TYPE_TCX``, ``tcx.ifindex`` of the selected device and
        ``tcx.attach_type`` as signed. The device class and peer scope
        are checked again after the attach, as for kind 8.
+   * - 130, 131: ``fentry``, ``fexit`` and their ``.s`` forms
+     - None: ``BPF_RAW_TRACEPOINT_OPEN``
+     - ``raw_tracepoint.name`` 0, ``prog_fd``.
+     - A tracing link of ``BPF_TRACE_FENTRY`` or ``BPF_TRACE_FEXIT`` at
+       the signed function, below.
+   * - 132: ``lsm`` and ``lsm.s``
+     - ``BPF_LSM_MAC``
+     - ``target_fd`` 0.
+     - A tracing link of ``BPF_LSM_MAC`` at the signed hook, below.
+   * - 133: ``tp_btf``
+     - None: ``BPF_RAW_TRACEPOINT_OPEN``
+     - ``raw_tracepoint.name`` 0, ``prog_fd``.
+     - A raw tracepoint link whose ``raw_tracepoint.tp_name`` is the
+       signed tracepoint.
 
 A kprobe link's perf event comes from ``perf_event_open(2)`` with
 ``type`` read from ``/sys/bus/event_source/devices/kprobe/type``,
@@ -351,6 +377,30 @@ A kprobe link's perf event comes from ``perf_event_open(2)`` with
 the same call on the uprobe PMU, ``/sys/bus/event_source/devices/uprobe``,
 with ``config1`` the path ``/proc/self/fd/<n>`` of the target binary's
 checked descriptor and ``config2`` the recorded file offset.
+
+A tracing link's function is the one its program's
+``attach_btf_obj_id`` and ``attach_btf_id`` name, which must equal the
+link's ``target_obj_id`` and ``target_btf_id``. The object is the
+kernel's BTF or a module's, its data read with
+``BPF_OBJ_GET_INFO_BY_FD``, never from ``/sys/kernel/btf``, which the
+caller can mount over. The signed name of a module's function is
+``<module>:<function>``, with the module as its BTF object names it, so a
+module's function is a mismatch for a name with no module or with another
+one. An LSM hook's function is ``bpf_lsm_`` and the hook.
+
+A kprobe multi link's functions are the ones its ``fdinfo`` in procfs
+lists, each with its module when it is a module's. Those that are the
+kernel's must be as many as the signed names that the symbol table has
+as functions of the kernel: with fewer, one of these names is linked at
+a module's function. Neither file needs the right to read kernel
+addresses, which ``kernel.kptr_restrict`` can take away. The link holds
+the modules it is at, and the kernel's own symbols come first in the
+table, so a module that is unloaded meanwhile changes neither.
+
+Both files are from a procfs that the load mounts for itself, with no
+path, by ``fsopen(2)``, ``fsconfig(2)`` and ``fsmount(2)``, because the
+caller can mount another file over ``/proc/kallsyms``. A load reads the
+symbol table once for each kprobe multi link.
 
 An unload directive makes the first four calls and no others. The
 unload of a config upatch then empties its slot, with
@@ -397,8 +447,8 @@ Extended attributes
      - The ID of the tree that loaded a upatch, on its archive under
        ``/var/lib/shirudo/upatches``.
    * - ``security.bpf.shirudo.policy``
-     - The 8-byte policy bitset of an executable, which the seal adds to
-       the task's bits at exec.
+     - The policy bitsets of an executable, a ``__u64`` per policy slot,
+       which the seal adds to the task's bits of each slot at exec.
    * - ``security.bpf.shirudo.ancestor``
      - The mark on each directory between the state root and the root
        of its file system, which the seal guards against a rename.

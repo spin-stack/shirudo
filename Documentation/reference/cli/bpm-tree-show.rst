@@ -41,9 +41,10 @@ as it was. It prints one JSON object and a newline:
 document starts with the ``schema`` of the publication format.
 ``manifest_digest`` is the digest of the publication's manifest, and
 ``document`` the signed document's bytes as published, not emitted
-again, so keys a node ignores, such as ``fixes``, appear as signed. The
-document may hold newlines; read the output as a JSON value, not as a
-line.
+again, so keys a node ignores, such as ``fixes``, appear as signed.
+``node`` there names the one node the tree is for, by the TPM name of
+its attestation key, and is absent from a tree of any node. The document
+may hold newlines; read the output as a JSON value, not as a line.
 
 With ``--walk``, it prints every segment of the tree that way, one
 object and a newline per segment, oldest first: the segment at

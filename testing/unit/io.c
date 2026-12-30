@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <sched.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <sys/file.h>
 #include <sys/mount.h>
@@ -16,6 +17,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 
 #include <shirudo/string.h>
 
@@ -700,6 +704,114 @@ static void create_beneath_same_mount_makes_one_new_file(void)
 	remove_etc();
 }
 
+/* From here on openat2() fails with ENOSYS, as systemd's RestrictSUIDSGID= has it. */
+static void without_openat2(void)
+{
+	struct sock_filter filter[] = {
+		BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+			 offsetof(struct seccomp_data, nr)),
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_openat2, 0, 1),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+	};
+	struct sock_fprog prog = {
+		.len = ARRAY_SIZE(filter),
+		.filter = filter,
+	};
+	struct open_how how = { .flags = O_RDONLY };
+
+	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) ||
+	    prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog))
+		unit_skip("cannot install a seccomp filter");
+	ASSERT_EQ(syscall(SYS_openat2, AT_FDCWD, "/", &how, sizeof(how)), -1);
+	ASSERT_EQ(errno, ENOSYS);
+}
+
+static void open_beneath_takes_a_child_name_without_openat2(void)
+{
+	struct stat st, want;
+	int root, fd;
+
+	make_etc_in("/tmp");
+	make_file("file", 0600);
+	make_dir("dir", 0700);
+	make_link("file", "link");
+	ASSERT_EQ(fstatat(etc_fd, "file", &want, 0), 0);
+	root = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	ASSERT_TRUE(root >= 0);
+	without_openat2();
+
+	fd = open_beneath_same_mount(etc_fd, "file", O_RDONLY);
+	ASSERT_TRUE(fd >= 0);
+	ASSERT_EQ(fstat(fd, &st), 0);
+	EXPECT_TRUE(st.st_dev == want.st_dev && st.st_ino == want.st_ino);
+	close(fd);
+	EXPECT_EQ(open_beneath_same_mount(etc_fd, "missing", O_RDONLY), -ENOENT);
+	EXPECT_EQ(open_beneath_same_mount(etc_fd, "link", O_RDONLY), -ELOOP);
+	EXPECT_EQ(open_beneath(etc_fd, "dir/../file", O_RDONLY), -ENOSYS);
+	EXPECT_EQ(open_beneath(etc_fd, "..", O_RDONLY | O_DIRECTORY), -ENOSYS);
+	fd = open_beneath(root, "proc", O_RDONLY | O_DIRECTORY);
+	ASSERT_TRUE(fd >= 0);
+	close(fd);
+	EXPECT_EQ(open_beneath_same_mount(root, "proc", O_RDONLY | O_DIRECTORY),
+		  -EXDEV);
+	close(root);
+	remove_etc();
+}
+
+static void create_beneath_same_mount_follows_no_link_without_openat2(void)
+{
+	struct stat st;
+	int fd;
+
+	make_etc_in("/tmp");
+	make_link("missing", "link");
+	without_openat2();
+
+	fd = create_beneath_same_mount(etc_fd, "new", O_WRONLY, 0600);
+	ASSERT_TRUE(fd >= 0);
+	ASSERT_EQ(fstat(fd, &st), 0);
+	EXPECT_TRUE(S_ISREG(st.st_mode));
+	EXPECT_EQ(st.st_mode & 07777, 0600);
+	close(fd);
+	EXPECT_EQ(create_beneath_same_mount(etc_fd, "new", O_WRONLY, 0600),
+		  -EEXIST);
+	EXPECT_EQ(create_beneath_same_mount(etc_fd, "link", O_WRONLY, 0600),
+		  -EEXIST);
+	EXPECT_EQ(open_beneath_same_mount(etc_fd, "link", O_WRONLY | O_CREAT),
+		  -ELOOP);
+	EXPECT_EQ(faccessat(etc_fd, "missing", F_OK, 0), -1);
+	remove_etc();
+}
+
+/* A file bound on another of the same file system, which st_dev does not tell. */
+static void open_beneath_same_mount_refuses_a_bind_without_openat2(void)
+{
+	char source[PATH_MAX], alias[PATH_MAX];
+	int fd;
+
+	need_root("needs root for a private bind mount");
+	if (unshare(CLONE_NEWNS))
+		unit_skip("cannot make a mount namespace");
+	ASSERT_EQ(mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL), 0);
+	make_etc();
+	make_file("source", 0600);
+	make_file("alias", 0600);
+	ASSERT_TRUE(strsprintf(source, sizeof(source), "%s/source", etc_dir) > 0);
+	ASSERT_TRUE(strsprintf(alias, sizeof(alias), "%s/alias", etc_dir) > 0);
+	ASSERT_EQ(mount(source, alias, NULL, MS_BIND, NULL), 0);
+	without_openat2();
+
+	fd = open_beneath(etc_fd, "alias", O_RDONLY);
+	ASSERT_TRUE(fd >= 0);
+	close(fd);
+	EXPECT_EQ(open_beneath_same_mount(etc_fd, "alias", O_RDONLY), -EXDEV);
+	EXPECT_EQ(create_beneath_same_mount(etc_fd, "alias", O_WRONLY, 0600),
+		  -EEXIST);
+	ASSERT_EQ(umount(alias), 0);
+	remove_etc();
+}
+
 /* The same, the directory linked to on a file system of its own. */
 static void check_trusted_follows_its_prefix_onto_another_mount(void)
 {
@@ -1002,6 +1114,9 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(open_beneath_same_mount_refuses_a_bind),
 	UNIT_CASE(open_in_root_resolves_as_the_root_would),
 	UNIT_CASE(create_beneath_same_mount_makes_one_new_file),
+	UNIT_CASE(open_beneath_takes_a_child_name_without_openat2),
+	UNIT_CASE(create_beneath_same_mount_follows_no_link_without_openat2),
+	UNIT_CASE(open_beneath_same_mount_refuses_a_bind_without_openat2),
 	UNIT_CASE(lines_len_ends_at_the_last_newline),
 	UNIT_CASE(append_line_adds_one_record),
 	UNIT_CASE(append_line_drops_what_did_not_finish),

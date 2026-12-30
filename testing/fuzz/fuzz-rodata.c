@@ -2,7 +2,8 @@
 /*
  * Copyright (c) 2026 Authors of shirudo
  *
- * The .rodata view of a .upatch, as bpm info data reads it unverified.
+ * The .rodata view of a .upatch, as bpm info data reads it unverified, and
+ * the calls of the programs its loader loads, as bpm import lists them.
  */
 
 #include <fcntl.h>
@@ -19,6 +20,14 @@ int LLVMFuzzerInitialize(int *argc, char ***argv)
 	if (fd < 0 || dup2(fd, STDOUT_FILENO) < 0)
 		abort();
 	close(fd);
+	return 0;
+}
+
+/* A kfunc's name is never empty. */
+static int check_call(__s32 helper, const char *kfunc, void *ctx)
+{
+	if (kfunc && !kfunc[0])
+		abort();
 	return 0;
 }
 
@@ -41,6 +50,8 @@ int LLVMFuzzerTestOneInput(const __u8 *data, size_t size)
 		fflush(stdout);
 	if (!upatch_rodata_print(&u, "fuzz", true))
 		fflush(stdout);
+	if (upatch_prog_calls(&u, check_call, NULL) > 0)
+		abort();
 	upatch_close(&u);
 	return 0;
 }

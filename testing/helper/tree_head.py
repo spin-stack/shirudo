@@ -56,7 +56,7 @@ def check(repo, head, segment):
     assert doc["parent_manifest_digest"] == segment["digest"], doc
     assert doc["generation"] == seg["generation"] + 1, doc
     assert doc["tree_id"] == seg["tree_id"], doc
-    for key in ("accepts", "merge"):
+    for key in ("accepts", "node", "merge"):
         assert doc.get(key) == seg.get(key), (key, doc, seg)
     seg_root = seg["base"].get("history_root", "0" * 64)
     assert base["history_root"] == history(seg_root, seg["operations"]), base

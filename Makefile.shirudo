@@ -278,6 +278,7 @@ UTIL_SRCS := \
     util/keyring.c \
     util/keys.c \
     util/identity.c \
+    util/certgen.c \
     util/nv_writer.c \
     util/tamper.c \
     util/integrity.c \
@@ -286,6 +287,7 @@ UTIL_SRCS := \
     util/harden.c \
     util/preflight.c \
     util/kernel_abi.c \
+    util/kallsyms.c \
     util/kernel_btf.c \
     util/kernel_prereq.c \
     util/log.c \
@@ -405,11 +407,13 @@ BUILD_SRCS := \
     tools/shirudo-build/vmlinux.c \
     tools/shirudo-build/bpm-build.c \
     tools/shirudo-build/bpm-publish.c \
+    tools/shirudo-build/bpm-import.c \
     tools/shirudo-build/bpm-show.c \
     tools/shirudo-build/tree-snapshot.c \
     tools/shirudo-build/tree-merge.c \
     tools/shirudo-build/tree-classes.c \
     tools/shirudo-build/vouch.c \
+    tools/shirudo-build/sign-command.c \
     tools/shirudo-build/image.c \
     util/usdt.c
 
@@ -638,6 +642,7 @@ tools/shirudo-build/shirudo-build: $(BUILD_OBJS) $(SIGN_OBJ) util/config_image.o
                                    util/elf_target.o util/hex.o util/keys.o \
                                    util/seal.o util/harden.o util/string.o \
                                    util/crypto_openssl.o util/tls_openssl.o \
+                                   util/certgen.o \
                                    util/bpm_oci.o util/curl.o util/bpm_package.o \
                                    util/upatch_rodata.o util/format.o \
                                    util/bpm_tree.o util/bpm_tree_overlap.o \
@@ -890,6 +895,7 @@ verity-test-helpers: $(VERITY_TEST_HELPERS) build/verity-tests/shirudo-image-fau
 # Compiled test helpers (also usable as fuzz entry points).
 TEST_HELPERS := $(VERITY_TEST_HELPERS) \
                 testing/helper/test-image-cli \
+                testing/helper/test-tree-node \
                 testing/helper/test-image-cleanup \
                 testing/helper/test-mode-objects \
                 testing/helper/test-seal-output \
@@ -971,7 +977,8 @@ TPM_CLIENT_SRCS := testing/helper/tpm-client.c testing/helper/tpm-session.h
 
 testing/helper/test-nv-writer: testing/helper/test-nv-writer.c $(REGISTER_OBJS)
 	@printf '  CC      $@\n'
-	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(REGISTER_LIBS)
+	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(REGISTER_LIBS) \
+		-Wl,--wrap=enforcement_active
 
 testing/helper/test-keyring-seal: testing/helper/test-keyring-seal.c \
 		testing/helper/keyring-seal.h builtin-init.c \
@@ -1111,7 +1118,8 @@ testing/helper/test-otel-map: testing/helper/test-otel-map.c util/upatch_maps.o 
                         util/tls_openssl.o util/serializer.o util/seal.o \
                         util/config.o util/image_config.o util/tenant.o \
                         util/upatch_decode.o util/upatch_pins.o \
-                        util/upatch_resolve.o util/kernel_btf.o util/tcx.o \
+                        util/upatch_resolve.o util/kallsyms.o \
+                        util/kernel_btf.o util/tcx.o \
                         util/xdp.o \
                         util/upatch.o util/json.o util/string.o util/log.o \
                         util/paths.o \
@@ -1131,7 +1139,8 @@ testing/helper/test-upatch-prog-metadata: testing/helper/test-upatch-prog-metada
 
 testing/helper/test-upatch-serializer-pages: testing/helper/test-upatch-serializer-pages.c \
                                        util/upatch_maps.o util/upatch_pins.o util/upatch_resolve.o \
-                                       util/kernel_btf.o util/tcx.o util/upatch.o util/xdp.o \
+                                       util/kallsyms.o util/kernel_btf.o \
+                                       util/tcx.o util/upatch.o util/xdp.o \
                                        util/serializer.o util/seal.o \
                                        util/json.o util/string.o \
                                        util/config.o util/image_config.o \
@@ -1222,6 +1231,17 @@ testing/helper/test-image-cli: testing/helper/test-image-cli.c \
 		-Wl,--wrap=keys_load_image_root -Wl,--wrap=keys_check_image_set \
 		$(STATIC_LIBS) $(DYNAMIC_LIBS)
 
+testing/helper/test-tree-node: testing/helper/test-tree-node.c \
+		testing/helper/tree-node.h builtin-bpm.c \
+		$(filter-out $(call obj,builtin-bpm.o),$(BUILTIN_OBJS)) \
+		$(UTIL_OBJS) $(VERSION_OBJ) $(LIBBPF_A)
+	@printf '  CC      $@\n'
+	$(Q)$(CC) $(CFLAGS) $(LDFLAGS) $(RPATH_LDFLAGS) -o $@ \
+		$(filter-out builtin-bpm.c testing/helper/tree-node.h,$^) \
+		-Wl,--wrap=open_trusted,--wrap=get_cert_path \
+		-Wl,--wrap=tree_state_read \
+		$(STATIC_LIBS) $(DYNAMIC_LIBS)
+
 testing/helper/test-image-cleanup: testing/helper/test-image-cleanup.c \
 		testing/helper/image-cleanup.h util/image_runtime.c $(BUILTIN_OBJS) \
 		$(filter-out $(call obj,util/image_runtime.o),$(UTIL_OBJS)) \
@@ -1262,6 +1282,14 @@ $(UNIT_LIB): $(UTIL_OBJS) $(VERSION_OBJ)
 # object the program is built from.
 build/unit/quote_check: UNIT_OBJS := tools/quote-check/row.o
 build/unit/quote_check: tools/quote-check/row.o
+
+# The link of a load is checked in the builtin, which its suite includes.
+UPATCH_LINK_OBJS := $(filter-out $(call obj,builtin-upatch.o),$(BUILTIN_OBJS))
+build/unit/upatch_link: UNIT_OBJS := $(UPATCH_LINK_OBJS)
+build/unit/upatch_link: builtin-upatch.c $(UPATCH_LINK_OBJS)
+build/unit/upatch_link: testing/unit/upatch_link_test.h
+build/unit/upatch_link: private LDFLAGS += -Wl,--wrap=bpf_link_get_info_by_fd \
+		-Wl,--wrap=upatch_tracing_link_hook
 
 # And for the builder's USDT note reader.
 build/unit/usdt: UNIT_OBJS := util/usdt.o
@@ -1322,6 +1350,9 @@ build/unit/curl: LDFLAGS += -Wl,--wrap=curl_slist_free_all
 build/unit/tpm: LDFLAGS += -Wl,--wrap=Tss2_TctiLdr_Initialize \
 			   -Wl,--wrap=Tss2_TctiLdr_Finalize
 build/unit/bpm_state: LDFLAGS += -Wl,--wrap=state_root_open
+# Private, as the prerequisites are linked with libbpf too.
+build/unit/kernel_btf: private LDFLAGS += -Wl,--wrap=syscall
+build/unit/kernel_btf: testing/unit/kernel_btf_test.h
 build/unit/bpm_state: testing/unit/bpm_state_test.h
 build/unit/upatch_pins: testing/unit/upatch_pins_test.h
 build/unit/upatch build/unit/bpm_install build/unit/bpm_cleanup: testing/unit/config_test.h
@@ -1481,12 +1512,16 @@ $(FUZZ_OUT)/fuzz-elf: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-serializer: testing/fuzz/fuzz-serializer.c $(FUZZ_BASE) \
                               util/upatch_maps.c util/upatch_pins.c util/upatch.c \
                               util/upatch_resolve.c util/serializer.c $(FUZZ_SEAL) util/io.c util/paths.c \
-                              util/kernel_btf.c util/tcx.c util/xdp.c \
+                              util/kallsyms.c util/kernel_btf.c util/tcx.c util/xdp.c \
                               util/timefmt.c $(LIBBPF_A)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_CFLAGS += $(LIBELF_CFLAGS)
 $(FUZZ_OUT)/fuzz-serializer: FUZZ_LIBS += $(LIBBPF_A) $(LIBELF_LIBS)
 $(FUZZ_OUT)/fuzz-cms: testing/fuzz/fuzz-cms.c $(FUZZ_BASE) util/keys.c \
-                       util/crypto_openssl.c util/io.c $(FUZZ_SEAL)
+                       util/upatch.c util/crypto_openssl.c util/io.c \
+                       $(FUZZ_SEAL)
+$(FUZZ_OUT)/fuzz-key-scope: testing/fuzz/fuzz-key-scope.c $(FUZZ_BASE) \
+                             util/keys.c util/upatch.c util/crypto_openssl.c \
+                             util/io.c $(FUZZ_SEAL)
 $(FUZZ_OUT)/fuzz-decoder: testing/fuzz/fuzz-decoder.c $(FUZZ_BASE) \
                            util/upatch_decode.c util/upatch.c util/io.c \
                            util/crypto_openssl.c $(FUZZ_SEAL)
@@ -1548,7 +1583,8 @@ $(FUZZ_OUT)/fuzz-upatch-info: testing/fuzz/fuzz-upatch-info.c $(FUZZ_BASE) \
                               util/help.c util/identity.c util/initrd.c \
                               util/hpke.c util/records.c util/sealed_map.c \
                               util/io.c util/jar.c util/java_agent.c util/java_attach.c \
-                              util/java_attach_wire.c util/kernel_abi.c util/kernel_btf.c \
+                              util/java_attach_wire.c util/kallsyms.c \
+                              util/kernel_abi.c util/kernel_btf.c \
                               util/keyring.c util/keys.c util/measured.c \
                               util/nv_writer.c \
                               util/options.c util/paths.c util/report.c \

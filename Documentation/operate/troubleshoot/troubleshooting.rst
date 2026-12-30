@@ -508,25 +508,43 @@ Causes
 
 Action
    Check the attach point on the target, load the module first if the
-   upatch needs one, or ship a upatch built for this kernel.
+   upatch needs one, in the initrd too (:ref:`function-of-a-module`), or
+   ship a upatch built for this kernel.
 
 ``attach_scope_mismatch``
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Meaning
    The kernel created the link, but not at the site the metadata names,
-   so shirudo refused to pin it (``EXDEV``). The journal shows ``attach
-   prog <n> (<kind> <target>): the link is not at the site the metadata
-   names``.
+   so shirudo refused to pin it (``EXDEV``). The journal shows ``upatch:
+   program <n> (<kind> <target>) is not linked at the site the metadata
+   names``. A link whose site cannot be read is refused as well: the
+   journal shows ``upatch: cannot read where program <n> (<kind>) is
+   linked: <error>``, and the category is the error's, such as
+   ``unknown``.
 
 Causes
    The command ran in a namespace other than the host's initial ones: a
    ``cgroup_skb`` link not at the root cgroup, a ``netfilter`` link in
    another network namespace, a kprobe at another function or offset.
+   Or a ``kprobe.multi``, ``fentry``, ``fexit`` or ``fmod_ret`` program
+   names a kernel function the kind cannot attach to, and a loaded module
+   has a function of the same name. Or an ``fentry``, ``fexit`` or
+   ``fmod_ret`` program is meant for a module's function and does not name
+   the module. For these three the journal has the function the kernel
+   found, with its module: ``upatch: <kind> <target> is linked at
+   <module>:<function>``, or ``at a function that shirudo cannot name``
+   where another function has that name first or the name is too long.
 
 Action
    Run the load from the host's initial namespaces, not from a container
-   or from a unit with private namespaces.
+   or from a unit with private namespaces. ``grep -w <function>
+   /proc/kallsyms`` shows whether a module has a function of the name. If
+   one does, ship a upatch at another function, or one that names the
+   module (:ref:`function-of-a-module`). For a link that could not
+   be read, correct the error the line names and load again. The load
+   reads the kernel's symbols and the link's ``fdinfo`` from a procfs
+   mount of its own, which takes ``CAP_SYS_ADMIN``.
 
 ``verifier_rejected``
 ~~~~~~~~~~~~~~~~~~~~~
@@ -1022,6 +1040,36 @@ Action
    Point ``endpoint`` and ``reference`` at the tree that ``tree_id``
    names, or correct the tree service's assignment.
 
+``tree_node``
+~~~~~~~~~~~~~
+
+Meaning
+   The publication is not for this node. The line before says why:
+   ``bpm tree sync: the publication of tree <id> is for node <ak-name>,
+   this node is <ak-name>``, or ``... names no node, and
+   upatch-tree.conf has node_bound = yes``. Nothing is recorded or
+   applied, and the node keeps what it has loaded.
+
+Causes
+   - The node is a clone and is served its source's tree, or the source
+     is served the clone's.
+   - The node has a new attestation key since the tree was published
+     for it, as after its TPM was replaced.
+   - The tree was published without ``--node`` and the config has
+     ``node_bound = yes``.
+   - The line before ends in ``the TPM did not give the name of this
+     node's attestation key``: the TPM or the key cannot be used, see
+     ``shirudo status --show-full``.
+
+Action
+   - Compare the ``node`` that ``bpm tree show`` prints with ``ak.name``
+     in the target's evidence. When the node is served another node's
+     tree, correct ``endpoint`` and ``reference`` or the tree service's
+     assignment.
+   - For a clone, publish a tree of its own, and for a new attestation
+     key, enroll the key and name it in the tree. "Bind a tree to one
+     target" in :doc:`/operate/run/deliver-packages` has both.
+
 ``segment_chain``, ``history_base``, ``history_prefix``, ``tree_rejoin``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1194,6 +1242,8 @@ Causes
    - A tree service named the new tree, and its publication does not
      list the old tree in ``accepts``: ``bpm tree sync: tree <id> does
      not accept nodes from tree <id>``.
+   - The new tree's publication is for another node, or for none while
+     the config has ``node_bound = yes``, as under ``tree_node`` above.
    - The node left the new tree before, and its publication is older
      than the one the node left it at.
    - A cached artifact of the old tree is gone or damaged, and the

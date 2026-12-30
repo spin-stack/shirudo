@@ -68,6 +68,7 @@ last column, never aligned with the names here.
 | Keyring serial | `Serial:` | | `serial` | `keys`, `status` | |
 | Serial `init` froze | `Frozen serial:` | | `frozen_serial` | `keys`, `status` | |
 | Whether the live keyring is the one `init` froze | `(matches)`, `(swapped)` after the frozen serial | | `serial_matches` | `keys`, `status` | |
+| What a trusted certificate may sign | `scope`, a member's line under its fingerprint | | `scope`, `null` without a `.scope` file, else `upatch`, `upatch_denied`, `vouch`, `tree` | `keys`, `status` | |
 | Key in a keyring | `Serial:`, `Description:` | SERIAL, TYPE, FROZEN, DESCRIPTION | `serial`, `type`, `frozen`, `description` | `keys`, `status` | `key_serial`, `key_description` in the certificates of `status` |
 
 ## Measurement
@@ -84,7 +85,7 @@ last column, never aligned with the names here.
 | Root the next boot selects | `Next boot root hash:` | | `next_boot_root_hash` | `image status`, `status` | |
 | Whether an activation waits for the next boot | `Activation pending:` | | `activation_pending` | `image status`, `status` | |
 | Time of this boot's init | `Initialized:` | | `initialized` | `status` | |
-| Attestation key's TPM name | `AK name:` | | `ak_name` | `status`, attest evidence | |
+| Attestation key's TPM name | `AK name:` | | `ak_name` | `status`, attest evidence | `node` of a tree publication, which `--node` takes |
 | upatch tree state | `Tree ID:`, `Generation:`, `Last seq:`, `Projection root:` | | `tree_id`, `generation`, `last_seq`, `projection_root` | `status` | |
 | TPM resets so far | `Reset count:` | | `reset_count` | `image status`, `status` | |
 
@@ -95,9 +96,21 @@ last column, never aligned with the names here.
 | Package name | `Name:` | NAME | `name` | `bpm list` | |
 | Package version | `Version:` | VERSION | `version` | `bpm list` | |
 | Where it came from | `Source:` | SOURCE | `source` | `bpm list` | |
-| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, the signed index | the options `--package-digest` and `--base-digest` take it |
+| Manifest digest of a package | | | `manifest_digest` | `bpm tree show`, `bpm import`, `bpm index list`, the signed index | the options `--package-digest` and `--base-digest` take it |
 | Leave of a upatch tree, recorded or found by a dry run | `Leaving:` | | `leaving`, with `tree_id`, `last_seq` and `to` | `status`, the `bpm tree sync` report | |
 | Whether the tree service assigned a tree | | | `assigned` | the `bpm tree sync` report | `status`, `assigned` or `unassigned`, in the service's answer |
+| Digest of a package archive | | | `package_digest` | `bpm import`, `bpm index list`, the signed index | |
+| Fingerprint of the certificate a repository index verified against | | | `index_fingerprint` | `bpm index list` | |
+| Time a repository index was written | | | `generated_at` | `bpm index list`, the signed index | |
+| Fingerprint of the key that built a package | | | `signer_fingerprint` | `bpm index list`, the signed index | |
+| Fingerprint of the publisher a package came from | | | `publisher_fingerprint` | `bpm import` | |
+| Attach points the signed metadata names | | | `attach`, of `kind`, `target`, `path`, `offset`, `symbols` and `device_classes` | `bpm import` | |
+| Serializers the signed metadata names | | | `serializers`, of `map` | `bpm import` | |
+| Whether a upatch runs a test-run program at load | | | `test_run` | `bpm import` | |
+| Whether a upatch binds shirudo's pinned policy maps | | | `policy_maps` | `bpm import` | |
+| BPF helpers the programs of a upatch call | | | `helpers` | `bpm import` | |
+| kfuncs the programs of a upatch call | | | `kfuncs` | `bpm import` | |
+| Member of a package that holds a load or its unload directive | | | `load_artifact`, `unload_artifact` | `bpm import`, the Beefile's `[upatches.tree]` | |
 
 ## Results
 

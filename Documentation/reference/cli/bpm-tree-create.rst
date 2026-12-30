@@ -84,6 +84,10 @@ Options take the value as the next argument or after ``=``:
      - none
      - The ID of a tree whose nodes may leave it for this one, as for
        ``tree append``. Repeatable, up to 16 trees.
+   * - ``--node``
+     - none
+     - ``<ak-name>``, the one node the tree is for, as for ``tree
+       append``.
    * - ``--merge-from``
      - none
      - ``<repository>#<tree-id>``: a tree whose operations this one

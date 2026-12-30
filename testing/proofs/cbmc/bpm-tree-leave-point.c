@@ -7,15 +7,16 @@
  * through a snapshot that is not finished among them, a pending record at
  * any seq, none or one that cannot be read, a tree eventlog that replays
  * to the state's root, to the root after the pending operation or to
- * another, or that is absent or unreadable, and either answer of this
- * boot's eventlog or its failure: the leave is at the state's
- * generation, cursor and root, unless a sync left an operation in flight
+ * another, or that is absent, malformed or cannot be read, and either
+ * answer of this boot's eventlog, or one that is malformed or cannot be
+ * read: the leave is at the state's generation, cursor and root, unless a sync left an operation in flight
  * past the cursor it moves, join_cursor during a join and last_seq
  * otherwise, and the tree eventlog or this boot's eventlog holds it. The
  * root is then the one after that operation and the cursor its seq,
  * except that a leave during a join keeps the state's cursor. A tree
- * eventlog at another root or unreadable and a boot eventlog that cannot
- * say refuse the leave. The hash is any function of the root and the
+ * eventlog at another root and a malformed eventlog refuse the leave, and
+ * an eventlog that cannot be read stops it with the error of the read. The
+ * hash is any function of the root and the
  * digest and hex copies its bytes, as in bpm-tree-sync-model.c.
  */
 
@@ -35,7 +36,7 @@
 #include "proof.h"
 #include "../../../builtin-bpm.c"
 
-enum { REPLAY_ABSENT, REPLAY_UNREADABLE, REPLAY_ROOT };
+enum { REPLAY_ABSENT, REPLAY_MALFORMED, REPLAY_FAILED, REPLAY_ROOT };
 enum { AT_PREVIOUS, AT_NEXT, AT_OTHER };
 
 static bool have_pending, pending_unreadable;
@@ -109,7 +110,9 @@ int tree_event_replay(__u8 out[32])
 	memcpy(out, replay_root, 32);
 	if (replay_kind == REPLAY_ABSENT)
 		return -ENOENT;
-	return replay_kind == REPLAY_UNREADABLE ? -EINVAL : 0;
+	if (replay_kind == REPLAY_FAILED)
+		return -EXDEV;
+	return replay_kind == REPLAY_MALFORMED ? -EINVAL : 0;
 }
 
 int eventlog_tree_op_measured(__s64 seq, const char *operation_digest)
@@ -173,8 +176,9 @@ void harness(void)
 	       sizeof(replay_root));
 	if (relation == AT_OTHER)
 		replay_root[1] = other;
-	__CPROVER_assume(op_measured >= -1 && op_measured <= 1);
-	measured = op_measured < 0 ? -EIO : op_measured;
+	__CPROVER_assume(op_measured >= -2 && op_measured <= 1);
+	measured = op_measured == -2 ? -EINVAL :
+		   op_measured == -1 ? -EXDEV : op_measured;
 
 	ret = tree_leave_point(&state, &l);
 
@@ -190,7 +194,12 @@ void harness(void)
 				 "without an operation past the cursor the leave is at the state");
 		return;
 	}
-	if (replay == REPLAY_UNREADABLE ||
+	if (replay == REPLAY_FAILED) {
+		__CPROVER_assert(ret == -EXDEV,
+				 "a tree eventlog that cannot be read stops the leave with its error");
+		return;
+	}
+	if (replay == REPLAY_MALFORMED ||
 	    (replay == REPLAY_ROOT && relation == AT_OTHER)) {
 		__CPROVER_assert(ret == -EKEYREJECTED,
 				 "a tree eventlog at neither root refuses the leave");
@@ -198,8 +207,9 @@ void harness(void)
 	}
 	counted = replay == REPLAY_ROOT && relation == AT_NEXT;
 	if (!counted && op_measured < 0) {
-		__CPROVER_assert(ret == -EKEYREJECTED,
-				 "a boot eventlog that cannot say refuses the leave");
+		__CPROVER_assert(ret == (measured == -EINVAL ? -EKEYREJECTED :
+							       measured),
+				 "a malformed boot eventlog refuses the leave, one that cannot be read stops it with its error");
 		return;
 	}
 	counted = counted || op_measured > 0;

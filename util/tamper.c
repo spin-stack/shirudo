@@ -106,6 +106,8 @@ static const struct {
 		"resource limit of a shirudo task changed by another task" },
 	[SHIRUDO_TAMPER_TPM_WRITE] = { "TpmWrite",
 		"protected TPM mutation by an unauthorized task" },
+	[TAMPER_LOAD_LABEL_KFUNC] = { "LoadLabelKfunc",
+		"program load that calls a kfunc writing security.bpf xattrs" },
 };
 
 const char *tamper_name(enum tamper_point point)

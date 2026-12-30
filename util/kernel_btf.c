@@ -38,8 +38,9 @@ static int is_vmlinux(__u32 id)
 	info.name = ptr_to_u64(name);
 	info.name_len = sizeof(name);
 	ret = bpf_btf_get_info_by_fd(fd, &info, &length);
+	/* ENOSPC is a name longer than the buffer, which "vmlinux" fits. */
 	if (ret)
-		ret = -errno;
+		ret = errno == ENOSPC ? 0 : -errno;
 	else
 		ret = info.kernel_btf && memchr(name, '\0', sizeof(name)) &&
 		      !strcmp(name, "vmlinux");
