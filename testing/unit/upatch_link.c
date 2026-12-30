@@ -3,6 +3,8 @@
 
 #include "../../builtin-upatch.c"
 
+#include <sys/mman.h>
+
 #include "unit.h"
 #include "upatch_link_test.h"
 
@@ -16,6 +18,20 @@ int __wrap_bpf_link_get_info_by_fd(int fd, struct bpf_link_info *info,
 		return __real_bpf_link_get_info_by_fd(fd, info, len);
 	*info = *told;
 	return 0;
+}
+
+/* The hook of every tracing link while it is set, or what it fails with. */
+static const char *told_hook;
+static int told_hook_ret;
+
+int __wrap_upatch_tracing_link_hook(const struct bpf_link_info *link,
+				    char *out, size_t cap)
+{
+	if (!told_hook)
+		return __real_upatch_tracing_link_hook(link, out, cap);
+	if (told_hook_ret)
+		return told_hook_ret;
+	return strscpy(out, told_hook, cap) < 0 ? -E2BIG : 0;
 }
 
 static int kprobe_multi_prog_or_skip(void)
@@ -113,10 +129,80 @@ static void an_fmod_ret_link_has_a_name(void)
 	EXPECT_NE(told_matches(&info, UPATCH_ATTACH_FMOD_RET), 0);
 }
 
+/*
+ * What link_matches_spec() answers for an fentry program signed for target
+ * where the kernel says hook, or hook's lookup fails with hook_ret. log has
+ * what it wrote.
+ */
+static int hook_matches(const char *target, const char *hook, int hook_ret,
+			char *log, size_t cap)
+{
+	struct bpf_link_info info = tracing_link(BPF_TRACE_FENTRY);
+	struct prog_spec spec = { .kind = UPATCH_ATTACH_FENTRY };
+	int capture, saved, ret;
+
+	memset(log, 0, cap);
+	ASSERT_TRUE(strscpy(spec.target, target, sizeof(spec.target)) >= 0);
+	capture = memfd_create("link-log", MFD_CLOEXEC);
+	saved = dup(STDERR_FILENO);
+	ASSERT_TRUE(capture >= 0 && saved >= 0);
+	ASSERT_EQ(dup2(capture, STDERR_FILENO), STDERR_FILENO);
+	told = &info;
+	told_hook = hook;
+	told_hook_ret = hook_ret;
+	ret = link_matches_spec(-1, &spec, 0);
+	told = NULL;
+	told_hook = NULL;
+	ASSERT_EQ(dup2(saved, STDERR_FILENO), STDERR_FILENO);
+	ASSERT_TRUE(pread(capture, log, cap - 1, 0) >= 0);
+	close(saved);
+	close(capture);
+	return ret;
+}
+
+static void a_link_is_at_the_hook_that_was_signed(void)
+{
+	char log[512];
+
+	EXPECT_EQ(hook_matches("vfs_read", "vfs_read", 0, log, sizeof(log)), 0);
+	EXPECT_STREQ(log, "");
+	EXPECT_EQ(hook_matches("veth:veth_open", "veth:veth_open", 0, log,
+			       sizeof(log)), 0);
+	EXPECT_STREQ(log, "");
+	EXPECT_EQ(hook_matches("veth_open", "veth:veth_open", 0, log,
+			       sizeof(log)), -EXDEV);
+	EXPECT_TRUE(str_contains(log, "fentry veth_open is linked at veth:veth_open"));
+	EXPECT_EQ(hook_matches("veth:veth_open", "veth_open", 0, log,
+			       sizeof(log)), -EXDEV);
+	EXPECT_EQ(hook_matches("veth:veth_open", "veth:veth_open_", 0, log,
+			       sizeof(log)), -EXDEV);
+	EXPECT_EQ(hook_matches("veth:veth_open", "vxlan:veth_open", 0, log,
+			       sizeof(log)), -EXDEV);
+}
+
+static void a_hook_with_no_name_is_told_and_refused(void)
+{
+	static const int nameless[] = { -E2BIG, -EXDEV };
+	char log[512];
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(nameless); i++) {
+		EXPECT_EQ(hook_matches("vfs_read", "", nameless[i], log,
+				       sizeof(log)), -EXDEV);
+		EXPECT_TRUE(str_contains(log, "fentry vfs_read is linked at a "
+					      "function that shirudo cannot name"));
+	}
+	/* The kernel did not answer: no hook that the log could name. */
+	EXPECT_EQ(hook_matches("vfs_read", "", -EPERM, log, sizeof(log)), -EPERM);
+	EXPECT_STREQ(log, "");
+}
+
 static const struct unit_case cases[] = {
 	UNIT_CASE(a_kprobe_multi_link_is_where_its_names_say),
 	UNIT_CASE(an_entry_without_a_name_has_the_links_that_lacked_one),
 	UNIT_CASE(an_fmod_ret_link_has_a_name),
+	UNIT_CASE(a_link_is_at_the_hook_that_was_signed),
+	UNIT_CASE(a_hook_with_no_name_is_told_and_refused),
 	{}
 };
 

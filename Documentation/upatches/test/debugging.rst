@@ -175,7 +175,7 @@ Find the cause
         - The kernel attached somewhere else than the metadata names,
           because the command ran in another cgroup or network namespace
           or with a changed sysfs, or because it took a module's function
-          for the kernel's of the same name. Load from the host's initial
+          for a name without a module. Load from the host's initial
           namespaces, and see :doc:`/upatches/write/attach-kinds` for the
           names.
       * - ``link_create``

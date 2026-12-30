@@ -31,7 +31,9 @@ of `bpf-deps` fails on the missing symbol; extend the shim.
 `bpf/gen_loader.c` carries one local change on top of the recorded
 commit: `MAX_USED_PROGS` is 64 instead of 32, as required by the
 kernel-obs package. In addition `gen_loader.c` also supports reusing a
-signer-selected map FD supplied through the loader context.
+signer-selected map FD supplied through the loader context, and looks up
+`<module>:<function>` by the function alone, where upstream's loader looks
+the whole text up and finds nothing.
 In `bpf/libbpf.c`, loader generation skips the userspace arena mapping:
 only the target has the arena FD. It rejects global arena variables
 because the generated loader cannot copy their initial values.

@@ -1811,6 +1811,12 @@ static int build_prog_metadata(struct bpf_object *obj, __u32 nr_maps,
 			if (err)
 				goto err_free;
 		} else if (kind_has_btf_target(kind)) {
+			if (!btf_target_valid(kind, target)) {
+				pr_err("%s: invalid section '%s': expected a name, or <module>:<function> for fentry, fexit and fmod_ret",
+				       build_cmd, sec);
+				err = -EINVAL;
+				goto err_free;
+			}
 			if (strscpy(md->progs[i].target, target,
 				    sizeof(md->progs[i].target)) < 0) {
 				pr_err("%s: invalid section '%s': the BTF name is longer than %u bytes",

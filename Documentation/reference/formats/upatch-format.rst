@@ -457,7 +457,9 @@ Each program entry is 160 bytes:
        ``fexit``, ``fmod_ret``, ``lsm`` and ``tp_btf``, the name after
        the section prefix, which the loader looks up in the kernel's
        BTF: the function, the LSM hook without ``bpf_lsm_``, or the
-       tracepoint without ``btf_trace_``. Empty for every other kind and
+       tracepoint without ``btf_trace_``. A module's function has the
+       module and a colon before it, which the loader leaves out of what
+       it looks up. Empty for every other kind and
        role, ``kprobe.multi`` and ``kretprobe.multi`` included, whose
        names are in the ``UPKS`` record, and ``<provider>:<name>`` for
        ``usdt``.
@@ -510,7 +512,8 @@ Each program entry is 160 bytes:
      - ``cgroup_skb/egress``
    * - 5
      - fmod_ret
-     - ``fmod_ret/<symbol>``, ``fmod_ret.s/<symbol>``
+     - ``fmod_ret/[<module>:]<symbol>``,
+       ``fmod_ret.s/[<module>:]<symbol>``
    * - 6
      - netfilter IPv6 pre-routing
      - ``netfilter``
@@ -553,10 +556,12 @@ Each program entry is 160 bytes:
      - ``tcx/egress/<decimal-mask>``
    * - 130
      - fentry
-     - ``fentry/<function>``, ``fentry.s/<function>``
+     - ``fentry/[<module>:]<function>``,
+       ``fentry.s/[<module>:]<function>``
    * - 131
      - fexit
-     - ``fexit/<function>``, ``fexit.s/<function>``
+     - ``fexit/[<module>:]<function>``,
+       ``fexit.s/[<module>:]<function>``
    * - 132
      - lsm
      - ``lsm/<hook>``, ``lsm.s/<hook>``

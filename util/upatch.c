@@ -909,6 +909,17 @@ bool kprobe_sym_valid(const char *sym, size_t len)
 	return true;
 }
 
+bool btf_target_valid(__u32 kind, const char *target)
+{
+	const char *func = strchr(target, ':');
+
+	if (!func)
+		return target[0] != '\0';
+	return kind != UPATCH_ATTACH_LSM && kind != UPATCH_ATTACH_TP_BTF &&
+	       func != target && func[1] && !strchr(func + 1, ':') &&
+	       !str_has_prefix(target, "vmlinux:");
+}
+
 static int parse_uprobe_targets(const __u8 **pos, const __u8 *end, struct prog_spec *specs,
 				__u32 nr_progs, __u32 nr_uprobes)
 {
@@ -1394,6 +1405,9 @@ int prog_specs_parse(const void *metadata, __u32 metadata_len,
 		spec->target[sizeof(spec->target) - 1] = '\0';
 		if ((kind == UPATCH_ATTACH_KRETPROBE || kind == UPATCH_ATTACH_URETPROBE) &&
 		    spec->offset)
+			goto out;
+		if (kind_has_btf_target(kind) &&
+		    !btf_target_valid(kind, spec->target))
 			goto out;
 		if (kind_is_uprobe_multi(kind) &&
 		    (strchr(spec->target, ',') || strchr(spec->target, '|')))

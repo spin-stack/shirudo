@@ -884,9 +884,11 @@ caller's network namespace, a kprobe through the PMU that sysfs names,
 and a kprobe multi program at the function of a module root loaded, where
 ftrace cannot trace the kernel's of the same name. The load compares the
 link the kernel reports with the signed attach metadata before it pins
-the link, and refuses ``attach_scope_mismatch``. It tells the kernel's
-functions from a module's by the kernel's symbol table and the link's
-``fdinfo``, which it reads from a procfs mount that only it has.
+the link, and refuses ``attach_scope_mismatch``. For kprobe multi it tells
+the kernel's functions from a module's by the kernel's symbol table and the
+link's ``fdinfo``, which it reads from a procfs mount that only it has. For
+fentry, fexit and fmod_ret the metadata names the module of a function that
+is not the kernel's, and the link's BTF object says whose it is.
 XDP and tcx discovery requires the initial network namespace, classifies
 devices from kernel interfaces and expands the signed device-class mask
 there. It selects one endpoint per veth pair and checks device class,

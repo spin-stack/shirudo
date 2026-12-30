@@ -120,6 +120,47 @@ static void btf_hooks_refuse_no_name_and_an_offset(void)
 	EXPECT_FALSE(specs);
 }
 
+static int parse_one(const __u8 *buf, __u32 len)
+{
+	struct prog_spec *specs = NULL;
+	int ret;
+
+	ret = prog_specs_parse(buf, len, 0, 1, &specs);
+	if (!ret)
+		prog_specs_free(specs, 1);
+	else
+		EXPECT_FALSE(specs);
+	return ret;
+}
+
+static void btf_hooks_name_a_module_where_one_is_looked_up(void)
+{
+	static const struct {
+		__u32 kind;
+		const char *target;
+		int ret;
+	} hooks[] = {
+		{ UPATCH_ATTACH_FENTRY, "veth:veth_open", 0 },
+		{ UPATCH_ATTACH_FEXIT, "veth:veth_open", 0 },
+		{ UPATCH_ATTACH_FMOD_RET, "veth:veth_open", 0 },
+		{ UPATCH_ATTACH_FENTRY, "vmlinux_:f", 0 },
+		{ UPATCH_ATTACH_LSM, "veth:file_open", -EINVAL },
+		{ UPATCH_ATTACH_TP_BTF, "veth:sched_switch", -EINVAL },
+		{ UPATCH_ATTACH_FENTRY, "vmlinux:vfs_read", -EINVAL },
+		{ UPATCH_ATTACH_FEXIT, ":veth_open", -EINVAL },
+		{ UPATCH_ATTACH_FMOD_RET, "veth:", -EINVAL },
+		{ UPATCH_ATTACH_FENTRY, "veth:veth_open:1", -EINVAL },
+	};
+	__u8 buf[ONE_PROG_LEN];
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(hooks); i++) {
+		one_attach(buf, hooks[i].kind, hooks[i].target, 0);
+		UNIT_CHECK(0, parse_one(buf, sizeof(buf)) == hooks[i].ret, "%s %s",
+			   upatch_attach_kind_name(hooks[i].kind), hooks[i].target);
+	}
+}
+
 /* An archived upatch is restored with the numbers it was signed with. */
 static void earlier_kind_numbers_still_parse(void)
 {
@@ -200,19 +241,6 @@ static __u32 one_kprobe_multi(__u8 *buf, __u32 kind, const char *names,
 	cursor += sizeof(record);
 	memcpy(cursor, names, names_len);
 	return (__u32)(ONE_PROG_LEN + KPROBE_BLOCK_LEN + names_len);
-}
-
-static int parse_one(const __u8 *buf, __u32 len)
-{
-	struct prog_spec *specs = NULL;
-	int ret;
-
-	ret = prog_specs_parse(buf, len, 0, 1, &specs);
-	if (!ret)
-		prog_specs_free(specs, 1);
-	else
-		EXPECT_FALSE(specs);
-	return ret;
 }
 
 static void kprobe_multi_names_are_parsed_in_order(void)
@@ -1108,6 +1136,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(prog_specs_refuse_another_header_count),
 	UNIT_CASE(btf_hooks_carry_their_name),
 	UNIT_CASE(btf_hooks_refuse_no_name_and_an_offset),
+	UNIT_CASE(btf_hooks_name_a_module_where_one_is_looked_up),
 	UNIT_CASE(earlier_kind_numbers_still_parse),
 	UNIT_CASE(earlier_btf_hooks_name_none),
 	UNIT_CASE(kprobe_multi_names_are_parsed_in_order),

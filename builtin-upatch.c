@@ -1584,18 +1584,21 @@ static __u32 tracing_attach_type(__u32 kind)
 static int tracing_link_matches(const struct bpf_link_info *info,
 				const struct prog_spec *spec)
 {
-	char hook[UPATCH_ATTACH_TARGET_MAX];
+	char hook[MODULE_BTF_NAME_MAX + UPATCH_ATTACH_TARGET_MAX];
 	int ret;
 
 	if (info->type != BPF_LINK_TYPE_TRACING ||
 	    info->tracing.attach_type != tracing_attach_type(spec->kind))
 		return -EXDEV;
 	ret = upatch_tracing_link_hook(info, hook, sizeof(hook));
-	if (ret == -E2BIG)
-		return -EXDEV;
-	if (ret)
+	if (ret && ret != -E2BIG && ret != -EXDEV)
 		return ret;
-	return strcmp(hook, spec->target) ? -EXDEV : 0;
+	if (!ret && !strcmp(hook, spec->target))
+		return 0;
+	pr_err("upatch: %s %s is linked at %s",
+	       upatch_attach_kind_name(spec->kind), spec->target,
+	       ret ? "a function that shirudo cannot name" : hook);
+	return -EXDEV;
 }
 
 /*

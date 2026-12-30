@@ -300,7 +300,8 @@ Categories
          another hook or priority, a kprobe at another function or
          offset, a kprobe multi link at a module's function whose name
          the kernel has too, an fentry, fexit, fmod_ret or lsm link at
-         another function or hook, a tp_btf link at another tracepoint:
+         another function or hook, or at the function of a module that
+         the metadata does not name, a tp_btf link at another tracepoint:
          ``EXDEV``.
        - For XDP, a load outside the initial network namespace, where a
          device's name no longer gives its index: ``EXDEV``.

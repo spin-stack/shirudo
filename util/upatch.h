@@ -294,6 +294,14 @@ const char *upatch_attach_kind_name(__u32 kind);
 bool kprobe_sym_valid(const char *sym, size_t len);
 
 /*
+ * Whether target can be what the kernel names of the link of a kind with a
+ * BTF target: a function of the kernel's by its name alone and one of a
+ * module's as <module>:<function>. An LSM hook and a tracepoint take a
+ * name alone, as they are looked up in the kernel's BTF with a prefix.
+ */
+bool btf_target_valid(__u32 kind, const char *target);
+
+/*
  * The attach metadata of a load upatch, parsed strictly into one spec
  * per program, target_fd -1. 0 or -errno; free with prog_specs_free().
  */

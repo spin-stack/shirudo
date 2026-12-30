@@ -508,7 +508,8 @@ Causes
 
 Action
    Check the attach point on the target, load the module first if the
-   upatch needs one, or ship a upatch built for this kernel.
+   upatch needs one, in the initrd too (:ref:`function-of-a-module`), or
+   ship a upatch built for this kernel.
 
 ``attach_scope_mismatch``
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -528,13 +529,19 @@ Causes
    another network namespace, a kprobe at another function or offset.
    Or a ``kprobe.multi``, ``fentry``, ``fexit`` or ``fmod_ret`` program
    names a kernel function the kind cannot attach to, and a loaded module
-   has a function of the same name.
+   has a function of the same name. Or an ``fentry``, ``fexit`` or
+   ``fmod_ret`` program is meant for a module's function and does not name
+   the module. For these three the journal has the function the kernel
+   found, with its module: ``upatch: <kind> <target> is linked at
+   <module>:<function>``, or ``at a function that shirudo cannot name``
+   where another function has that name first or the name is too long.
 
 Action
    Run the load from the host's initial namespaces, not from a container
    or from a unit with private namespaces. ``grep -w <function>
    /proc/kallsyms`` shows whether a module has a function of the name. If
-   one does, ship a upatch at another function. For a link that could not
+   one does, ship a upatch at another function, or one that names the
+   module (:ref:`function-of-a-module`). For a link that could not
    be read, correct the error the line names and load again. The load
    reads the kernel's symbols and the link's ``fdinfo`` from a procfs
    mount of its own, which takes ``CAP_SYS_ADMIN``.

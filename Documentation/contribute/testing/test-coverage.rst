@@ -349,7 +349,9 @@ unit tests offline with the pinned Rust toolchain.
    * - ``t3017-btf-hook-metadata``
      - ``fentry``, ``fexit``, ``fmod_ret``, ``lsm`` and ``tp_btf``
        sections, sleepable and ``?`` forms included, sign their kind and
-       the name after the prefix; a name past 127 bytes is refused.
+       the name after the prefix, and the loader looks up a module's
+       function without its module; a name past 127 bytes is refused, and
+       so is a module where no lookup takes one.
    * - ``t3022-plain-bpf-build``
      - ``build --bpf`` writes the header of an unsigned BPF object and
        the object's bytes as they were, and refuses ``--keys-dir``,

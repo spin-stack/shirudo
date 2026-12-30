@@ -15,6 +15,7 @@
 #include <bpf/btf.h>
 
 #include <shirudo/misc.h>
+#include <shirudo/string.h>
 
 #include "kallsyms.h"
 #include "kernel_btf.h"
@@ -168,38 +169,37 @@ static void a_name_two_functions_have_is_the_kernels(void)
 	ASSERT_TRUE(module);
 	in_module = add_func(module, "lookup");
 
-	EXPECT_EQ(upatch_btf_hook_name(module, in_module, false, hook,
+	EXPECT_EQ(upatch_btf_hook_name(module, "mod", in_module, false, hook,
 				       sizeof(hook)), -EXDEV);
 	EXPECT_STREQ(hook, "unchanged");
-	EXPECT_EQ(upatch_btf_hook_name(kernel, in_kernel, false, hook,
+	EXPECT_EQ(upatch_btf_hook_name(kernel, NULL, in_kernel, false, hook,
 				       sizeof(hook)), 0);
 	EXPECT_STREQ(hook, "lookup");
 	btf__free(module);
 	btf__free(kernel);
 }
 
-/* The symbols are the running kernel's, which always has vfs_read(). */
-static void a_function_the_kernels_btf_leaves_out_is_not_a_modules(void)
+/* So a bare name never is a module's: the running kernel has vfs_read(). */
+static void a_modules_function_has_its_module_in_its_name(void)
 {
 	struct btf *kernel = btf__new_empty(), *module;
 	__u32 left_out, module_only;
-	char hook[32] = "unchanged";
-	int ret;
+	char hook[16];
 
 	ASSERT_TRUE(kernel);
 	module = btf__new_empty_split(kernel);
 	ASSERT_TRUE(module);
 	left_out = add_func(module, "vfs_read");
-	module_only = add_func(module, "shirudo_unit_no_such_func");
+	module_only = add_func(module, "lookup");
 
-	ret = upatch_btf_hook_name(module, left_out, false, hook, sizeof(hook));
-	if (ret == -EPERM)
-		unit_skip("needs root to mount a procfs");
-	EXPECT_EQ(ret, -EXDEV);
-	EXPECT_STREQ(hook, "unchanged");
-	EXPECT_EQ(upatch_btf_hook_name(module, module_only, false, hook,
+	EXPECT_EQ(upatch_btf_hook_name(module, "mod", left_out, false, hook,
 				       sizeof(hook)), 0);
-	EXPECT_STREQ(hook, "shirudo_unit_no_such_func");
+	EXPECT_STREQ(hook, "mod:vfs_read");
+	EXPECT_EQ(upatch_btf_hook_name(module, "mod", module_only, false, hook,
+				       sizeof(hook)), 0);
+	EXPECT_STREQ(hook, "mod:lookup");
+	EXPECT_EQ(upatch_btf_hook_name(module, "mod", module_only, false, hook,
+				       sizeof("mod:lookup") - 1), -E2BIG);
 	btf__free(module);
 	btf__free(kernel);
 }
@@ -325,9 +325,10 @@ static const char *module_link(__u32 id, const struct btf *vmlinux,
 	return NULL;
 }
 
-static bool is_module(__u32 id, __u32 vmlinux_id)
+/* The module the BTF object is of into name; false for another object. */
+static bool is_module(__u32 id, __u32 vmlinux_id, char *name, __u32 cap)
 {
-	struct bpf_btf_info info = {};
+	struct bpf_btf_info info = { .name = ptr_to_u64(name), .name_len = cap };
 	__u32 len = sizeof(info);
 	int fd, ret;
 
@@ -346,10 +347,11 @@ static const char *any_module_link(bool shared, struct btf **module,
 	const struct btf *vmlinux;
 	__u32 id = 0, vmlinux_id;
 	const char *name = NULL;
+	char of[64];
 
 	vmlinux = kernel_btf_or_skip(&vmlinux_id);
 	while (!name && !bpf_btf_get_next_id(id, &id)) {
-		if (is_module(id, vmlinux_id))
+		if (is_module(id, vmlinux_id, of, sizeof(of)))
 			name = module_link(id, vmlinux, shared, module, link_fd,
 					   info);
 	}
@@ -361,16 +363,18 @@ static const char *any_module_link(bool shared, struct btf **module,
 static void a_function_of_a_module_is_named(void)
 {
 	struct bpf_link_info info = {};
+	char hook[256], want[256], of[64];
 	struct btf *module;
 	const char *name;
-	char hook[256];
 	int fd = -1;
 
 	name = any_module_link(false, &module, &fd, &info);
 	if (!name)
 		unit_skip("no module here has a function to attach to");
+	ASSERT_TRUE(is_module(info.tracing.target_obj_id, 0, of, sizeof(of)));
+	ASSERT_TRUE(strsprintf(want, sizeof(want), "%s:%s", of, name) > 0);
 	EXPECT_EQ(upatch_tracing_link_hook(&info, hook, sizeof(hook)), 0);
-	EXPECT_STREQ(hook, name);
+	EXPECT_STREQ(hook, want);
 	close(fd);
 	btf__free(module);
 }
@@ -611,7 +615,7 @@ static const struct unit_case cases[] = {
 	UNIT_CASE(a_tracing_link_names_the_kind_of_its_program),
 	UNIT_CASE(only_a_tracing_link_has_a_btf_hook),
 	UNIT_CASE(a_name_two_functions_have_is_the_kernels),
-	UNIT_CASE(a_function_the_kernels_btf_leaves_out_is_not_a_modules),
+	UNIT_CASE(a_modules_function_has_its_module_in_its_name),
 	UNIT_CASE(a_function_of_the_kernel_is_named),
 	UNIT_CASE(a_function_of_a_module_is_named),
 	UNIT_CASE(a_modules_function_does_not_pass_for_the_kernels),
